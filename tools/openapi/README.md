@@ -8,8 +8,8 @@ descarga herramientas durante la generación.
 
 | Herramienta | Versión | Decisión |
 | --- | --- | --- |
-| Node.js | 24.22.3 | Versión exacta del CI que detectó la deriva; compatible con el HTML original, sin volver a 24.22.2. |
-| npm | 11.19.1 | Versión incluida en la distribución oficial de Node 24.22.3 y utilizada por ambos jobs investigados. |
+| Node.js | 24.x | Se admite cualquier versión estable de la rama 24 en local. CI conserva 24.22.3 como referencia reproducible. |
+| npm | 11.x o 12.x | Se admiten ambas ramas en local; CI usa el npm incluido en Node 24.22.3 (11.19.1). |
 | Redocly CLI | 2.16.0 | Mantiene el generador y las reglas de validación existentes. |
 | styled-components | 6.6.0 | Override que reproduce byte por byte el HTML versionado. |
 
@@ -18,16 +18,22 @@ Redocly 2.16.0 admite `styled-components: ^6.3.8`. Una instalación nueva median
 styled-components interviene en los hashes de sus clases CSS. Fijar solo Redocly
 o Node no evita esa deriva: el lockfile fija **todo** el árbol y sus integridades.
 
-`.node-version` es la fuente de versión para `actions/setup-node`. `engines`,
-`packageManager`, `.npmrc` y la comprobación de runtime mantienen explícita la
-versión de npm. Los scripts y `preinstall` rechazan versiones distintas; no se
-cambia la instalación global de Node/npm. Al actualizar Node, sincroniza
-`.node-version`, `engines`, el lockfile y esta documentación; comprueba también
-el npm incluido en la nueva distribución.
+`.node-version` es la referencia fija para `actions/setup-node` en CI; no
+limita la versión de Node utilizada en local. `engines` de `package.json` y del
+lockfile declaran los rangos admitidos, y `engine-strict=true` en `.npmrc` los
+hace obligatorios durante la instalación. No se fija una versión exacta de npm
+ni se repite la comprobación en `preinstall` o en los scripts de generación.
+Utiliza una combinación de Node y npm compatible entre sí y dentro de esos
+rangos. Mantén sincronizados `engines` del manifiesto y del lockfile si cambias
+la política de compatibilidad; actualizar la referencia de CI es independiente.
+
+La flexibilidad local no garantiza por sí sola una salida idéntica en todas
+las versiones admitidas. La referencia de CI y la comparación de artefactos
+se mantienen para detectar posibles diferencias.
 
 ## Uso en Windows y Linux
 
-Activa Node 24.22.3 y npm 11.19.1 mediante tu gestor habitual. Desde la raíz:
+Activa Node 24.x y npm 11.x o 12.x mediante tu gestor habitual. Desde la raíz:
 
 ```sh
 node --version
@@ -60,15 +66,19 @@ La validación de Compose permanece en el siguiente paso del job.
   requiere las dependencias de desarrollo de este paquete (no uses `--omit=dev`).
 - Cambia el manifiesto/override y regenera el lockfile con `npm install
   --package-lock-only` únicamente durante una actualización deliberada, usando
-  las versiones de Node/npm fijadas. Revisa las versiones, URLs e integridades.
+  preferiblemente las versiones de referencia de CI. Revisa las versiones, URLs e integridades.
 - Ejecuta `npm audit` incluyendo dependencias de desarrollo. No ejecutes
   `npm audit fix` automáticamente: puede cambiar el generador o su salida.
 - Comprueba dos instalaciones limpias con `npm ci`, regenerando después de cada
   una y comparando los SHA-256 del YAML y HTML con los artefactos revisados.
   `npm ci` elimina el `node_modules` anterior y no debe cambiar el lockfile.
+  Cuando se utilice otra versión local de Node/npm, verifica también que CI
+  reproduce los artefactos con la versión de referencia.
 - Una actualización del generador puede requerir un cambio revisado del HTML;
   nunca ignores el diff para hacer pasar CI. Mantén los finales LF definidos en
   `.gitattributes`.
+- Excluye `docs/api/openapi.yaml` y `docs/api/openapi.html` de Prettier mediante
+  `.prettierignore` en la raíz para evitar modificar los artefactos al guardar.
 - `node_modules`, cachés, logs y temporales están excluidos por el `.gitignore`
   general. No incluyas auditorías en bruto ni salidas temporales en el repositorio.
 

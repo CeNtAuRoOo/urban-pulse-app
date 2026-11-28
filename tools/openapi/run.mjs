@@ -1,27 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const toolsDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(toolsDirectory, '../..');
-const manifest = JSON.parse(readFileSync(resolve(toolsDirectory, 'package.json'), 'utf8'));
-const nodeVersion = readFileSync(resolve(toolsDirectory, '.node-version'), 'utf8').trim();
-const npmVersion = process.env.npm_config_user_agent?.match(/^npm\/([^ ]+)/)?.[1];
 const command = process.argv[2];
 
 function fail(message) {
   console.error(message);
   process.exit(1);
-}
-
-if (nodeVersion !== manifest.engines.node) {
-  fail('Las versiones de Node en .node-version y package.json deben coincidir.');
-}
-if (process.versions.node !== nodeVersion || npmVersion !== manifest.engines.npm) {
-  fail(`OpenAPI requiere Node ${nodeVersion} y npm ${manifest.engines.npm}. ` +
-    `Versiones detectadas: Node ${process.versions.node}, npm ${npmVersion ?? 'desconocido'}. ` +
-    'Ejecuta los scripts mediante npm con las versiones fijadas.');
 }
 
 function run(executable, args) {
@@ -48,9 +35,6 @@ function generate() {
 }
 
 switch (command) {
-  case 'runtime':
-    console.log(`OpenAPI: Node ${nodeVersion}, npm ${npmVersion}`);
-    break;
   case 'validate':
     redocly('lint', source);
     redocly('lint', yaml);

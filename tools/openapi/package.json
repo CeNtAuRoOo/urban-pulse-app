@@ -4,12 +4,10 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "24.22.3",
-    "npm": "11.19.1"
+    "node": ">=24.0.0 <25.0.0",
+    "npm": ">=11.0.0 <13.0.0"
   },
-  "packageManager": "npm@11.19.1",
   "scripts": {
-    "preinstall": "node run.mjs runtime",
     "validate": "node run.mjs validate",
     "generate": "node run.mjs generate",
     "check": "node run.mjs check"
