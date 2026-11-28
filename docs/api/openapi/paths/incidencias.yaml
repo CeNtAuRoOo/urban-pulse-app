@@ -1,53 +1,4 @@
 /incidents:
-  post:
-    tags:
-      - Incidencias
-    summary: Registrar incidencia
-    description: Implementado. Cuenta activa y verificada; informante exclusivamente desde JWT. Cuerpo bruto máximo 65536
-      bytes, incluidos espacios y escapes JSON; exceso 413 antes de deserializar. Crea REPORTED y AuditEvent
-      INCIDENT_CREATED atómicamente, sin StatusChange, prioridad ni procesos externos.
-    operationId: postIncidents
-    x-implementation: implemented
-    x-roles:
-      - CITIZEN
-      - OPERATOR
-      - ADMIN
-    requestBody:
-      required: true
-      content:
-        application/json:
-          schema:
-            $ref: ../components/schemas/incidencias.yaml#/CreateIncidentRequest
-    responses:
-      "201":
-        description: Incidencia creada; Location y ETag siempre presentes.
-        headers:
-          Location:
-            schema:
-              type: string
-            description: Ruta /api/v1/incidents/{incidentId}.
-          ETag:
-            $ref: ../components/headers.yaml#/IncidentETag
-          Cache-Control:
-            $ref: ../components/headers.yaml#/PrivateCache
-        content:
-          application/json:
-            schema:
-              $ref: ../components/schemas/incidencias.yaml#/IncidentDTO
-      "400":
-        $ref: ../components/responses.yaml#/BadRequest
-      "401":
-        $ref: ../components/responses.yaml#/Unauthorized
-      "403":
-        $ref: ../components/responses.yaml#/Forbidden
-      "413":
-        $ref: ../components/responses.yaml#/PayloadTooLarge
-      "422":
-        $ref: ../components/responses.yaml#/ValidationError
-      "500":
-        $ref: ../components/responses.yaml#/InternalError
-      "503":
-        $ref: ../components/responses.yaml#/ServiceUnavailable
   get:
     tags:
       - Incidencias
@@ -96,6 +47,22 @@
           enum:
             - priority,asc
             - priority,desc
+      - name: departmentId
+        in: query
+        description: Departamento responsable actual.
+        schema: {type: string, format: uuid}
+      - name: unassigned
+        in: query
+        description: True selecciona sin departamento y false con departamento. Incompatible con departmentId.
+        schema: {type: boolean}
+      - name: reviewComplete
+        in: query
+        description: True exige PENDING con algún validado y ningún reporte pendiente de decisión. False omite el filtro.
+        schema: {type: boolean}
+      - name: readyForRouting
+        in: query
+        description: True añade prioridad, departamento vacío, catálogo activo y ausencia de reportes propios no rechazados a reviewComplete. False omite el filtro.
+        schema: {type: boolean}
     responses:
       "200":
         description: Página administrativa.
@@ -116,23 +83,58 @@
         $ref: ../components/responses.yaml#/InternalError
       "503":
         $ref: ../components/responses.yaml#/ServiceUnavailable
-/incidents/mine:
+/incidents/departmental:
   get:
     tags:
       - Incidencias
-    summary: Mis incidencias
-    description: Implementado. SQL restringido al sujeto del JWT activo y verificado; nunca acepta userId. Orden createdAt
-      DESC, id DESC. Offset máximo 2147483647; no admite filtros adicionales.
-    operationId: getIncidentsMine
+    summary: Listar incidencias del departamento coordinado
+    description: Solo departamentos activos con pertenencia actual de coordinación. Una cuenta verificada sin ámbito obtiene página vacía. Recuento exclusivo de reportes validados. Orden y filtros antes de paginar.
+    operationId: getDepartmentalIncidents
     x-implementation: implemented
     x-roles:
       - AUTHENTICATED
     parameters:
       - $ref: ../components/parameters.yaml#/Page
       - $ref: ../components/parameters.yaml#/PageSize
+      - name: status
+        in: query
+        schema:
+          $ref: ../components/schemas/incidencias.yaml#/IncidentStatus
+      - name: categoryId
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - name: createdFrom
+        in: query
+        description: Inicio inclusivo como instante ISO-8601 con zona; no puede ser posterior a createdTo.
+        schema:
+          type: string
+          format: date-time
+      - name: createdTo
+        in: query
+        description: Fin inclusivo como instante ISO-8601 con zona.
+        schema:
+          type: string
+          format: date-time
+      - name: priority
+        in: query
+        schema:
+          $ref: ../components/schemas/incidencias.yaml#/IncidentPriority
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum:
+            - priority,asc
+            - priority,desc
+      - name: departmentId
+        in: query
+        description: Departamento responsable actual.
+        schema: {type: string, format: uuid}
     responses:
       "200":
-        description: Página del titular.
+        description: Página administrativa.
         headers:
           Cache-Control:
             $ref: ../components/headers.yaml#/PrivateCache
@@ -155,20 +157,19 @@
     tags:
       - Incidencias
     summary: Consultar incidencia
-    description: Implementado. Informante o OPERATOR/ADMIN globales, activos y verificados. Incidencias ajenas sin permiso
-      responden como inexistentes (404). Rol departamental no concede acceso global.
+    description: "Expediente operativo para personal global o coordinador vigente del departamento responsable. Solo el personal global recibe el total de reportes."
     operationId: getIncidentsIncidentId
     x-implementation: implemented
     x-roles:
-      - AUTHENTICATED
+      - OPERATOR
+      - ADMIN
+      - DEPARTMENT_COORDINATOR
     parameters:
       - $ref: ../components/parameters.yaml#/IncidentId
     responses:
       "200":
-        description: Detalle autorizado con ETag fuerte.
+        description: Expediente operativo.
         headers:
-          ETag:
-            $ref: ../components/headers.yaml#/IncidentETag
           Cache-Control:
             $ref: ../components/headers.yaml#/PrivateCache
         content:
@@ -187,41 +188,258 @@
         $ref: ../components/responses.yaml#/InternalError
       "503":
         $ref: ../components/responses.yaml#/ServiceUnavailable
+/incidents/{incidentId}/reports:
+  get:
+    tags:
+      - Incidencias
+    summary: Consultar reportes asociados a la incidencia
+    description: "Todos los reportes para personal global. La pertenencia departamental vigente limita filas y total a VALIDATED antes de paginar, incluso si el coordinador tiene reportes propios."
+    operationId: getIncidentReports
+    x-implementation: implemented
+    x-roles:
+      - OPERATOR
+      - ADMIN
+      - DEPARTMENT_COORDINATOR
+    parameters:
+      - $ref: ../components/parameters.yaml#/IncidentId
+      - name: status
+        in: query
+        schema:
+          $ref: ../components/schemas/incidencias.yaml#/ReportStatus
+      - $ref: ../components/parameters.yaml#/Page
+      - $ref: ../components/parameters.yaml#/PageSize
+    responses:
+      "200":
+        description: Reportes asociados al expediente.
+        headers:
+          Cache-Control:
+            $ref: ../components/headers.yaml#/PrivateCache
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/incidencias.yaml#/ReportPageDTO
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "404":
+        $ref: ../components/responses.yaml#/NotFound
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+/reports:
+  post:
+    tags:
+      - Incidencias
+    summary: Registrar reporte ciudadano y abrir expediente
+    description: Implementado. Cuenta activa y verificada; informante exclusivamente desde JWT. Cuerpo bruto máximo 65536
+      bytes, incluidos espacios y escapes JSON; exceso 413 antes de deserializar. Crea un expediente PENDING, su primer reporte REPORTED y AuditEvent
+      REPORT_CREATED atómicamente, sin StatusChange, prioridad ni procesos externos.
+    operationId: postReports
+    x-implementation: implemented
+    x-roles:
+      - CITIZEN
+      - OPERATOR
+      - ADMIN
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/incidencias.yaml#/CreateReportRequest
+    responses:
+      "201":
+        description: Reporte creado; Location y ETag siempre presentes.
+        headers:
+          Location:
+            schema:
+              type: string
+            description: Ruta /api/v1/reports/{reportId}.
+          ETag:
+            $ref: ../components/headers.yaml#/ReportETag
+          Cache-Control:
+            $ref: ../components/headers.yaml#/PrivateCache
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/incidencias.yaml#/ReportDTO
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "413":
+        $ref: ../components/responses.yaml#/PayloadTooLarge
+      "422":
+        $ref: ../components/responses.yaml#/ValidationError
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+  get:
+    tags:
+      - Incidencias
+    summary: Listar reportes para revisión
+    description: Reportes por estado de revisión, expediente y fechas. Orden estable de creación descendente y UUID descendente.
+    operationId: getReports
+    x-implementation: implemented
+    x-roles:
+      - OPERATOR
+      - ADMIN
+    parameters:
+      - $ref: ../components/parameters.yaml#/Page
+      - $ref: ../components/parameters.yaml#/PageSize
+      - name: status
+        in: query
+        schema:
+          $ref: ../components/schemas/incidencias.yaml#/ReportStatus
+      - name: incidentId
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - name: createdFrom
+        in: query
+        description: Inicio inclusivo como instante ISO-8601 con zona; no puede ser posterior a createdTo.
+        schema:
+          type: string
+          format: date-time
+      - name: createdTo
+        in: query
+        description: Fin inclusivo como instante ISO-8601 con zona.
+        schema:
+          type: string
+          format: date-time
+    responses:
+      "200":
+        description: Página administrativa.
+        headers:
+          Cache-Control:
+            $ref: ../components/headers.yaml#/PrivateCache
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/incidencias.yaml#/ReportPageDTO
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+/reports/mine:
+  get:
+    tags:
+      - Incidencias
+    summary: Mis reportes
+    description: Implementado. SQL restringido al sujeto del JWT activo y verificado; nunca acepta userId. Orden createdAt
+      DESC, id DESC. Offset máximo 2147483647; no admite filtros adicionales.
+    operationId: getReportsMine
+    x-implementation: implemented
+    x-roles:
+      - AUTHENTICATED
+    parameters:
+      - $ref: ../components/parameters.yaml#/Page
+      - $ref: ../components/parameters.yaml#/PageSize
+    responses:
+      "200":
+        description: Página del titular.
+        headers:
+          Cache-Control:
+            $ref: ../components/headers.yaml#/PrivateCache
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/incidencias.yaml#/ReportPageDTO
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+/reports/{reportId}:
+  get:
+    tags:
+      - Incidencias
+    summary: Consultar reporte
+    description: "Implementado. Informante o OPERATOR/ADMIN globales, activos y verificados. Incidencias ajenas sin permiso responden como inexistentes (404). Rol departamental no concede acceso global. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    operationId: getReportsReportId
+    x-implementation: implemented
+    x-roles:
+      - AUTHENTICATED
+      - DEPARTMENT_COORDINATOR
+    parameters:
+      - $ref: ../components/parameters.yaml#/ReportId
+    responses:
+      "200":
+        description: Detalle autorizado con ETag fuerte.
+        headers:
+          ETag:
+            $ref: ../components/headers.yaml#/ReportETag
+          Cache-Control:
+            $ref: ../components/headers.yaml#/PrivateCache
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/incidencias.yaml#/ReportDTO
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "404":
+        $ref: ../components/responses.yaml#/NotFound
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
   patch:
     tags:
       - Incidencias
-    summary: Corregir incidencia
+    summary: Corregir reporte
     description: Implementado. Informante o provisionalmente OPERATOR/ADMIN globales; únicamente REPORTED. Cuerpo bruto
       máximo 65536 bytes; exceso 413 antes de deserializar. Revalida cuenta, titularidad, ETag del detalle vigente y
-      estado dentro de la transacción. Auditoría INCIDENT_UPDATED solo para cambios efectivos. No permite estado,
+      estado dentro de la transacción. Auditoría REPORT_UPDATED solo para cambios efectivos. No permite estado,
       prioridad, informante ni departamento. Autorización transversal sujeta a revisión futura de negocio/seguridad.
-    operationId: patchIncidentsIncidentId
+    operationId: patchReportsReportId
     x-implementation: implemented
     x-roles:
       - CITIZEN
       - OPERATOR
       - ADMIN
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
-      - $ref: ../components/parameters.yaml#/IncidentIfMatch
+      - $ref: ../components/parameters.yaml#/ReportId
+      - $ref: ../components/parameters.yaml#/ReportIfMatch
     requestBody:
       required: true
       content:
         application/json:
           schema:
-            $ref: ../components/schemas/incidencias.yaml#/UpdateIncidentRequest
+            $ref: ../components/schemas/incidencias.yaml#/UpdateReportRequest
     responses:
       "200":
         description: Detalle resultante; no-op conserva ETag y fecha.
         headers:
           ETag:
-            $ref: ../components/headers.yaml#/IncidentETag
+            $ref: ../components/headers.yaml#/ReportETag
           Cache-Control:
             $ref: ../components/headers.yaml#/PrivateCache
         content:
           application/json:
             schema:
-              $ref: ../components/schemas/incidencias.yaml#/IncidentDTO
+              $ref: ../components/schemas/incidencias.yaml#/ReportDTO
       "400":
         $ref: ../components/responses.yaml#/BadRequest
       "401":
@@ -244,21 +462,19 @@
         $ref: ../components/responses.yaml#/InternalError
       "503":
         $ref: ../components/responses.yaml#/ServiceUnavailable
-/incidents/{incidentId}/history:
+/reports/{reportId}/history:
   get:
     tags:
       - Incidencias
     summary: Consultar historial
-    description: Informante u OPERATOR/ADMIN activos y verificados. Proyección SQL de AuditEvent, orden histórico occurredAt
-      ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de
-      Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni
-      decisor.
-    operationId: getIncidentsIncidentIdHistory
+    description: "Informante u OPERATOR/ADMIN activos y verificados. Hechos individuales y seguimiento autorizado del expediente, orden histórico occurredAt ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni decisor. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada. El seguimiento de una derivación o transferencia usa el hecho de negocio posterior o simultáneo a associatedAt."
+    operationId: getReportsReportIdHistory
     x-implementation: implemented
     x-roles:
       - AUTHENTICATED
+      - DEPARTMENT_COORDINATOR
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
       - $ref: ../components/parameters.yaml#/Page
       - $ref: ../components/parameters.yaml#/PageSize
     responses:

@@ -25,10 +25,10 @@ import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.validator.constraints.CodePointLength;
 
 import es.grupo18.urbanpulse.identity.model.User;
-import es.grupo18.urbanpulse.incidents.model.Incident;
+import es.grupo18.urbanpulse.reports.model.Report;
 
 /**
- * Esta entidad representa un archivo externo asociado a una Incidencia de UrbanPulse.
+ * Esta entidad representa un archivo externo asociado a un reporte de UrbanPulse.
  */
 @Entity
 @Table(name = "attachments")
@@ -42,8 +42,8 @@ public class Attachment {
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "incident_id", nullable = false)
-    private Incident incident;
+    @JoinColumn(name = "report_id", nullable = false)
+    private Report report;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "uploaded_by", nullable = false)
@@ -87,7 +87,7 @@ public class Attachment {
      *
      * @return nueva entidad sin identidad asignada todavía
      *
-     * @param incident         incidencia a la que pertenece el archivo (no puede ser nula)
+     * @param report           reporte a la que pertenece el archivo (no puede ser nula)
      * @param user             usuario que lo sube
      * @param originalFilename nombre original del archivo
      * @param contentType      MIME del archivo
@@ -95,16 +95,16 @@ public class Attachment {
      * @param sizeBytes        tamaño del archivo en bytes
      * @param description      descripción opcional
      */
-    public static Attachment create(Incident incident, User user, String originalFilename, ContentType contentType,
+    public static Attachment create(Report report, User user, String originalFilename, ContentType contentType,
             String storageKey, long sizeBytes, String description) {
 
-        if (incident == null) {
-            throw new IllegalArgumentException("incident is required");
+        if (report == null) {
+            throw new IllegalArgumentException("report is required");
         }
 
         Attachment attachment = new Attachment();
 
-        attachment.incident = incident;
+        attachment.report = report;
         attachment.user = user;
         attachment.originalFilename = originalFilename;
         attachment.contentType = contentType;
@@ -118,10 +118,10 @@ public class Attachment {
     /**
      * Obtiene la identidad del padre sin exponer la entidad.
      *
-     * @return identidad de la incidencia obligatoria
+     * @return identidad del reporte obligatoria
      */
-    public UUID getIncidentId() {
-        return incident == null ? null : incident.getId();
+    public UUID getReportId() {
+        return report == null ? null : report.getId();
     }
 
     /**

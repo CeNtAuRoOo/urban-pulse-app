@@ -20,9 +20,9 @@ public class AttachmentMapper {
      *         actividad actuales
      */
     public AttachmentDTO toDTO(Attachment attachment, UUID reporterId) {
-        return new AttachmentDTO(attachment.getId(), attachment.getIncidentId(), attachment.getOriginalFilename(),
+        return new AttachmentDTO(attachment.getId(), attachment.getReportId(), attachment.getOriginalFilename(),
                 attachment.getContentType().getMimeType(), attachment.getSizeBytes(),
-                reporterId.equals(attachment.getUser().getId()) ? reporterId : null, attachment.getCreatedAt(),
+                attachment.getUser().getId().equals(reporterId) ? reporterId : null, attachment.getCreatedAt(),
                 attachment.getDescription());
     }
 }

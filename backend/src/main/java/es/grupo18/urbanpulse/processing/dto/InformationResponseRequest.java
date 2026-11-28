@@ -5,9 +5,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 /**
  * Contrato de Tramitación.
  *
- * @param message                 mensaje obligatorio
- * @param expectedIncidentVersion versión esperada del agregado
+ * @param message               mensaje obligatorio
+ * @param expectedReportVersion versión esperada del agregado
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
-public record InformationResponseRequest(String message, Long expectedIncidentVersion) {
+public record InformationResponseRequest(String message, Long expectedReportVersion) {
 }

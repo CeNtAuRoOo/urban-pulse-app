@@ -35,70 +35,70 @@ import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationCon
  */
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/v1/incidents/{incidentId}/attachments")
+@RequestMapping("/api/v1/reports/{reportId}/attachments")
 @PreAuthorize("hasAuthority('EMAIL_VERIFIED')")
 public class AttachmentController {
 
     private final AttachmentService service;
 
     /**
-     * Adjunta una fotografía validada a la incidencia y devuelve su ubicación.
+     * Adjunta una fotografía validada al reporte y devuelve su ubicación.
      *
      * @param jwt         principal JWT real
-     * @param incidentId  padre visible
+     * @param reportId    padre visible
      * @param file        imagen JPEG/PNG
      * @param description descripción opcional
      * @return 201 con DTO y Location relativa al recurso anidado
      */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<AttachmentDTO> attachPhoto(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
+    public ResponseEntity<AttachmentDTO> attachPhoto(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @RequestParam("file") MultipartFile file, @RequestParam(required = false) String description) {
-        var result = service.attachPhoto(subject(jwt), version(jwt), incidentId, file, description);
-        return ResponseEntity.created(URI.create("/api/v1/incidents/" + incidentId + "/attachments/" + result.id()))
+        var result = service.attachPhoto(subject(jwt), version(jwt), reportId, file, description);
+        return ResponseEntity.created(URI.create("/api/v1/reports/" + reportId + "/attachments/" + result.id()))
                 .cacheControl(CacheControl.noStore()).body(result);
     }
 
     /**
-     * Lista las evidencias activas de una incidencia visible.
+     * Lista las evidencias activas de un reporte visible.
      *
-     * @param jwt        principal
-     * @param incidentId padre
+     * @param jwt      principal
+     * @param reportId padre
      * @return metadatos activos sin paginación
      */
     @GetMapping
     public ResponseEntity<List<AttachmentDTO>> getAttachments(@AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID incidentId) {
+            @PathVariable UUID reportId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(service.getAttachments(subject(jwt), version(jwt), incidentId));
+                .body(service.getAttachments(subject(jwt), version(jwt), reportId));
     }
 
     /**
      * Consulta una evidencia activa perteneciente exactamente a ese padre.
      *
      * @param jwt          principal
-     * @param incidentId   padre
+     * @param reportId     padre
      * @param attachmentId evidencia
      * @return metadatos o 404
      */
     @GetMapping("/{attachmentId}")
-    public ResponseEntity<AttachmentDTO> getAttachment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
+    public ResponseEntity<AttachmentDTO> getAttachment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @PathVariable UUID attachmentId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(service.getAttachment(subject(jwt), version(jwt), incidentId, attachmentId));
+                .body(service.getAttachment(subject(jwt), version(jwt), reportId, attachmentId));
     }
 
     /**
      * Descarga el contenido autorizado con cabeceras privadas y nombre seguro.
      *
      * @param jwt          principal
-     * @param incidentId   padre
+     * @param reportId     padre
      * @param attachmentId evidencia
      * @return binario privado o 404
      */
     @GetMapping("/{attachmentId}/content")
-    public ResponseEntity<byte[]> getAttachmentContent(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
+    public ResponseEntity<byte[]> getAttachmentContent(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @PathVariable UUID attachmentId) {
-        var content = service.getAttachmentContent(subject(jwt), version(jwt), incidentId, attachmentId);
+        var content = service.getAttachmentContent(subject(jwt), version(jwt), reportId, attachmentId);
         return ResponseEntity
                 .ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(content.contentType()))
                 .contentLength(content.sizeBytes()).header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition
@@ -110,14 +110,14 @@ public class AttachmentController {
      * Registra la baja lógica conservando el objeto y su trazabilidad.
      *
      * @param jwt          principal
-     * @param incidentId   padre
+     * @param reportId     padre
      * @param attachmentId evidencia
      * @return 204; repetir devuelve 404
      */
     @DeleteMapping("/{attachmentId}")
-    public ResponseEntity<Void> deleteAttachment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
+    public ResponseEntity<Void> deleteAttachment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @PathVariable UUID attachmentId) {
-        service.deleteAttachment(subject(jwt), version(jwt), incidentId, attachmentId);
+        service.deleteAttachment(subject(jwt), version(jwt), reportId, attachmentId);
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 }

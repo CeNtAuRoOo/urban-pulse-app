@@ -26,7 +26,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -39,7 +41,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.multipart.MultipartFile;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,10 +58,14 @@ import es.grupo18.urbanpulse.attachment.service.ObjectStorageService;
 import es.grupo18.urbanpulse.auth.dto.RegisterRequest;
 import es.grupo18.urbanpulse.auth.dto.TokenDTO;
 import es.grupo18.urbanpulse.auth.service.AuthService;
+import es.grupo18.urbanpulse.auth.service.EmailVerificationCleanup;
 import es.grupo18.urbanpulse.incidents.dto.CoordinatesDTO;
-import es.grupo18.urbanpulse.incidents.dto.CreateIncidentRequest;
-import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
-import es.grupo18.urbanpulse.incidents.service.IncidentService;
+import es.grupo18.urbanpulse.processing.dto.ReviewRequest;
+import es.grupo18.urbanpulse.processing.model.ReviewDecision;
+import es.grupo18.urbanpulse.processing.service.ProcessingService;
+import es.grupo18.urbanpulse.reports.dto.CreateReportRequest;
+import es.grupo18.urbanpulse.reports.model.ReportStatus;
+import es.grupo18.urbanpulse.reports.service.ReportService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.mail.EmailSender;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
@@ -88,7 +96,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * HTTP con JWT firmado, PostgreSQL real y almacenamiento aislado en memoria.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@AutoConfigureMockMvc(printOnlyOnFailure = false, print = org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint.NONE)
+@AutoConfigureMockMvc(printOnlyOnFailure = false, print = MockMvcPrint.NONE)
 @TestPropertySource("classpath:auth-test.properties")
 @Testcontainers
 class AttachmentServicePostgresIT {
@@ -103,15 +111,17 @@ class AttachmentServicePostgresIT {
     }
 
     @Autowired
+    es.grupo18.urbanpulse.duplicates.service.DuplicateService duplicates;
+    @Autowired
     AttachmentService service;
     @Autowired
-    IncidentService incidents;
+    ReportService reports;
     @Autowired
-    es.grupo18.urbanpulse.processing.service.ProcessingService processing;
+    ProcessingService processing;
     @Autowired
     AuthService auth;
     @Autowired
-    es.grupo18.urbanpulse.auth.service.EmailVerificationCleanup cleanup;
+    EmailVerificationCleanup cleanup;
     @Autowired
     JdbcTemplate jdbc;
     @Autowired
@@ -128,13 +138,13 @@ class AttachmentServicePostgresIT {
     EmailSender emailSender;
     private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
     private TokenDTO owner;
-    private UUID incident;
+    private UUID report;
     private byte[] jpeg;
 
     @BeforeEach
     void isolate() throws Exception {
         jdbc.execute(
-                "truncate duplicate_links, incident_information_responses, attachments,status_changes,incident_reviews,priority_decisions,incidents,audit_events,"
+                "truncate department_referrals, incident_status_changes, report_information_responses, attachments,report_status_changes,report_reviews,priority_decisions,reports, incidents,audit_events,"
                         + "staff_invitations,department_memberships,email_verifications,user_roles,users,categories,departments");
         objects.clear();
         jpeg = image("jpeg");
@@ -152,7 +162,7 @@ class AttachmentServicePostgresIT {
             return null;
         }).when(storage).delete(anyString());
         owner = account(null);
-        incident = createIncident(owner);
+        report = createReport(owner);
     }
 
     @Test
@@ -163,8 +173,8 @@ class AttachmentServicePostgresIT {
                 .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store")).andReturn()
                 .getResponse();
         var node = json.readTree(uploaded.getContentAsString());
-        assertThat(node.propertyNames()).containsExactlyInAnyOrder("id", "incidentId", "originalFilename",
-                "contentType", "sizeBytes", "uploadedBy", "createdAt", "description");
+        assertThat(node.propertyNames()).containsExactlyInAnyOrder("id", "reportId", "originalFilename", "contentType",
+                "sizeBytes", "uploadedBy", "createdAt", "description");
         assertThat(node.get("description").isNull()).isTrue();
         assertThat(node.get("originalFilename").asString()).isEqualTo("foto.jpeg");
         assertThat(node.get("uploadedBy").asString()).isEqualTo(owner.user().id().toString());
@@ -201,27 +211,27 @@ class AttachmentServicePostgresIT {
         assertThat(jdbc.queryForList(
                 "select action from audit_events where resource_type='ATTACHMENT' order by occurred_at", String.class))
                         .containsExactly("ATTACHMENT_CREATED", "ATTACHMENT_DELETED");
-        assertThat(incidents.history(owner.user().id(), 0, incident, 1, 20).pagination().totalItems()).isEqualTo(1);
+        assertThat(reports.history(owner.user().id(), 0, report, 1, 20).pagination().totalItems()).isEqualTo(1);
     }
 
     @Test
-    void foreignAndMissingIncidentsAreIndistinguishableForEveryOperation() throws Exception {
+    void foreignAndMissingReportsAreIndistinguishableForEveryOperation() throws Exception {
         var created = upload(owner);
         var stranger = account(null);
-        for (UUID parent : List.of(incident, UUID.randomUUID())) {
-            String path = "/api/v1/incidents/" + parent + "/attachments";
-            for (String suffix : List.of("", "/" + created.id(), "/" + created.id() + "/content")) {
+        for (UUID parent : List.of(report, UUID.randomUUID())) {
+            String path = "/api/v1/reports/" + parent + "/attachments";
+            for (String suffix : List.of("", "/" + created.reportId(), "/" + created.reportId() + "/content")) {
                 mvc.perform(get(path + suffix).header("Authorization", bearer(stranger)))
-                        .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("INCIDENT_NOT_FOUND"));
+                        .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("REPORT_NOT_FOUND"));
             }
             mvc.perform(
                     multipart(path).file(file("a.jpg", "image/jpeg", jpeg)).header("Authorization", bearer(stranger)))
-                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("INCIDENT_NOT_FOUND"));
-            mvc.perform(delete(path + "/" + created.id()).header("Authorization", bearer(stranger)))
-                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("INCIDENT_NOT_FOUND"));
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("REPORT_NOT_FOUND"));
+            mvc.perform(delete(path + "/" + created.reportId()).header("Authorization", bearer(stranger)))
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("REPORT_NOT_FOUND"));
         }
-        UUID otherOwn = createIncident(owner);
-        String wrong = "/api/v1/incidents/" + otherOwn + "/attachments/" + created.id();
+        UUID otherOwn = createReport(owner);
+        String wrong = "/api/v1/reports/" + otherOwn + "/attachments/" + created.reportId();
         mvc.perform(get(wrong).header("Authorization", bearer(owner))).andExpect(status().isNotFound());
         mvc.perform(get(wrong + "/content").header("Authorization", bearer(owner))).andExpect(status().isNotFound());
         mvc.perform(delete(wrong).header("Authorization", bearer(owner))).andExpect(status().isNotFound());
@@ -233,11 +243,11 @@ class AttachmentServicePostgresIT {
         for (String role : List.of("OPERATOR", "ADMIN")) {
             var staff = account(role);
             var dto = upload(staff);
-            assertThat(service.getAttachment(staff.user().id(), 0, incident, dto.id())).isEqualTo(dto);
-            assertThat(service.getAttachments(staff.user().id(), 0, incident)).hasSize(1);
-            assertThat(service.getAttachmentContent(staff.user().id(), 0, incident, dto.id()).data()).isNotEmpty();
+            assertThat(service.getAttachment(staff.user().id(), 0, report, dto.id())).isEqualTo(dto);
+            assertThat(service.getAttachments(staff.user().id(), 0, report)).hasSize(1);
+            assertThat(service.getAttachmentContent(staff.user().id(), 0, report, dto.id()).data()).isNotEmpty();
             // Reporter can delete a photo uploaded by staff.
-            service.deleteAttachment(owner.user().id(), 0, incident, dto.id());
+            service.deleteAttachment(owner.user().id(), 0, report, dto.id());
             var own = upload(owner);
             mvc.perform(delete(path() + "/" + own.id()).header("Authorization", bearer(staff)))
                     .andExpect(status().isNoContent());
@@ -250,8 +260,8 @@ class AttachmentServicePostgresIT {
                     "insert into department_memberships(id,user_id,department_id,role_code,joined_at) values(uuidv7(),?,?,?,now())",
                     technician.user().id(), department, role);
             mvc.perform(get(path()).header("Authorization", bearer(technician))).andExpect(status().isNotFound());
-            UUID own = createIncident(technician);
-            mvc.perform(multipart("/api/v1/incidents/" + own + "/attachments").file(file("a.jpg", "image/jpeg", jpeg))
+            UUID own = createReport(technician);
+            mvc.perform(multipart("/api/v1/reports/" + own + "/attachments").file(file("a.jpg", "image/jpeg", jpeg))
                     .header("Authorization", bearer(technician))).andExpect(status().isCreated());
         }
     }
@@ -268,10 +278,10 @@ class AttachmentServicePostgresIT {
         mvc.perform(get(path()).header("Authorization", "Bearer " + expired)).andExpect(status().isUnauthorized());
         jdbc.update("update users set email_verified=false where id=?", owner.user().id());
         mvc.perform(get(path()).header("Authorization", bearer(owner))).andExpect(status().isForbidden());
-        assertStatus(() -> service.getAttachments(owner.user().id(), 0, incident), 403);
+        assertStatus(() -> service.getAttachments(owner.user().id(), 0, report), 403);
         jdbc.update("update users set email_verified=true,token_version=1 where id=?", owner.user().id());
         mvc.perform(get(path()).header("Authorization", bearer(owner))).andExpect(status().isUnauthorized());
-        assertStatus(() -> service.getAttachments(owner.user().id(), 0, incident), 401);
+        assertStatus(() -> service.getAttachments(owner.user().id(), 0, report), 401);
         jdbc.update("update users set token_version=0,active=false where id=?", owner.user().id());
         mvc.perform(get(path()).header("Authorization", bearer(owner))).andExpect(status().isUnauthorized());
         jdbc.update("update users set active=true where id=?", owner.user().id());
@@ -282,49 +292,108 @@ class AttachmentServicePostgresIT {
 
     @Test
     void writesOnlyBeforeDecisionButReadsRemainAvailableInEveryState() throws Exception {
-        for (IncidentStatus state : IncidentStatus.values()) {
-            jdbc.update("update incidents set status='REPORTED' where id=?", incident);
+        for (ReportStatus state : ReportStatus.values()) {
+            jdbc.update("update reports set status='REPORTED' where id=?", report);
             var dto = upload(owner);
-            jdbc.update("update incidents set status=? where id=?", state.name(), incident);
-            assertThat(service.getAttachment(owner.user().id(), 0, incident, dto.id()).id()).isEqualTo(dto.id());
-            assertThat(service.getAttachments(owner.user().id(), 0, incident)).hasSize(1);
-            assertThat(service.getAttachmentContent(owner.user().id(), 0, incident, dto.id())).isNotNull();
-            if (state == IncidentStatus.REPORTED || state == IncidentStatus.AWAITING_INFORMATION) {
-                service.deleteAttachment(owner.user().id(), 0, incident, dto.id());
+            jdbc.update("update reports set status=? where id=?", state.name(), report);
+            assertThat(service.getAttachment(owner.user().id(), 0, report, dto.id()).id()).isEqualTo(dto.id());
+            assertThat(service.getAttachments(owner.user().id(), 0, report)).hasSize(1);
+            assertThat(service.getAttachmentContent(owner.user().id(), 0, report, dto.id())).isNotNull();
+            if (state == ReportStatus.REPORTED || state == ReportStatus.AWAITING_INFORMATION) {
+                service.deleteAttachment(owner.user().id(), 0, report, dto.id());
                 var extra = upload(owner);
-                service.deleteAttachment(owner.user().id(), 0, incident, extra.id());
+                service.deleteAttachment(owner.user().id(), 0, report, extra.id());
             } else {
                 assertStatus(() -> upload(owner), 409);
-                assertStatus(() -> service.deleteAttachment(owner.user().id(), 0, incident, dto.id()), 409);
+                assertStatus(() -> service.deleteAttachment(owner.user().id(), 0, report, dto.id()), 409);
             }
-            assertThat(jdbc.queryForObject("select status from incidents where id=?", String.class, incident))
+            assertThat(jdbc.queryForObject("select status from reports where id=?", String.class, report))
                     .isEqualTo(state.name());
-            assertThat(jdbc.queryForObject("select version from incidents where id=?", Long.class, incident)).isZero();
-            jdbc.update("update incidents set status='REPORTED' where id=?", incident);
-            if (state != IncidentStatus.REPORTED && state != IncidentStatus.AWAITING_INFORMATION)
-                service.deleteAttachment(owner.user().id(), 0, incident, dto.id());
+            assertThat(jdbc.queryForObject("select version from reports where id=?", Long.class, report)).isZero();
+            jdbc.update("update reports set status='REPORTED' where id=?", report);
+            if (state != ReportStatus.REPORTED && state != ReportStatus.AWAITING_INFORMATION)
+                service.deleteAttachment(owner.user().id(), 0, report, dto.id());
         }
     }
 
     @Test
     void fiveAcrossUploadersStableOrderAndSoftDeleteReleasesSlot() throws Exception {
-        assertThat(service.getAttachments(owner.user().id(), 0, incident)).isEmpty();
+        assertThat(service.getAttachments(owner.user().id(), 0, report)).isEmpty();
         var operator = account("OPERATOR");
         List<AttachmentDTO> created = new ArrayList<>();
         for (int i = 0; i < 5; i++)
             created.add(upload(i % 2 == 0 ? owner : operator));
-        jdbc.update("update attachments set created_at='2026-11-11T10:00:00Z' where incident_id=?", incident);
-        assertThat(service.getAttachments(owner.user().id(), 0, incident).stream().map(a -> a.id().toString()).toList())
+        jdbc.update("update attachments set created_at='2026-11-11T10:00:00Z' where report_id=?", report);
+        assertThat(service.getAttachments(owner.user().id(), 0, report).stream().map(a -> a.id().toString()).toList())
                 .isSortedAccordingTo(Comparator.reverseOrder());
         mvc.perform(
                 multipart(path()).file(file("six.jpg", "image/jpeg", jpeg)).header("Authorization", bearer(operator)))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ATTACHMENT_LIMIT_REACHED"));
         assertThat(objects).hasSize(5);
         assertThat(count()).isEqualTo(5);
-        service.deleteAttachment(operator.user().id(), 0, incident, created.getFirst().id());
+        service.deleteAttachment(operator.user().id(), 0, report, created.getFirst().id());
         upload(owner);
         assertThat(count()).isEqualTo(5);
         assertThat(jdbc.queryForObject("select count(*) from attachments", Integer.class)).isEqualTo(6);
+    }
+
+    /** La FK y los permisos se revalidan después de la subida externa, en la transacción de metadatos. */
+    @Test
+    void moveDuringUploadKeepsTheImageOnItsReportAndControlsDepartmentalContent() throws Exception {
+        var operator = account("OPERATOR");
+        var coord = account(null);
+        var source = reports.get(operator.user().id(), 0, report);
+        var destination = reports.get(operator.user().id(), 0, createReport(owner));
+        var stored = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        doAnswer(call -> {
+            objects.put(call.getArgument(0), call.getArgument(1));
+            stored.countDown();
+            assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+            return null;
+        }).when(storage).upload(anyString(), any(byte[].class), anyString());
+        UUID photo;
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var result = pool.submit(() -> upload(owner));
+            try {
+                assertThat(stored.await(10, TimeUnit.SECONDS)).isTrue();
+                var req = new es.grupo18.urbanpulse.duplicates.dto.ReassociationRequest();
+                req.setSourceIncidentId(source.incidentId());
+                req.setIncidentId(destination.incidentId());
+                req.setExpectedReportVersion(0L);
+                req.setExpectedSourceIncidentVersion(0L);
+                req.setExpectedTargetIncidentVersion(0L);
+                duplicates.associate(operator.user().id(), 0, report, req);
+            } finally {
+                release.countDown();
+            }
+            photo = result.get(15, TimeUnit.SECONDS).id();
+        }
+        assertThat(objects).hasSize(1);
+        UUID unit = jdbc.queryForObject(
+                "insert into departments(name,code) values('Unidad local','LOCAL') returning id", UUID.class);
+        UUID classification = jdbc.queryForObject("insert into categories(name) values('Pavimento local') returning id",
+                UUID.class);
+        jdbc.update("update reports set status='VALIDATED' where id=?", destination.reportId());
+        jdbc.update(
+                "update incidents set status='ASSIGNED_TO_DEPARTMENT',assigned_department_id=?,category_id=?,priority='HIGH' where id=?",
+                unit, classification, destination.incidentId());
+        jdbc.update("insert into department_memberships values(uuidv7(),?,?,'DEPARTMENT_COORDINATOR',now(),null)",
+                coord.user().id(), unit);
+        String metadata = path() + "/" + photo;
+        for (String uri : List.of(path(), metadata, metadata + "/content")) {
+            mvc.perform(get(uri).header("Authorization", bearer(coord))).andExpect(status().isNotFound());
+        }
+        jdbc.update("update reports set status='VALIDATED' where id=?", report);
+        var safe = mvc.perform(get(metadata).header("Authorization", bearer(coord))).andExpect(status().isOk())
+                .andReturn();
+        assertThat(json.readTree(safe.getResponse().getContentAsString()).get("uploadedBy").isNull()).isTrue();
+        mvc.perform(get(metadata + "/content").header("Authorization", bearer(coord))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/reports/" + destination.reportId() + "/attachments/" + photo).header("Authorization",
+                bearer(coord))).andExpect(status().isNotFound());
+        mvc.perform(MockMvcRequestBuilders.delete(metadata).header("Authorization", bearer(coord)))
+                .andExpect(status().isForbidden());
+        assertThat(count()).isOne();
     }
 
     @Test
@@ -361,20 +430,20 @@ class AttachmentServicePostgresIT {
     @Test
     void sqlConstraintsRejectOrphansFormatsSizesDatesAndUnsafeNames() throws Exception {
         var dto = upload(owner);
-        for (String change : List.of("incident_id=null", "uploaded_by=null",
-                "incident_id='00000000-0000-0000-0000-000000000000'",
+        for (String change : List.of("report_id=null", "uploaded_by=null",
+                "report_id='00000000-0000-0000-0000-000000000000'",
                 "uploaded_by='00000000-0000-0000-0000-000000000000'", "content_type='IMAGE_WEBP'", "size_bytes=0",
                 "size_bytes=10485761", "deleted_at=created_at-interval '1 second'", "original_filename='../a.jpg'",
                 "original_filename=E'a\\nb.jpg'", "description=repeat('x',301)")) {
             assertThatThrownBy(() -> jdbc.update("update attachments set " + change + " where id=?", dto.id()))
                     .isInstanceOf(DataIntegrityViolationException.class);
         }
-        assertThatThrownBy(() -> jdbc.update("delete from incidents where id=?", incident))
+        assertThatThrownBy(() -> jdbc.update("delete from reports where id=?", report))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
                 String.class)).containsExactly("1");
-        assertThat(jdbc.queryForObject("select incident_id from attachments where id=?", UUID.class, dto.id()))
-                .isEqualTo(incident);
+        assertThat(jdbc.queryForObject("select report_id from attachments where id=?", UUID.class, dto.id()))
+                .isEqualTo(report);
     }
 
     @Test
@@ -442,26 +511,25 @@ class AttachmentServicePostgresIT {
         var operator = account("OPERATOR");
         UUID category = UUID.randomUUID();
         jdbc.update("insert into categories(id,name,active) values(?,?,true)", category, "Categoría " + category);
-        for (var decision : List.of(es.grupo18.urbanpulse.processing.model.ReviewDecision.VALIDATE,
-                es.grupo18.urbanpulse.processing.model.ReviewDecision.REJECT)) {
-            incident = createIncident(owner);
+        for (var decision : List.of(ReviewDecision.VALIDATE, ReviewDecision.REJECT)) {
+            report = createReport(owner);
             doAnswer(i -> {
                 objects.put(i.getArgument(0), i.getArgument(1));
-                var request = new es.grupo18.urbanpulse.processing.dto.ReviewRequest();
+                var request = new ReviewRequest();
                 request.setDecision(decision);
-                request.setExpectedIncidentVersion(0L);
-                if (decision == es.grupo18.urbanpulse.processing.model.ReviewDecision.VALIDATE)
+                request.setExpectedReportVersion(0L);
+                if (decision == ReviewDecision.VALIDATE) {
                     request.setCategoryId(category);
-                else
+                    request.setExpectedIncidentVersion(0L);
+                } else
                     request.setReason("No procede");
-                processing.review(operator.user().id(), 0, incident, request);
+                processing.review(operator.user().id(), 0, report, request);
                 return null;
             }).when(storage).upload(anyString(), any(byte[].class), anyString());
             assertStatus(() -> upload(owner), 409);
             assertThat(objects).isEmpty();
             assertThat(count()).isZero();
-            assertThat(jdbc.queryForObject("select version from incidents where id=?", Long.class, incident))
-                    .isEqualTo(1);
+            assertThat(jdbc.queryForObject("select version from reports where id=?", Long.class, report)).isEqualTo(1);
         }
     }
 
@@ -479,7 +547,7 @@ class AttachmentServicePostgresIT {
                 .header("Authorization", bearer(owner))).andExpect(status().isContentTooLarge());
         mvc.perform(multipart(path()).file(file("a.jpg", "image/jpeg", jpeg)).param("description", "🚦".repeat(301))
                 .header("Authorization", bearer(owner))).andExpect(status().isUnprocessableContent());
-        var dto = service.attachPhoto(owner.user().id(), 0, incident,
+        var dto = service.attachPhoto(owner.user().id(), 0, report,
                 file("C:\\fakepath\\\r\nfoto.png", "application/pdf", image("png")), "🚦".repeat(300));
         assertThat(dto.originalFilename()).isEqualTo("foto.png");
         assertThat(dto.contentType()).isEqualTo("image/png");
@@ -511,14 +579,14 @@ class AttachmentServicePostgresIT {
 
     @Test
     void readFailureAndFalseDeclaredSizeCannotReachStorage() throws Exception {
-        var unreadable = mock(org.springframework.web.multipart.MultipartFile.class);
+        var unreadable = mock(MultipartFile.class);
         when(unreadable.getInputStream()).thenThrow(new IOException("synthetic private filename"));
-        assertStatus(() -> service.attachPhoto(owner.user().id(), 0, incident, unreadable, null), 400);
-        var lying = mock(org.springframework.web.multipart.MultipartFile.class);
+        assertStatus(() -> service.attachPhoto(owner.user().id(), 0, report, unreadable, null), 400);
+        var lying = mock(MultipartFile.class);
         when(lying.getSize()).thenReturn(1L);
         when(lying.getInputStream())
                 .thenReturn(new java.io.ByteArrayInputStream(new byte[ImageSanitizer.MAX_BYTES + 1]));
-        assertStatus(() -> service.attachPhoto(owner.user().id(), 0, incident, lying, null), 413);
+        assertStatus(() -> service.attachPhoto(owner.user().id(), 0, report, lying, null), 413);
         verifyNoInteractions(storage);
         assertThat(count()).isZero();
     }
@@ -538,9 +606,9 @@ class AttachmentServicePostgresIT {
         jdbc.execute(
                 "alter table audit_events add constraint reject_attachment_delete check (action <> 'ATTACHMENT_DELETED') not valid");
         try {
-            assertThatThrownBy(() -> service.deleteAttachment(owner.user().id(), 0, incident, dto.id()))
+            assertThatThrownBy(() -> service.deleteAttachment(owner.user().id(), 0, report, dto.id()))
                     .isInstanceOf(DataIntegrityViolationException.class);
-            assertThat(service.getAttachment(owner.user().id(), 0, incident, dto.id())).isEqualTo(dto);
+            assertThat(service.getAttachment(owner.user().id(), 0, report, dto.id())).isEqualTo(dto);
             assertThat(objects).hasSize(1);
         } finally {
             jdbc.execute("alter table audit_events drop constraint reject_attachment_delete");
@@ -551,7 +619,7 @@ class AttachmentServicePostgresIT {
     void cleanupPreservesUploaderReferencedOnlyByDeletedEvidence() throws Exception {
         var operator = account("OPERATOR");
         var dto = upload(operator);
-        service.deleteAttachment(owner.user().id(), 0, incident, dto.id());
+        service.deleteAttachment(owner.user().id(), 0, report, dto.id());
         jdbc.update("delete from audit_events where actor_user_id=?", operator.user().id());
         jdbc.update("update users set email_verified=false,created_at=now()-interval '2 days' where id=?",
                 operator.user().id());
@@ -593,43 +661,41 @@ class AttachmentServicePostgresIT {
                         .getContentAsString();
                 assertThat(body).doesNotContain(employee.user().id().toString(), name, "Nombre cambiado");
             }
-            assertThat(service.getAttachment(owner.user().id(), 0, incident, attachmentId).uploadedBy()).isNull();
+            assertThat(service.getAttachment(owner.user().id(), 0, report, attachmentId).uploadedBy()).isNull();
         }
         var own = upload(owner);
         assertThat(own.uploadedBy()).isEqualTo(owner.user().id());
-        assertThat(service.getAttachments(owner.user().id(), 0, incident)).hasSize(3);
+        assertThat(service.getAttachments(owner.user().id(), 0, report)).hasSize(3);
     }
 
     /**
      * Documenta que la versión del reporte no representa el conjunto de fotografías consultado.
      */
     @Test
-    void evidenceChangesAfterOperatorReadDoNotInvalidateExpectedIncidentVersion() throws Exception {
+    void evidenceChangesAfterOperatorReadDoNotInvalidateExpectedReportVersion() throws Exception {
         var operator = account("OPERATOR");
         var original = upload(owner);
-        var snapshot = incidents.get(operator.user().id(), 0, incident);
-        assertThat(service.getAttachments(operator.user().id(), 0, incident)).singleElement()
+        var snapshot = reports.get(operator.user().id(), 0, report);
+        assertThat(service.getAttachments(operator.user().id(), 0, report)).singleElement()
                 .satisfies(a -> assertThat(a.id()).isEqualTo(original.id()));
-        service.deleteAttachment(owner.user().id(), 0, incident, original.id());
+        service.deleteAttachment(owner.user().id(), 0, report, original.id());
         var replacement = upload(owner);
-        assertThat(incidents.get(operator.user().id(), 0, incident).version()).isEqualTo(snapshot.version());
+        assertThat(reports.get(operator.user().id(), 0, report).version()).isEqualTo(snapshot.version());
         UUID category = UUID.randomUUID();
         jdbc.update("insert into categories(id,name,active) values(?,?,true)", category, "Categoría " + category);
-        mvc.perform(
-                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .post("/api/v1/incidents/" + incident + "/reviews").header("Authorization", bearer(operator))
-                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                        .content("{\"decision\":\"VALIDATE\",\"categoryId\":\"" + category
-                                + "\",\"expectedIncidentVersion\":" + snapshot.version() + "}"))
+        mvc.perform(MockMvcRequestBuilders.post("/api/v1/reports/" + report + "/reviews")
+                .header("Authorization", bearer(operator)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"VALIDATE\",\"categoryId\":\"" + category
+                        + "\",\"expectedIncidentVersion\":0,\"expectedReportVersion\":" + snapshot.version() + "}"))
                 .andExpect(status().isCreated());
-        assertThat(service.getAttachments(owner.user().id(), 0, incident)).singleElement()
+        assertThat(service.getAttachments(owner.user().id(), 0, report)).singleElement()
                 .satisfies(a -> assertThat(a.id()).isEqualTo(replacement.id()));
-        assertThat(incidents.get(owner.user().id(), 0, incident).version()).isEqualTo(snapshot.version() + 1);
-        assertStatus(() -> service.deleteAttachment(owner.user().id(), 0, incident, replacement.id()), 409);
+        assertThat(reports.get(owner.user().id(), 0, report).version()).isEqualTo(snapshot.version() + 1);
+        assertStatus(() -> service.deleteAttachment(owner.user().id(), 0, report, replacement.id()), 409);
     }
 
     private AttachmentDTO upload(TokenDTO actor) {
-        return service.attachPhoto(actor.user().id(), 0, incident, file("a.jpg", "image/jpeg", jpeg), null);
+        return service.attachPhoto(actor.user().id(), 0, report, file("a.jpg", "image/jpeg", jpeg), null);
     }
 
     private TokenDTO account(String role) {
@@ -641,13 +707,13 @@ class AttachmentServicePostgresIT {
         return token;
     }
 
-    private UUID createIncident(TokenDTO actor) {
-        return incidents.create(actor.user().id(), 0, new CreateIncidentRequest("Bache grande", "Pavimento deteriorado",
-                new CoordinatesDTO(36.7, -4.4, null), null)).id();
+    private UUID createReport(TokenDTO actor) {
+        return reports.create(actor.user().id(), 0, new CreateReportRequest("Bache grande", "Pavimento deteriorado",
+                new CoordinatesDTO(36.7, -4.4, null), null)).reportId();
     }
 
     private String path() {
-        return "/api/v1/incidents/" + incident + "/attachments";
+        return "/api/v1/reports/" + report + "/attachments";
     }
 
     private static String bearer(TokenDTO token) {

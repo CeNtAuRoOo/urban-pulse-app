@@ -26,13 +26,46 @@ public class ReviewRequest {
     private String reason;
 
     /** Versión del agregado, distinta de la versión JWT. */
-    private Long expectedIncidentVersion;
+    private Long expectedReportVersion;
 
     /** Presencia incluso con null. */
     private boolean categoryPresent;
 
     /** Presencia incluso con null. */
     private boolean reasonPresent;
+    private boolean parentVersionPresent;
+    private Long expectedIncidentVersion;
+
+    /**
+     * Recoge la precondición de la primera validación.
+     * @param value versión observada al confirmar la categoría común
+     */
+    @JsonSetter
+    public void setExpectedIncidentVersion(Long value) {
+        parentVersionPresent = true;
+        expectedIncidentVersion = value;
+    }
+
+    /**
+     * Expone la precondición del expediente para su comprobación bajo bloqueo.
+     * @return versión operativa del formulario de primera validación
+     */
+    public Long expectedIncidentVersion() {
+        return expectedIncidentVersion;
+    }
+
+    /**
+     * Comprueba los campos reservados a la primera validación bajo bloqueo del padre.
+     *
+     * @param first primera validación en la asociación actual
+     */
+    public void checkClassification(boolean first) {
+        if (categoryPresent != first || parentVersionPresent != first
+                || first && (categoryId == null || expectedIncidentVersion == null || expectedIncidentVersion < 0)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR",
+                    "Solo la primera validación exige categoría y versión del expediente.");
+        }
+    }
 
     /** Constructor de deserialización estricta. */
     public ReviewRequest() {
@@ -76,8 +109,8 @@ public class ReviewRequest {
      * @param value versión esperada
      */
     @JsonSetter
-    public void setExpectedIncidentVersion(Long value) {
-        expectedIncidentVersion = value;
+    public void setExpectedReportVersion(Long value) {
+        expectedReportVersion = value;
     }
 
     /**
@@ -112,8 +145,8 @@ public class ReviewRequest {
      *
      * @return versión esperada
      */
-    public Long expectedIncidentVersion() {
-        return expectedIncidentVersion;
+    public Long expectedReportVersion() {
+        return expectedReportVersion;
     }
 
     /**
@@ -122,8 +155,7 @@ public class ReviewRequest {
      * @throws ApiException 422 si faltan campos o se mezclan variantes
      */
     public void validate() {
-        if (decision == null
-                || (decision == ReviewDecision.VALIDATE ? categoryId == null || reasonPresent : categoryPresent)) {
+        if (decision == null || (decision == ReviewDecision.VALIDATE ? reasonPresent : categoryPresent)) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR",
                     "Variante de revisión inválida.");
         }

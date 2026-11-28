@@ -12,7 +12,6 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
@@ -26,12 +25,12 @@ import org.springframework.http.HttpStatus;
 import org.hibernate.annotations.UuidGenerator;
 
 import es.grupo18.urbanpulse.categories.model.Category;
-import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.organization.model.Department;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
 /**
- * Reporte con titular inmutable, corrección limitada a REPORTED y versión optimista. Las fechas del núcleo se truncan a
+ * Expediente operativo con ubicación propia y versión independiente de sus reportes. Las fechas del núcleo se truncan a
  * microsegundos antes de persistir para que POST/PATCH y la lectura PostgreSQL representen los mismos instantes.
  */
 @Entity
@@ -45,21 +44,11 @@ public class Incident {
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "reporter_user_id", nullable = false, updatable = false)
-    private User reporter;
-
     @ManyToOne(fetch = FetchType.LAZY)
     private Category category;
 
     @ManyToOne(fetch = FetchType.LAZY)
     private Department assignedDepartment;
-
-    @Column(nullable = false, length = 150)
-    private String title;
-
-    @Column(nullable = false, length = 5000)
-    private String description;
 
     @Embedded
     private Location location;
@@ -85,89 +74,46 @@ public class Incident {
     @Column(nullable = false)
     private long version;
 
+    /** Totales para las proyecciones de lectura, calculados por PostgreSQL en la consulta del expediente. */
+    @org.hibernate.annotations.Formula("(select count(*) from reports r where r.incident_id = id)")
+    private long reportCount;
+
+    /** Número de reportes validados asociados actualmente. */
+    @org.hibernate.annotations.Formula("(select count(*) from reports r where r.incident_id = id and r.status = 'VALIDATED')")
+    private long validatedReportCount;
+
+    /** Destino operativo de un expediente absorbido. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    private Incident mergedInto;
+
     /**
-     * Construye un reporte; no crea revisión, prioridad ni transición inicial.
+     * Abre el expediente en la posición del alta.
      *
-     * @param reporter    titular autenticado
-     * @param title       título que se normaliza y valida
-     * @param description descripción que se normaliza y valida
-     * @param category    categoría activa validada por el servicio, o null
-     * @param location    posición validada
-     * @param now         instante UTC del registro
+     * @param category clasificación sugerida
+     * @param location ubicación operativa inmutable
+     * @param now      instante de registro
      */
-    public Incident(User reporter, String title, String description, Category category, Location location,
-            Instant now) {
-        this.reporter = Objects.requireNonNull(reporter);
-        this.title = normalizeText(title, 5, 150);
-        this.description = normalizeText(description, 10, 5000);
+    public Incident(Category category, Location location, Instant now) {
         this.category = category;
         this.location = Objects.requireNonNull(location);
-        this.status = IncidentStatus.REPORTED;
-        this.createdAt = Objects.requireNonNull(now).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        this.updatedAt = this.createdAt;
+        this.status = IncidentStatus.PENDING;
+        this.createdAt = now.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        this.updatedAt = createdAt;
     }
 
     /**
-     * Corrige los valores efectivos; el servicio ya resolvió campos omitidos y permisos.
+     * Actualiza la clasificación bajo el bloqueo del expediente.
      *
-     * @param title       título efectivo
-     * @param description descripción efectiva
-     * @param category    clasificación efectiva, que puede ser null
-     * @param location    posición completa efectiva
-     * @param now         instante de la modificación
-     * @return true solo si cambió algún valor; un no-op no altera fecha ni versión
-     * @throws ApiException si el estado no permite corregir (409) o el texto es inválido (422)
+     * @param value categoría efectiva, o null al retirar la sugerencia
+     * @param now   instante de la operación
      */
-    public boolean correct(String title, String description, Category category, Location location, Instant now) {
-        if (status != IncidentStatus.REPORTED) {
-            throw new ApiException(HttpStatus.CONFLICT, "INCIDENT_NOT_REPORTED",
-                    "Solo se pueden corregir reportes iniciales.");
-        }
-        String nextTitle = normalizeText(title, 5, 150);
-        String nextDescription = normalizeText(description, 10, 5000);
-        Objects.requireNonNull(location);
-        if (this.title.equals(nextTitle) && this.description.equals(nextDescription)
-                && Objects.equals(categoryId(this.category), categoryId(category)) && this.location.equals(location)) {
-            return false;
-        }
-        this.title = nextTitle;
-        this.description = nextDescription;
-        this.category = category;
-        this.location = location;
-        this.updatedAt = now.isBefore(createdAt) ? createdAt : now.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        return true;
-    }
-
-    /**
-     * Aplica una transición autorizada por Tramitación sin alterar el reporte.
-     *
-     * @param target            destino de esta fase
-     * @param confirmedCategory categoría activa obligatoria al validar
-     * @param now               instante de la operación
-     * @throws ApiException si la transición no está permitida
-     */
-    public void transition(IncidentStatus target, Category confirmedCategory, Instant now) {
-        boolean allowed = status == IncidentStatus.REPORTED
-                && (target == IncidentStatus.VALIDATED || target == IncidentStatus.REJECTED
-                        || target == IncidentStatus.AWAITING_INFORMATION)
-                || status == IncidentStatus.AWAITING_INFORMATION
-                        && (target == IncidentStatus.REPORTED || target == IncidentStatus.REJECTED);
-        if (!allowed) {
-            throw new ApiException(HttpStatus.CONFLICT, "INVALID_INCIDENT_STATE", "Transición no permitida.");
-        }
-        if (target == IncidentStatus.VALIDATED) {
-            if (confirmedCategory == null || !confirmedCategory.isActive()) {
-                throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR",
-                        "Categoría activa obligatoria.");
-            }
-            category = confirmedCategory;
-        }
-        status = target;
+    public void classify(Category value, Instant now) {
+        category = value;
         touch(now);
     }
 
     /**
-     * Cambia el nivel antes de derivar; la decisión histórica la guarda Tramitación.
+     * Aplica la decisión de prioridad central o departamental en el expediente bloqueado.
      *
      * @param next nivel obligatorio distinto del vigente
      * @param now  instante de decisión
@@ -175,7 +121,7 @@ public class Incident {
      */
     public void prioritize(IncidentPriority next, Instant now) {
         Objects.requireNonNull(next);
-        if (status != IncidentStatus.VALIDATED || assignedDepartment != null || priority == next) {
+        if ((status != IncidentStatus.PENDING && status != IncidentStatus.ASSIGNED_TO_DEPARTMENT) || priority == next) {
             throw new ApiException(HttpStatus.CONFLICT, "PRIORITY_CONFLICT", "No se puede aplicar esa prioridad.");
         }
         priority = next;
@@ -187,34 +133,33 @@ public class Incident {
      *
      * @param now instante UTC de negocio
      */
-    private void touch(Instant now) {
-        Instant instant = Objects.requireNonNull(now).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        updatedAt = instant.isBefore(updatedAt) ? updatedAt : instant;
-    }
-
-    /** @return identidad del catálogo sin inicializar sus relaciones */
-    private static UUID categoryId(Category category) {
-        return category == null ? null : category.getId();
+    public void touch(Instant now) {
+        updatedAt = BusinessTime.after(now, updatedAt);
     }
 
     /**
-     * Aplica trim de Java y cuenta puntos Unicode; conserva formato interior y acentos. Rechaza NUL y sustitutos
-     * aislados, que PostgreSQL UTF-8 no puede representar.
+     * Registra el nuevo ámbito de gestión en el expediente bloqueado.
      *
-     * @param value texto recibido
-     * @param min   mínimo normalizado
-     * @param max   máximo normalizado
-     * @return texto normalizado
-     * @throws ApiException ante texto nulo, blanco o fuera de límites (422)
+     * @param destination unidad de destino
+     * @param effective   categoría que queda en el expediente
+     * @param at          instante de la decisión
      */
-    public static String normalizeText(String value, int min, int max) {
-        String text = value == null ? "" : value.trim();
-        int length = text.codePointCount(0, text.length());
-        if (text.isBlank() || length < min || length > max
-                || text.codePoints().anyMatch(c -> c == 0 || (c >= 0xD800 && c <= 0xDFFF))) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR",
-                    "Texto fuera de los límites admitidos.");
-        }
-        return text;
+    public void refer(Department destination, Category effective, Instant at) {
+        assignedDepartment = Objects.requireNonNull(destination);
+        category = Objects.requireNonNull(effective);
+        status = IncidentStatus.ASSIGNED_TO_DEPARTMENT;
+        touch(at);
     }
+
+    /**
+     * Conserva la identidad del origen vacío y sus decisiones históricas.
+     *
+     * @param destination expediente que recibió su único reporte
+     * @param at          instante de la reasociación
+     */
+    public void archiveInto(Incident destination, Instant at) {
+        mergedInto = Objects.requireNonNull(destination);
+        touch(at);
+    }
+
 }

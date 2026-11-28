@@ -275,7 +275,7 @@
     tags:
       - Catálogos
     summary: Actualizar departamento
-    description: PATCH con rol global ADMIN y correo verificado; omitir conserva, null devuelve 400. Desactivar preserva referencias históricas.
+    description: PATCH con rol global ADMIN y correo verificado; omitir conserva, null devuelve 400. Desactivar preserva referencias históricas. Un departamento con una incidencia operativa asignada distinta de CLOSED devuelve 409 DEPARTMENT_HAS_OPEN_INCIDENTS.
     operationId: patchDepartmentsDepartmentId
     x-roles:
       - ADMIN

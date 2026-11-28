@@ -1,19 +1,39 @@
 # DD-002 — Concurrencia e historial de un expediente
 
-Descripción retrospectiva del núcleo, la primera fase de Tramitación y sus lectores. La corrección del informante, una decisión municipal y una carga de evidencia pueden competir por el mismo expediente. El estado mostrado por el cliente y los permisos pueden haber cambiado desde su última lectura.
+## Reportes y clasificación
+
+El alta persiste una incidencia PENDING, un reporte REPORTED y `REPORT_CREATED` en la misma transacción. Dos avisos inicialmente similares abren expedientes distintos. El expediente tiene identidad y ubicación propias incluso si su primer reporte cambia o se rechaza. La categoría sugerida se corrige desde el formulario mientras el reporte inicial sea el único miembro y siga en REPORTED. La primera validación exige `categoryId`, `expectedReportVersion` y `expectedIncidentVersion`. Las posteriores exigen únicamente la versión del reporte y conservan la clasificación, incluso si ha dejado de estar activa.
 
 ## Escrituras y precondiciones
 
-El registro crea una incidencia REPORTED y su evento de creación en la misma transacción. Para corregirla en REPORTED se lee la ETag del detalle y se envía como If-Match. Una representación antigua produce 412. El bloqueo de fila y la versión JPA coordinan escrituras concurrentes. Un bloqueo por sí solo no detectaría que el cliente partía de un detalle antiguo.
+Las decisiones bloquean cuenta → expediente → reporte → categoría. La escritura por ID de reporte obtiene primero el ID escalar del padre y comprueba de nuevo la asociación tras bloquear el hijo. El bloqueo del actor serializa la revocación con la escritura. Las lecturas relacionadas utilizan una instantánea REPEATABLE READ. La reasociación bloquea ambos expedientes en orden UUID de PostgreSQL antes de bloquear sus reportes.
 
-Tramitación comprueba la versión numérica expectedIncidentVersion y bloquea usuario e incidencia. Una versión obsoleta produce 409. Desde REPORTED el revisor global puede validar con categoría activa, rechazar con motivo o pedir información con motivo. El informante nunca revisa su propio reporte. Desde AWAITING_INFORMATION el informante puede responder a la solicitud abierta, volviendo a REPORTED. El personal también puede rechazar. La solicitud tiene como máximo una respuesta y la FK compuesta impide referenciar otra incidencia. VALIDATED admite decisión de prioridad manual. Las variantes de entrada y códigos de error están en el [contrato de Tramitación](../api/openapi/paths/tramitacion.yaml).
+La FK de archivo conserva el destino y V1 comprueba la cadena bajo bloqueo para rechazar ciclos. El traslado admite un único reporte desde un origen PENDING. Se conserva el origen vacío cuando tiene decisiones de prioridad, derivaciones, cambios operativos de estado, referencias desde otros archivos o auditoría propia. En los demás casos se elimina después de persistir la nueva FK.
+
+Cada agregado tiene su propia versión JPA. El cambio de revisión invalida también la decisión operativa observada previamente. El contenido corregido afecta al reporte y una clasificación efectiva afecta al expediente. La ETag del detalle incorpora su proyección autorizada completa, incluidos los datos comunes visibles. El formulario de clasificación inicial incluye la versión del padre. La ausencia de If-Match produce 428 y la representación obsoleta, 412. Las decisiones con una versión numérica obsoleta devuelven 409. Una corrección sin cambios conserva las versiones, las fechas y el historial.
 
 ## Historial y acceso
 
-La revisión conserva el estado resultante y el actor interno. El cambio de estado, la versión del expediente y el evento se confirman junto con la decisión. La prioridad conserva su decisión y auditoría aunque no implique transición. La consulta pública de resultado identifica al Ayuntamiento y muestra el motivo comunicable de rechazo o petición de información. El historial oculta actores municipales incluso tras posteriores cambios de rol. La consulta privada y la publicación cartográfica tienen reglas independientes. [Diseño territorial](DD-004-territorio.md).
+Cada revisión, respuesta, transición individual y decisión de prioridad se confirma junto con su auditoría. El resultado público identifica al Ayuntamiento. El historial pagina en SQL los eventos propios y, tras la validación, las prioridades del expediente actual desde `associatedAt`, incluido ese instante. Los actores municipales y las justificaciones internas quedan en el ámbito de gestión. Las fotografías se congelan con la revisión. Su alta o baja no incrementa la versión del reporte, por lo que la validación no acredita el conjunto exacto de fotos que vio el revisor.
 
-Duplicados ordena candidatos en la ventana de ±72 horas y 250 m, con hasta veinte sugerencias. Solo una confirmación humana crea la relación y su auditoría. La unicidad del par canónico evita duplicados en sentido inverso y conserva ambos expedientes, sus evidencias y sus historiales.
+Los eventos de creación, corrección, revisión y respuesta sustituyen el prefijo anterior `INCIDENT_` por `REPORT_` y referencian el UUID individual. `INCIDENT_PRIORITY_CHANGED` conserva su nombre y referencia al problema operativo. Se retira `DUPLICATE_LINK_CONFIRMED`. La auditoría aprobada de reasociaciones y la integración de derivaciones con el futuro servicio constan en [pendientes](../pending.md). La generación de exportaciones municipales queda en el diseño futuro de `/exports`.
 
-## Verificación
+[Modelo de dominio](../domain-model.md) · [Evidencias](DD-003-evidencias.md) · [Mapa provincial](DD-004-territorio.md) · [Contrato de Tramitación](../api/openapi/paths/tramitacion.yaml).
 
-Las suites de Incidencias, Tramitación y Duplicados ejercitan titularidad, versiones obsoletas, proyecciones y restricciones en PostgreSQL. La integración con almacenamiento añade comprobaciones de concurrencia al límite de cinco evidencias activas. [Evidencias](DD-003-evidencias.md) · [ADR-010](../adr/ADR-010-ciclo-vida-y-asignaciones.md) · [ADR-014](../adr/ADR-014-incidencias-concurrencia-historial.md) · [Siguientes fases](../pending.md#funcionalidad).
+## Candidatos y decisión humana
+
+La búsqueda considera la ubicación operativa y la del reporte de origen. En cada destino compara su observación operativa y las de sus reportes no rechazados. PostGIS preselecciona a 251 m mediante índices GiST de geografía. SQL conserva las parejas cuya distancia Haversine con radio terrestre de 6.371.000 m es como máximo 250 m. La diferencia temporal absoluta deja de aportar puntuación a las 72 horas. El respaldo cuenta reportes no rechazados y satura a diez. Con dos categorías conocidas, distancia, tiempo, coincidencia y respaldo pesan 54 %, 27 %, 9 % y 10 %. Si falta una categoría, los pesos son 60 %, 30 % y 10 % para distancia, tiempo y respaldo.
+
+Cada incidencia aporta la pareja de mayor puntuación. El orden final es puntuación descendente y UUID ascendente, con veinte sugerencias como máximo. La puntuación expresa similitud heurística. El operador puede elegir cualquier destino elegible. La confirmación exige las tres versiones y el identificador del origen observado. Un cambio concurrente del padre obliga a releer el reporte.
+
+## Derivación y ámbito vigente
+
+La primera entrega exige PENDING, prioridad, clasificación activa, al menos un validado y revisión completada. Guarda la decisión departamental y la transición inicial. Una transferencia conserva estado, categoría y prioridad y admite reportes tardíos pendientes. La misma asignación con versión vigente y motivo válido conserva fecha, versión e historial. La prioridad posterior pertenece al coordinador vigente o al administrador y registra el departamento en el que se tomó la decisión.
+
+La escritura bloquea al actor, la incidencia, la categoría cuando corresponde y el departamento de destino. La desactivación bloquea ese departamento y consulta si conserva expedientes distintos de CLOSED. El bloqueo común serializa su entrada con la baja. La terminación de una pertenencia usa el mismo bloqueo de cuenta que la decisión de prioridad.
+
+En la bandeja departamental, el filtro de pertenencia se aplica antes de paginar. Los detalles de reporte se limitan a validados ajenos, con identidad del titular redactada. La titularidad mantiene el acceso individual en cualquier estado. El historial público de un validado muestra departamento y fecha desde su incorporación al expediente actual. El historial interno conserva actor, motivo y categorías anterior y efectiva.
+
+## Cronología de cambios concurrentes
+
+La operación toma una lectura del reloj UTC y la trunca a microsegundos. Con los agregados bloqueados, elige el mayor entre esa lectura y el primer microsegundo posterior a cada fecha relevante. Una corrección, revisión o respuesta considera la modificación y asociación del reporte y la modificación del expediente. El traslado considera también ambos expedientes. La escritura y sus hechos de historial comparten el instante elegido. Un cambio individual de texto o coordenadas deja intacta la ubicación y la versión del expediente. El cambio exclusivo de categoría modifica únicamente el expediente y registra el hecho público a esa hora. Una petición sin cambios conserva fechas, versiones, ETag y auditoría.

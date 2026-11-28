@@ -1,10 +1,10 @@
 # DD-003 — Evidencias privadas y consistencia SQL/S3
 
-Descripción retrospectiva del flujo de fotografías. El backend comparte con Incidencias la autorización del detalle, aplica la política de escritura del expediente y conserva la autoría real en SQL. La representación pública solo identifica al informante original si fue quien subió el archivo. La comprobación de permisos de descarga describe una instantánea anterior a la transferencia.
+Descripción retrospectiva del flujo de fotografías. El backend comparte con Reportes la autorización del detalle y aplica la política de escritura del reporte y conserva la autoría real en SQL. La representación pública solo identifica al informante original si fue quien subió el archivo. La comprobación de permisos de descarga describe una instantánea anterior a la transferencia.
 
 ## Autorización y congelación
 
-Solo el titular u OPERATOR/ADMIN global con acceso al expediente pueden operar sobre sus evidencias. Alta y baja admiten REPORTED y AWAITING_INFORMATION. En los demás estados se devuelve 409 ATTACHMENTS_FROZEN. El servicio revalida bajo bloqueo al confirmar. La lectura de material activo conserva la autorización del detalle privado. Un marcador público en el mapa nunca concede acceso a las fotografías.
+El titular y el personal global autorizado pueden consultar y gestionar evidencias según el estado del reporte. El coordinador del departamento responsable puede consultar metadatos y contenido de reportes VALIDATED. En esa lectura de un reporte ajeno, uploadedBy vale null. Alta y baja admiten REPORTED y AWAITING_INFORMATION. En los demás estados se devuelve 409 ATTACHMENTS_FROZEN. El servicio revalida bajo bloqueo al confirmar. La lectura de material activo conserva la autorización del detalle privado. Un marcador público en el mapa nunca concede acceso a las fotografías.
 
 ## Validación y memoria
 
@@ -16,22 +16,22 @@ Se rechazan advertencias de decodificación, truncamientos, formatos incompatibl
 
 ## Persistencia y concurrencia
 
-La migración inicial [V1](../../backend/src/main/resources/db/migration/V1__initial_schema.sql) crea attachments con incident_id obligatorio, FK RESTRICT a incidencia/autor, storage_key única, checks de formato/tamaño/fechas/nombre e índice parcial de activas ordenadas.
+La migración inicial [V1](../../backend/src/main/resources/db/migration/V1__initial_schema.sql) crea attachments con report_id obligatorio, FK RESTRICT a reporte/autor, storage_key única, checks de formato/tamaño/fechas/nombre e índice parcial de activas ordenadas.
 
-Una incidencia admite **cinco evidencias activas en total**, sumando todos sus autores. Flujo de alta:
+Un reporte admite **cinco evidencias activas en total**, sumando todos sus autores. Flujo de alta:
 
 1. Revalidar cuenta y visibilidad en una transacción corta.
 2. Leer, validar y sanear; subir al bucket fuera de SQL.
-3. En nueva transacción, revalidar cuenta bloqueando usuario y después incidencia con PESSIMISTIC_WRITE. Revalidar estado de escritura; contar activas, rechazar la sexta con 409 ATTACHMENT_LIMIT_REACHED, insertar metadatos y auditoría.
+3. En nueva transacción, revalidar cuenta bloqueando la cuenta, la incidencia y el reporte en ese orden. Se comprueba de nuevo que el reporte pertenece a esa incidencia. Revalidar estado de escritura; contar activas, rechazar la sexta con 409 ATTACHMENT_LIMIT_REACHED, insertar metadatos y auditoría.
 4. Esperar la confirmación SQL. Ante fallo de flush, commit, acceso, estado o capacidad, intentar DELETE compensatorio del objeto.
 
-El método suspende transacciones externas para que la confirmación termine antes de devolver éxito. El bloqueo de incidencia coordina instancias y también las bajas. Si falla la compensación, conserva la causa primaria y la excepción suprimida; registra un evento interno con clave opaca y tipos de error para reconciliación, nunca en respuestas públicas. No hay atomicidad distribuida: una caída de proceso o limpieza fallida puede dejar un objeto huérfano.
+El método suspende transacciones externas para que la confirmación termine antes de devolver éxito. El bloqueo del padre y del reporte coordina instancias y también las bajas. Si falla la compensación, conserva la causa primaria y la excepción suprimida; registra un evento interno con clave opaca y tipos de error para reconciliación, nunca en respuestas públicas. No hay atomicidad distribuida: una caída de proceso o limpieza fallida puede dejar un objeto huérfano.
 
 ## Baja, auditoría y descarga
 
 DELETE establece deletedAt una sola vez y conserva fila, autor, FK y objeto S3. Una repetición devuelve 404 y mantiene el estado final; no hay restauración HTTP. La baja libera una plaza y queda excluida de colección, detalle y contenido.
 
-ATTACHMENT_CREATED y ATTACHMENT_DELETED usan AuditEvent, recurso ATTACHMENT y únicamente incidentId en detalles, en la misma transacción SQL. No se amplía el historial público de incidencias ni sus filtros. La limpieza de cuentas excluye también autores de evidencias históricas.
+ATTACHMENT_CREATED y ATTACHMENT_DELETED usan AuditEvent, recurso ATTACHMENT y únicamente reportId en detalles, en la misma transacción SQL. No se amplía el historial público de reportes ni sus filtros. La limpieza de cuentas excluye también autores de evidencias históricas.
 
 La descarga autoriza y proyecta metadatos en SQL antes de acceder a S3, sin mantener transacción durante la transferencia. Lee como máximo 10 MiB más un byte de detección y comprueba la longitud respecto a SQL. Los fallos S3 producen 503 saneado; nunca se descargan objetos de una evidencia ya eliminada o inaccesible en la comprobación inicial.
 

@@ -1,20 +1,19 @@
-/incidents/{incidentId}/reviews:
+/reports/{reportId}/reviews:
   post:
     tags:
       - Tramitación
     summary: Registrar revisión
-    description: OPERATOR/ADMIN global activo y verificado, nunca el informante, incluso ADMIN. REPORTED permite VALIDATE
-      con categoría activa explícita, REJECT o REQUEST_INFORMATION con motivo obligatorio. AWAITING_INFORMATION solo
-      permite REJECT. VALIDATE prohíbe reason; las otras variantes prohíben categoryId, incluso null. Categoría, estado,
-      revisión, StatusChange y auditoría son atómicos. Sin rectificación posterior. Cuerpo JSON estricto máximo 64 KiB;
-      versión esperada obligatoria bajo bloqueo usuario → incidencia.
+    description: Solo personal global ajeno al informante. VALIDATE desde REPORTED exige categoría activa y versión
+      de la incidencia en la primera validación. En validaciones posteriores se prohíben ambos campos, incluso null.
+      REJECT y REQUEST_INFORMATION requieren motivo. En AWAITING_INFORMATION solo se admite REJECT.
+      expectedReportVersion es obligatoria en todas las variantes. Los cambios son atómicos.
     operationId: postReviewCreate
     x-implementation: implemented
     x-roles:
       - OPERATOR
       - ADMIN
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
     responses:
       "201":
         description: Recurso confirmado.
@@ -62,13 +61,13 @@
       disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la
       incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize
       de 20 por defecto (máximo 100); rechaza parámetros desconocidos.
-    operationId: getIncidentReviews
+    operationId: getReportReviews
     x-implementation: implemented
     x-roles:
       - OPERATOR
       - ADMIN
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
       - $ref: ../components/parameters.yaml#/Page
       - $ref: ../components/parameters.yaml#/PageSize
     responses:
@@ -97,15 +96,13 @@
     tags:
       - Tramitación
     summary: Registrar decisión de prioridad
-    description: "OPERATOR/ADMIN global activo y verificado. Solo VALIDATED sin departamento. Prioridad exclusivamente
-      MANUAL fijada por el servidor: el cliente no puede enviar source. Mismo nivel produce 409 sin registrar decisión.
-      Justificación interna obligatoria. Prioridad y auditoría atómicas; sin cambios después de derivar. Cuerpo JSON
-      estricto máximo 64 KiB; versión esperada obligatoria bajo bloqueo usuario → incidencia."
+    description: "Prioridad MANUAL. En PENDING se requiere personal global y algún reporte VALIDATED. En ASSIGNED_TO_DEPARTMENT puede actuar ADMIN o el coordinador vigente. Prohibido en estados posteriores o si hay cualquier reporte propio no rechazado. Mismo nivel o versión obsoleta devuelve 409. La decisión conserva el departamento de la fecha. Devuelve 201 y Location."
     operationId: postPriorityDecisionCreate
     x-implementation: implemented
     x-roles:
       - OPERATOR
       - ADMIN
+      - DEPARTMENT_COORDINATOR
     parameters:
       - $ref: ../components/parameters.yaml#/IncidentId
     responses:
@@ -149,15 +146,13 @@
     tags:
       - Tramitación
     summary: Consultar decisiones de prioridad
-    description: Solo OPERATOR/ADMIN global; justificaciones e identidad del decisor son internas. Cuenta activa y
-      verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita
-      al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden
-      fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos.
+    description: "Personal global y coordinador del departamento actual activo. Incluye justificación, responsable y ámbito en la fecha de la decisión. El expediente absorbido y la pareja de IDs incorrecta devuelven 404."
     operationId: getIncidentPriorityDecisions
     x-implementation: implemented
     x-roles:
       - OPERATOR
       - ADMIN
+      - DEPARTMENT_COORDINATOR
     parameters:
       - $ref: ../components/parameters.yaml#/IncidentId
       - $ref: ../components/parameters.yaml#/Page
@@ -270,8 +265,8 @@
     tags:
       - Tramitación
     summary: "Diseño futuro: Registrar transición de estado"
-    description: Transiciones operativas auditadas. VALIDATED, REJECTED, ASSIGNED_TO_DEPARTMENT y WORK_ASSIGNED se gestionan
-      mediante sus operaciones específicas.
+    description: Diseño de transiciones de ejecución sobre Incident. La primera derivación ya tiene una operación propia.
+      La revisión de un Report modifica su estado individual. La asignación de trabajo corresponde a una fase posterior.
     operationId: postIncidentsIncidentIdStatusChanges
     x-implementation: future
     x-roles:
@@ -463,47 +458,6 @@
         $ref: ../components/responses.yaml#/Conflict
       "500":
         $ref: ../components/responses.yaml#/InternalError
-/incidents/{incidentId}/department:
-  put:
-    tags:
-      - Tramitación
-    summary: "Diseño futuro: Derivar o transferir incidencia a departamento"
-    description: Operador municipal global. Guarda Incident.assignedDepartment y audita origen/destino. Una incidencia
-      VALIDATED puede quedar sin departamento hasta realizar esta operación. Transferir trabajo activo requiere
-      finalizar la asignación anterior.
-    operationId: putIncidentsIncidentIdDepartment
-    x-implementation: future
-    x-roles:
-      - OPERATOR
-    parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
-    requestBody:
-      required: true
-      content:
-        application/json:
-          schema:
-            $ref: ../components/schemas/tramitacion.yaml#/DepartmentReferralRequest
-    responses:
-      "200":
-        description: Operación correcta.
-        content:
-          application/json:
-            schema:
-              $ref: ../components/schemas/incidencias.yaml#/IncidentDTO
-      "400":
-        $ref: ../components/responses.yaml#/BadRequest
-      "401":
-        $ref: ../components/responses.yaml#/Unauthorized
-      "403":
-        $ref: ../components/responses.yaml#/Forbidden
-      "404":
-        $ref: ../components/responses.yaml#/NotFound
-      "409":
-        $ref: ../components/responses.yaml#/Conflict
-      "422":
-        $ref: ../components/responses.yaml#/ValidationError
-      "500":
-        $ref: ../components/responses.yaml#/InternalError
 /incidents/{incidentId}/assignments/{assignmentId}/acceptance:
   post:
     tags:
@@ -537,7 +491,7 @@
         $ref: ../components/responses.yaml#/Conflict
       "500":
         $ref: ../components/responses.yaml#/InternalError
-/incidents/{incidentId}/reviews/{reviewId}:
+/reports/{reportId}/reviews/{reviewId}:
   get:
     tags:
       - Tramitación
@@ -552,7 +506,7 @@
       - OPERATOR
       - ADMIN
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
       - name: reviewId
         in: path
         required: true
@@ -585,14 +539,13 @@
     tags:
       - Tramitación
     summary: Consultar una decisión de prioridad
-    description: Solo OPERATOR/ADMIN global; justificaciones e identidad del decisor son internas. Cuenta activa y
-      verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita
-      al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde.
+    description: "Personal global y coordinador del departamento actual activo. Incluye justificación, responsable y ámbito en la fecha de la decisión. El expediente absorbido y la pareja de IDs incorrecta devuelven 404."
     operationId: getPriorityDecision
     x-implementation: implemented
     x-roles:
       - OPERATOR
       - ADMIN
+      - DEPARTMENT_COORDINATOR
     parameters:
       - $ref: ../components/parameters.yaml#/IncidentId
       - name: decisionId
@@ -620,7 +573,7 @@
         $ref: ../components/responses.yaml#/InternalError
       "503":
         $ref: ../components/responses.yaml#/ServiceUnavailable
-/incidents/{incidentId}/information-responses:
+/reports/{reportId}/information-responses:
   post:
     tags:
       - Tramitación
@@ -637,7 +590,7 @@
       - OPERATOR
       - ADMIN
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
     responses:
       "201":
         description: Recurso confirmado.
@@ -679,19 +632,16 @@
     tags:
       - Tramitación
     summary: Consultar respuestas de información
-    description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en
-      nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en
-      cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es
-      visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto
-      (máximo 100); rechaza parámetros desconocidos.
-    operationId: getIncidentInformationResponses
+    description: "Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    operationId: getReportInformationResponses
     x-implementation: implemented
     x-roles:
       - CITIZEN
       - OPERATOR
       - ADMIN
+      - DEPARTMENT_COORDINATOR
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
       - $ref: ../components/parameters.yaml#/Page
       - $ref: ../components/parameters.yaml#/PageSize
     responses:
@@ -715,23 +665,21 @@
         $ref: ../components/responses.yaml#/InternalError
       "503":
         $ref: ../components/responses.yaml#/ServiceUnavailable
-/incidents/{incidentId}/information-responses/{responseId}:
+/reports/{reportId}/information-responses/{responseId}:
   get:
     tags:
       - Tramitación
     summary: Consultar una respuesta de información
-    description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en
-      nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en
-      cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es
-      visible o la pareja de IDs no corresponde.
+    description: "Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
     operationId: getInformationResponse
     x-implementation: implemented
     x-roles:
       - CITIZEN
       - OPERATOR
       - ADMIN
+      - DEPARTMENT_COORDINATOR
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
       - name: responseId
         in: path
         required: true
@@ -745,6 +693,16 @@
           application/json:
             schema:
               $ref: ../components/schemas/tramitacion.yaml#/InformationResponseDTO
+            examples:
+              departmental:
+                summary: Respuesta de un informante vista por el coordinador de la incidencia.
+                value:
+                  id: 029b0000-0000-7000-8000-000000012001
+                  reportId: 029b0000-0000-7000-8000-000000000401
+                  reviewId: 029b0000-0000-7000-8000-000000011001
+                  message: La rama obstaculiza el paso en la acera.
+                  respondedBy: null
+                  respondedAt: "2026-11-24T09:30:00Z"
       "400":
         $ref: ../components/responses.yaml#/BadRequest
       "401":
@@ -757,23 +715,21 @@
         $ref: ../components/responses.yaml#/InternalError
       "503":
         $ref: ../components/responses.yaml#/ServiceUnavailable
-/incidents/{incidentId}/review-outcome:
+/reports/{reportId}/review-outcome:
   get:
     tags:
       - Tramitación
     summary: Consultar resultado público de revisión
-    description: "Informante u OPERATOR/ADMIN con cuenta activa y verificada. Siempre 200: latestReview:null antes de la
-      primera revisión. Estado actual separado del snapshot histórico; informationPending evita confundir solicitudes
-      respondidas. Identificación institucional Ayuntamiento, nunca UUID/nombre del empleado ni motivo histórico de
-      VALIDATE."
+    description: "Informante u OPERATOR/ADMIN con cuenta activa y verificada. Siempre 200: latestReview:null antes de la primera revisión. Estado actual separado del snapshot histórico; informationPending evita confundir solicitudes respondidas. Identificación institucional Ayuntamiento, nunca UUID/nombre del empleado ni motivo histórico de VALIDATE. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
     operationId: getReviewOutcome
     x-implementation: implemented
     x-roles:
       - CITIZEN
       - OPERATOR
       - ADMIN
+      - DEPARTMENT_COORDINATOR
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
     responses:
       "200":
         description: Consulta autorizada.
@@ -783,6 +739,14 @@
           application/json:
             schema:
               $ref: ../components/schemas/tramitacion.yaml#/ReviewOutcomeDTO
+            examples:
+              unreviewed:
+                summary: Reporte pendiente de primera revisión.
+                value:
+                  reportId: 029b0000-0000-7000-8000-000000000402
+                  status: REPORTED
+                  informationPending: false
+                  latestReview: null
       "400":
         $ref: ../components/responses.yaml#/BadRequest
       "401":

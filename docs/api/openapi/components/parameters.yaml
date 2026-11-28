@@ -53,6 +53,15 @@ ReportId:
   description: "Identificador público opaco: reportId."
   schema:
     type: string
+    format: uuid
+
+ExportId:
+  name: exportId
+  in: path
+  required: true
+  description: "Identificador público opaco: exportId."
+  schema:
+    type: string
     minLength: 1
 
 AssessmentId:
@@ -107,7 +116,7 @@ Page:
     minimum: 1
     default: 1
 
-IncidentIfMatch:
+ReportIfMatch:
   name: If-Match
   in: header
   required: true

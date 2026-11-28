@@ -15,6 +15,7 @@ import es.grupo18.urbanpulse.maps.dto.MapIncidentsDTO;
 import es.grupo18.urbanpulse.maps.repository.MapIncidentRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 
+/** Compone una vista del mapa con los permisos y los datos de la misma instantánea. */
 @Service
 @RequiredArgsConstructor
 public class MapQueryService {
@@ -24,7 +25,13 @@ public class MapQueryService {
     private final MapTitlePolicy titles;
 
     /**
-     * Permissions and data share a database snapshot; no partial successful responses.
+     * Consulta las posiciones autorizadas y calcula los totales antes de devolver la vista.
+     *
+     * @param actor        sujeto autenticado
+     * @param tokenVersion versión de seguridad del JWT
+     * @param query        filtros y ventana geográfica
+     * @return marcadores y agrupaciones de las incidencias visibles
+     * @throws ApiException si la consulta supera el límite de resultados o de tiempo
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MapIncidentsDTO find(UUID actor, long tokenVersion, MapQuery query) {
@@ -45,7 +52,7 @@ public class MapQueryService {
                         : new MapFeatureDTO.Category(row.categoryId(), row.categoryName());
                 return new MapFeatureDTO.IncidentFeature("INCIDENT", row.id(), titles.visibleTitle(row.id()), category,
                         row.status(), row.priority(), row.createdAt(), coordinates,
-                        row.exact() ? "EXACT" : "APPROXIMATE", row.exact());
+                        row.exact() ? "EXACT" : "APPROXIMATE", row.canRead());
             }).toList();
             return new MapIncidentsDTO(items, items.size(), rows.stream().mapToLong(r -> r.incidentCount()).sum());
         } catch (QueryTimeoutException ex) {

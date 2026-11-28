@@ -1,0 +1,162 @@
+ReassociationRequest:
+  oneOf:
+    -
+      type: "object"
+      additionalProperties: false
+      properties:
+        sourceIncidentId:
+          type: "string"
+          format: "uuid"
+        incidentId:
+          type: "string"
+          format: "uuid"
+        expectedReportVersion:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        expectedSourceIncidentVersion:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        expectedTargetIncidentVersion:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+      required: ["sourceIncidentId", "incidentId", "expectedReportVersion", "expectedSourceIncidentVersion", "expectedTargetIncidentVersion"]
+    -
+      type: "object"
+      additionalProperties: false
+      properties:
+        sourceIncidentId:
+          type: "string"
+          format: "uuid"
+        incidentId:
+          type: "string"
+          format: "uuid"
+        expectedReportVersion:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        expectedSourceIncidentVersion:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        expectedTargetIncidentVersion:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        categoryId:
+          type: "string"
+          format: "uuid"
+      required: ["sourceIncidentId", "incidentId", "expectedReportVersion", "expectedSourceIncidentVersion", "expectedTargetIncidentVersion", "categoryId"]
+  description: "categoryId obligatorio solo al mover el primer VALIDATED a PENDING sin clasificación activa. En las demás situaciones debe omitirse."
+ReferralRequest:
+  oneOf:
+    -
+      type: "object"
+      additionalProperties: false
+      properties:
+        departmentId:
+          type: "string"
+          format: "uuid"
+        reason:
+          type: "string"
+          description: "Entre 3 y 2000 puntos de código tras normalizar los extremos."
+        expectedIncidentVersion:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+      required: ["departmentId", "reason", "expectedIncidentVersion"]
+    -
+      type: "object"
+      additionalProperties: false
+      properties:
+        departmentId:
+          type: "string"
+          format: "uuid"
+        reason:
+          type: "string"
+          description: "Entre 3 y 2000 puntos de código tras normalizar los extremos."
+        expectedIncidentVersion:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        categoryId:
+          type: "string"
+          format: "uuid"
+      required: ["departmentId", "reason", "expectedIncidentVersion", "categoryId"]
+  description: "En la derivación inicial puede elegirse una categoría activa. Es obligatoria si falta una categoría activa y está prohibida al transferir."
+DuplicateCandidateDTO:
+  type: "object"
+  additionalProperties: false
+  properties:
+    candidateIncidentId:
+      type: "string"
+      format: "uuid"
+    score:
+      type: "number"
+      minimum: 0
+      maximum: 1
+    distanceMeters:
+      type: "number"
+      minimum: 0
+      maximum: 250
+    differenceHours:
+      type: "number"
+      minimum: 0
+    nonRejectedCount:
+      type: "integer"
+      format: "int64"
+      minimum: 0
+    reasons:
+      type: "array"
+      items:
+        type: "string"
+        enum: ["NEARBY_LOCATION", "CLOSE_IN_TIME", "SAME_CATEGORY", "REPORT_SUPPORT"]
+  required: ["candidateIncidentId", "score", "distanceMeters", "differenceHours", "nonRejectedCount", "reasons"]
+DepartmentReferralDTO:
+  type: "object"
+  additionalProperties: false
+  properties:
+    id:
+      type: "string"
+      format: "uuid"
+    incidentId:
+      type: "string"
+      format: "uuid"
+    fromDepartment:
+      oneOf:
+        -
+          $ref: "./incidencias.yaml#/DepartmentSummaryDTO"
+        -
+          type: "object"
+          nullable: true
+          enum: [null]
+    toDepartment:
+      $ref: "./incidencias.yaml#/DepartmentSummaryDTO"
+    referredBy:
+      $ref: "./usuarios.yaml#/UserSummaryDTO"
+    reason:
+      type: "string"
+    referredAt:
+      type: "string"
+      format: "date-time"
+    previousCategoryId:
+      type: "string"
+      format: "uuid"
+      nullable: true
+    categoryId:
+      type: "string"
+      format: "uuid"
+  required: ["id", "incidentId", "fromDepartment", "toDepartment", "referredBy", "reason", "referredAt", "previousCategoryId", "categoryId"]
+DepartmentReferralPageDTO:
+  type: "object"
+  additionalProperties: false
+  properties:
+    data:
+      type: "array"
+      items:
+        $ref: "#/DepartmentReferralDTO"
+    pagination:
+      $ref: "./comunes.yaml#/PageMetadata"
+  required: ["data", "pagination"]

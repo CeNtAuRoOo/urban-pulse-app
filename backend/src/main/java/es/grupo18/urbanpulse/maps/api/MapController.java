@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -26,6 +27,7 @@ import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.ratelimit.RateLimitProperties.Policy;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
 
+/** Publica marcadores y agrupaciones del mapa provincial para la identidad autenticada. */
 @RestController
 @RequestMapping("/api/v1/map/incidents")
 @PreAuthorize("hasAuthority('EMAIL_VERIFIED')")
@@ -39,6 +41,20 @@ public class MapController {
     private final InMemoryRateLimiter limiter;
     private final ProblemDetailFactory problems;
 
+    /**
+     * Consulta el área visible tras comprobar parámetros y cuota del titular.
+     *
+     * @param jwt        identidad autenticada
+     * @param minLat     latitud sur
+     * @param minLon     longitud oeste
+     * @param maxLat     latitud norte
+     * @param maxLon     longitud este
+     * @param zoom       nivel de agrupación
+     * @param status     estado operativo opcional
+     * @param categoryId filtro opcional de categoría
+     * @param parameters valores originales para detectar repeticiones
+     * @return mapa autorizado o error de cuota con el tiempo para reintentar
+     */
     @GetMapping
     public ResponseEntity<?> get(@AuthenticationPrincipal Jwt jwt, @RequestParam double minLat,
             @RequestParam double minLon, @RequestParam double maxLat, @RequestParam double maxLon,
@@ -57,9 +73,8 @@ public class MapController {
         if (!decision.allowed()) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).cacheControl(CacheControl.noStore())
                     .header("Retry-After", Long.toString(decision.retryAfterSeconds()))
-                    .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
-                    .body(problems.create(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "Demasiadas consultas de mapa.",
-                            "/api/v1/map/incidents"));
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problems.create(HttpStatus.TOO_MANY_REQUESTS,
+                            "RATE_LIMITED", "Demasiadas consultas de mapa.", "/api/v1/map/incidents"));
         }
         MapIncidentsDTO result = service.find(actor, DatabaseJwtAuthenticationConverter.version(jwt), query);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);

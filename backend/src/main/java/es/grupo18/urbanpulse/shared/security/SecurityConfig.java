@@ -51,6 +51,7 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import es.grupo18.urbanpulse.auth.security.AuthRateLimitFilter;
 import es.grupo18.urbanpulse.auth.security.EmailVerificationRateLimitFilter;
 import es.grupo18.urbanpulse.invitations.security.InvitationRateLimitFilter;
+import es.grupo18.urbanpulse.reports.api.ReportBodyLimitFilter;
 import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.ratelimit.RateLimitProperties;
@@ -281,7 +282,7 @@ public class SecurityConfig {
                                 AuthorityAuthorizationManager.hasRole("ADMIN")))
 
                         // Colección administrativa exacta; /mine no coincide con este matcher.
-                        .requestMatchers(HttpMethod.GET, "/api/v1/incidents")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/incidents", "/api/v1/reports")
                         .access(AuthorizationManagers.allOf(
                                 AuthorityAuthorizationManager
                                         .hasAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED),
@@ -312,8 +313,7 @@ public class SecurityConfig {
                         }))
                 .addFilterBefore(new AuthRateLimitFilter(limiter, limits, problems, mapper),
                         BearerTokenAuthenticationFilter.class)
-                .addFilterBefore(new es.grupo18.urbanpulse.incidents.api.IncidentBodyLimitFilter(problems),
-                        BearerTokenAuthenticationFilter.class)
+                .addFilterBefore(new ReportBodyLimitFilter(problems), BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(new EmailVerificationRateLimitFilter(limiter, limits, problems),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(new InvitationRateLimitFilter(limiter, limits, problems),

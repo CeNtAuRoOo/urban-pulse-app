@@ -11,13 +11,13 @@ import es.grupo18.urbanpulse.identity.dto.UserSummaryDTO;
  * Contrato de Tramitación.
  *
  * @param id          respuesta
- * @param incidentId  incidencia
+ * @param reportId    reporte
  * @param reviewId    solicitud atendida
  * @param message     texto
  * @param respondedBy informante
  * @param respondedAt instante
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
-public record InformationResponseDTO(UUID id, UUID incidentId, UUID reviewId, String message,
-        UserSummaryDTO respondedBy, Instant respondedAt) {
+public record InformationResponseDTO(UUID id, UUID reportId, UUID reviewId, String message, UserSummaryDTO respondedBy,
+        Instant respondedAt) {
 }

@@ -79,7 +79,10 @@ class MapPerformancePostgresIT {
     @BeforeEach
     void fixtures() {
         jdbc.execute(
-                "truncate duplicate_links, incident_information_responses, attachments, status_changes, incident_reviews, priority_decisions, incidents, audit_events");
+                "truncate department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
+        jdbc.execute("drop table if exists map_cases");
+        jdbc.execute("create table map_cases(id uuid primary key, reporter_user_id uuid,title text,description text,"
+                + "latitude float8,longitude float8,status text,category_id uuid,created_at timestamptz,updated_at timestamptz)");
         reader = account(false);
         owner = account(false);
         operator = account(true);
@@ -109,7 +112,7 @@ class MapPerformancePostgresIT {
         var publicPoint = new MapFeatureDTO.Coordinates(number(coast, "public_lat"), number(coast, "public_lon"));
         jdbc.update(
                 """
-                        INSERT INTO incidents(id,reporter_user_id,title,description,latitude,longitude,status,category_id,created_at,updated_at)
+                        INSERT INTO map_cases(id,reporter_user_id,title,description,latitude,longitude,status,category_id,created_at,updated_at)
                         SELECT gen_random_uuid(),?,'PRIVATE TITLE','PRIVATE DESCRIPTION',
                             CASE WHEN g%2=0 THEN ? ELSE ? END, CASE WHEN g%2=0 THEN ? ELSE ? END,
                             CASE WHEN g%3=0 THEN 'REPORTED' ELSE 'VALIDATED' END,
@@ -117,10 +120,7 @@ class MapPerformancePostgresIT {
                         FROM generate_series(1,1000) g
                         """,
                 owner, lat, number(coast, "alt_lat"), lon, number(coast, "alt_lon"), category);
-        jdbc.update("""
-                INSERT INTO incident_reviews(id,incident_id,reviewed_by_user_id,decision,reviewed_at,resulting_status)
-                SELECT gen_random_uuid(),id,?,'VALIDATE',now(),'VALIDATED' FROM incidents
-                """, operator);
+        persistCases("true");
         analyze();
 
         var result = assertTimeout(Duration.ofSeconds(5), () -> maps.find(reader, 0, PROVINCE));
@@ -142,19 +142,19 @@ class MapPerformancePostgresIT {
         });
         assertThat(json.writeValueAsString(individual)).doesNotContain("PRIVATE", "description", "reporter");
         assertThat(maps.find(reader, 0, originalBox).totalIncidents()).isZero();
-        var filtered = new MapQuery(36, -6, 38, -3, 8, IncidentStatus.VALIDATED, category);
-        assertThat(maps.find(reader, 0, filtered).totalIncidents()).isEqualTo(334);
+        var filtered = new MapQuery(36, -6, 38, -3, 8, IncidentStatus.PENDING, category);
+        assertThat(maps.find(reader, 0, filtered).totalIncidents()).isEqualTo(500);
         assertServiceProjection(filtered);
 
         // No VALIDATE history: even a VALIDATED status must not be counted publicly.
         for (int n = 0; n < 17; n++)
             incident(owner, lat, lon, "VALIDATED", false);
-        UUID own = incident(reader, lat, lon, "REJECTED", false);
+        UUID own = incident(reader, lat, lon, "VALIDATED", true);
         assertThat(maps.find(reader, 0, publicBox).totalIncidents()).isEqualTo(1000);
         var ownMarker = (MapFeatureDTO.IncidentFeature) maps.find(reader, 0, originalBox).items().getFirst();
         assertThat(ownMarker.incidentId()).isEqualTo(own);
         assertThat(ownMarker.coordinates()).isEqualTo(new MapFeatureDTO.Coordinates(lat, lon));
-        assertThat(ownMarker.canAccessPrivateDetail()).isTrue();
+        assertThat(ownMarker.canAccessPrivateDetail()).isFalse();
         assertThat(maps.find(operator, 0, PROVINCE).totalIncidents()).isEqualTo(1018);
         assertThat(maps.find(operator, 0, originalBox).items()).allSatisfy(item -> {
             var marker = (MapFeatureDTO.IncidentFeature) item;
@@ -177,7 +177,7 @@ class MapPerformancePostgresIT {
                 "create table diagnostic_seed as select g,gen_random_uuid() id from generate_series(1," + size + ") g");
         jdbc.update(
                 """
-                        INSERT INTO incidents(id,reporter_user_id,title,description,latitude,longitude,status,category_id,created_at,updated_at)
+                        INSERT INTO map_cases(id,reporter_user_id,title,description,latitude,longitude,status,category_id,created_at,updated_at)
                         SELECT id,CASE WHEN g%5=0 THEN ?::uuid ELSE ?::uuid END,'PRIVATE TITLE','PRIVATE DESCRIPTION',
                             CASE WHEN g%100<45 THEN 36.72+((g*37)%1000)*0.00003 WHEN g%100<60 THEN 36.7213
                                 WHEN g%100<80 THEN 36.52+((g*37)%1000)*0.00002
@@ -189,26 +189,27 @@ class MapPerformancePostgresIT {
                             CASE WHEN g%10=1 THEN ?::uuid ELSE NULL END,now(),now() FROM diagnostic_seed
                         """,
                 reader, owner, category);
-        jdbc.update("""
-                INSERT INTO incident_reviews(id,incident_id,reviewed_by_user_id,decision,reviewed_at,resulting_status)
-                SELECT gen_random_uuid(),id,?,'VALIDATE',now(),'VALIDATED' FROM diagnostic_seed WHERE g%3<>0
-                """, operator);
+        persistCases("exists(select 1 from diagnostic_seed d where d.id=c.id and d.g%3<>0)");
         analyze();
-        assertThat(maps.find(reader, 0, PROVINCE).totalIncidents()).isEqualTo(size * 66L / 100);
+        assertThat(maps.find(reader, 0, PROVINCE).totalIncidents())
+                .isEqualTo(jdbc.queryForObject("select count(*) from map_cases c join diagnostic_seed d using(id) "
+                        + "where d.g%3<>0 and map_in_malaga_v1(latitude,longitude)", Long.class));
         assertThat(maps.find(operator, 0, PROVINCE).totalIncidents()).isEqualTo(size * 90L / 100);
         assertServiceProjection(PROVINCE);
         assertServiceProjection(CITY);
-        assertServiceProjection(new MapQuery(36, -6, 38, -3, 8, IncidentStatus.VALIDATED, category));
+        assertServiceProjection(new MapQuery(36, -6, 38, -3, 8, IncidentStatus.PENDING, category));
         assertServiceProjection(CLOSE);
         // Every distinct authorized cell is evaluated once, not once per incident.
-        Long cells = jdbc.queryForObject("""
-                SELECT count(*) FROM (
-                    SELECT DISTINCT floor((map_xy_v1(i.latitude,i.longitude))[0]/100),
-                        floor((map_xy_v1(i.latitude,i.longitude))[1]/100)
-                    FROM incidents i WHERE reporter_user_id<>? AND map_in_malaga_v1(latitude,longitude)
-                        AND EXISTS(SELECT 1 FROM incident_reviews r WHERE r.incident_id=i.id AND r.decision='VALIDATE')
-                ) cells
-                """, Long.class, reader);
+        Long cells = jdbc.queryForObject(
+                """
+                        SELECT count(*) FROM (
+                            SELECT DISTINCT floor((map_xy_v1(i.latitude,i.longitude))[0]/100),
+                                floor((map_xy_v1(i.latitude,i.longitude))[1]/100)
+                            FROM incidents i WHERE exists(select 1 from reports r where r.incident_id=i.id and r.reporter_user_id<>?) AND map_in_malaga_v1(latitude,longitude)
+                                AND EXISTS(SELECT 1 FROM reports r WHERE r.incident_id=i.id AND r.status='VALIDATED')
+                        ) cells
+                        """,
+                Long.class, reader);
         assertThat(publicCalls(PROVINCE)).isEqualTo(cells);
     }
 
@@ -252,22 +253,32 @@ class MapPerformancePostgresIT {
     private UUID incident(UUID reporter, double lat, double lon, String state, boolean validated) {
         UUID id = UUID.randomUUID();
         jdbc.update(
-                """
-                        INSERT INTO incidents(id,reporter_user_id,title,description,latitude,longitude,status,created_at,updated_at)
-                        VALUES(?,?,'PRIVATE TITLE','PRIVATE DESCRIPTION',?,?,?,now(),now())
-                        """,
-                id, reporter, lat, lon, state);
-        if (validated)
-            jdbc.update(
-                    "INSERT INTO incident_reviews(id,incident_id,reviewed_by_user_id,decision,reviewed_at,resulting_status) "
-                            + "VALUES(?,?,?,'VALIDATE',now(),'VALIDATED')",
-                    UUID.randomUUID(), id, operator);
+                "insert into incidents(id,latitude,longitude,status,created_at,updated_at) values(?,?,?,'PENDING',now(),now())",
+                id, lat, lon);
+        jdbc.update("""
+                insert into reports(id,incident_id,reporter_user_id,title,description,latitude,longitude,status,
+                                    created_at,associated_at,updated_at)
+                values(gen_random_uuid(),?,?,'PRIVATE TITLE','PRIVATE DESCRIPTION',?,?,?,now(),now(),now())
+                """, id, reporter, lat, lon, validated ? "VALIDATED" : "REPORTED");
         return id;
+    }
+
+    private void persistCases(String validated) {
+        jdbc.update("insert into incidents(id,latitude,longitude,status,category_id,created_at,updated_at) "
+                + "select id,latitude,longitude,'PENDING',category_id,created_at,updated_at from map_cases");
+        jdbc.update(
+                """
+                        insert into reports(id,incident_id,reporter_user_id,title,description,latitude,longitude,status,
+                                            created_at,associated_at,updated_at)
+                        select gen_random_uuid(),id,reporter_user_id,title,description,latitude,longitude,
+                               case when %s then 'VALIDATED' else 'REPORTED' end,created_at,created_at,updated_at from map_cases c
+                        """
+                        .formatted(validated));
     }
 
     private void analyze() {
         jdbc.execute("ANALYZE incidents");
-        jdbc.execute("ANALYZE incident_reviews");
+        jdbc.execute("ANALYZE reports");
     }
 
     private static double number(Map<String, Object> row, String key) {

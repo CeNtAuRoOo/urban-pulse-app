@@ -137,11 +137,18 @@ INSERT INTO department_memberships (
      '019a0000-0000-7000-8000-000000000201', 'TECHNICIAN',
      now() - interval '60 days', now() - interval '25 days');
 
--- 06. Incidencias del núcleo actualmente implementado -----------------------
+-- 06. Reportes de referencia y expedientes provisionales -----------------------
 -- Un reporte (0401) tiene una corrección previa y version=1; los demás version=0.
 -- Las coordenadas WGS84 son ficticias y meramente ilustrativas de Málaga.
--- La incidencia 0409 no tiene categoría, caso admitido por el contrato.
-INSERT INTO incidents (
+-- El expediente inicial del reporte 0409 no tiene categoría, caso admitido por el contrato.
+-- Fuente efímera de los dos agregados. Los UUID de expediente y reporte usan prefijos distintos.
+CREATE TEMP TABLE seed_reports (
+    id uuid PRIMARY KEY, reporter_user_id uuid, category_id uuid, title text, description text,
+    latitude float8, longitude float8, accuracy_meters float8, status text, priority text,
+    created_at timestamptz, updated_at timestamptz, version bigint
+) ON COMMIT DROP;
+
+INSERT INTO seed_reports (
     id, reporter_user_id, category_id, title, description,
     latitude, longitude, accuracy_meters, status, created_at, updated_at, version
 ) VALUES
@@ -218,12 +225,12 @@ INSERT INTO incidents (
      36.7168, -4.4215, 6.0, 'REPORTED',
      now() - interval '12 hours', now() - interval '12 hours', 0);
 
--- 07. Auditoría visible desde GET /incidents/{id}/history --------------------
+-- 07. Altas y correcciones para el historial individual del reporte --------------------
 INSERT INTO audit_events (
     id, actor_user_id, action, resource_type, resource_id, details, occurred_at
 )
-SELECT seed.audit_id::uuid, i.reporter_user_id, 'INCIDENT_CREATED',
-       'INCIDENT', i.id::text, jsonb_build_object('version', '0'), i.created_at
+SELECT seed.audit_id::uuid, i.reporter_user_id, 'REPORT_CREATED',
+       'REPORT', i.id::text, jsonb_build_object('version', '0'), i.created_at
 FROM (VALUES
     ('019a0000-0000-7000-8000-000000000501', '019a0000-0000-7000-8000-000000000401'),
     ('019a0000-0000-7000-8000-000000000502', '019a0000-0000-7000-8000-000000000402'),
@@ -238,16 +245,16 @@ FROM (VALUES
     ('019a0000-0000-7000-8000-000000000511', '019a0000-0000-7000-8000-000000000411'),
     ('019a0000-0000-7000-8000-000000000512', '019a0000-0000-7000-8000-000000000412')
 ) AS seed(audit_id, incident_id)
-JOIN incidents i ON i.id = seed.incident_id::uuid;
+JOIN seed_reports i ON i.id = seed.incident_id::uuid;
 
 -- Corrección sintética de 0401: version=1 y updated_at posterior al alta.
 INSERT INTO audit_events (
     id, actor_user_id, action, resource_type, resource_id, details, occurred_at
 )
 SELECT '019a0000-0000-7000-8000-000000000513', i.reporter_user_id,
-       'INCIDENT_UPDATED', 'INCIDENT', i.id::text,
+       'REPORT_UPDATED', 'REPORT', i.id::text,
        jsonb_build_object('version', '1'), i.updated_at
-FROM incidents i
+FROM seed_reports i
 WHERE i.id = '019a0000-0000-7000-8000-000000000401'
   AND i.version >= 1;
 
@@ -320,7 +327,7 @@ INSERT INTO department_memberships (id, user_id, department_id, role_code, joine
 -- 0403: CITIZEN_INCIDENT_ID: propiedad de la cuenta ciudadana, actualizado.
 -- 0404: rechazado. 0405: pendiente de informacion. 0406: validado + prioridad.
 -- 0407: solicitud respondida, vuelta a REPORTED. 0408: validado + prioridad.
-INSERT INTO incidents
+INSERT INTO seed_reports
  (id, reporter_user_id, category_id, title, description,
   latitude, longitude, accuracy_meters, status, priority,
   created_at, updated_at, version)
@@ -358,7 +365,7 @@ FROM (VALUES
 
 -- 04. Dataset escalable de lecturas, catálogos, páginas y geografía provincial.
 -- Las cinco agrupaciones permanecen separadas de 0401 por >250 metros.
--- De cada 10 incidentes: 1 VALIDATED con revisión real; de cada 20,
+-- De cada 10 reportes: 1 VALIDATED con revisión real; de cada 20,
 -- una prioridad manual real. El resto queda REPORTED, sin historial artificial.
 -- Los dos últimos casos cubren un vértice del contorno y una posición exterior válida para el alta.
 WITH gen AS (
@@ -382,7 +389,7 @@ WITH gen AS (
         n % 20 = 0 AS prioritized
  FROM generate_series(9, 9988) AS n
 )
-INSERT INTO incidents
+INSERT INTO seed_reports
  (id, reporter_user_id, category_id, title, description,
   latitude, longitude, accuracy_meters, status, priority, created_at, updated_at, version)
 SELECT id, reporter, category,
@@ -398,10 +405,25 @@ SELECT id, reporter, category,
        CASE WHEN prioritized THEN 2 WHEN validated THEN 1 ELSE 0 END
 FROM gen;
 
+INSERT INTO incidents (id, category_id, latitude, longitude, accuracy_meters, status, priority,
+                       created_at, updated_at, version)
+SELECT overlay(id::text placing '1' from 1 for 1)::uuid, category_id, latitude, longitude, accuracy_meters,
+       'PENDING', priority, created_at,
+       CASE WHEN status = 'REPORTED' AND version <= 1 THEN created_at ELSE updated_at END,
+       CASE WHEN status = 'REPORTED' AND version <= 1 THEN 0 ELSE version END
+FROM seed_reports;
+
+INSERT INTO reports (id, incident_id, reporter_user_id, title, description, latitude, longitude, accuracy_meters,
+                     status, created_at, associated_at, updated_at, version)
+SELECT id, overlay(id::text placing '1' from 1 for 1)::uuid, reporter_user_id, title, description,
+       latitude, longitude, accuracy_meters, status, created_at, created_at, updated_at,
+       version - CASE WHEN priority IS NULL THEN 0 ELSE 1 END
+FROM seed_reports;
+
 -- 05. Revisiones, respuestas, prioridades y transiciones: entidades coherentes
 -- con ProcessingService y todas sus relaciones obligatorias.
-INSERT INTO incident_reviews
- (id, incident_id, reviewed_by_user_id, decision, reason, reviewed_at, resulting_status)
+INSERT INTO report_reviews
+ (id, report_id, reviewed_by_user_id, decision, reason, reviewed_at, resulting_status)
 SELECT s.id::uuid, s.incident::uuid, '029b0000-0000-7000-8000-000000000003'::uuid,
        s.decision, s.reason, now() - s.hours * interval '1 hour', s.status
 FROM (VALUES
@@ -421,20 +443,20 @@ FROM (VALUES
   NULL, 'VALIDATED',42)
 ) s(id, incident, decision, reason, status, hours);
 
--- Revision VALIDATE para cada expediente sintetico que ya tiene ese estado.
-INSERT INTO incident_reviews
- (id, incident_id, reviewed_by_user_id, decision, reason, reviewed_at, resulting_status)
+-- Revisión VALIDATE de cada reporte sintético validado.
+INSERT INTO report_reviews
+ (id, report_id, reviewed_by_user_id, decision, reason, reviewed_at, resulting_status)
 SELECT ('029b0000-0000-7000-8000-' || lpad((50000+(right(i.id::text,12))::bigint)::text,12,'0'))::uuid,
        i.id, '029b0000-0000-7000-8000-000000000003'::uuid,
        'VALIDATE', NULL, i.created_at + interval '30 minutes', 'VALIDATED'
-FROM incidents i
+FROM seed_reports i
 WHERE i.id::text >= '029b0000-0000-7000-8000-000000001009'
   AND i.id::text <= '029b0000-0000-7000-8000-000000011000'
   AND i.id::text LIKE '029b0000-0000-7000-8000-%'
   AND i.status = 'VALIDATED';
 
-INSERT INTO incident_information_responses
- (id, incident_id, review_id, request_decision, responded_by_user_id, message, responded_at)
+INSERT INTO report_information_responses
+ (id, report_id, review_id, request_decision, responded_by_user_id, message, responded_at)
 VALUES
  ('029b0000-0000-7000-8000-000000012001','029b0000-0000-7000-8000-000000000401',
   '029b0000-0000-7000-8000-000000011001','REQUEST_INFORMATION',
@@ -446,30 +468,30 @@ VALUES
 INSERT INTO priority_decisions
  (id, incident_id, decided_by_user_id, priority, source, justification, decided_at)
 VALUES
- ('029b0000-0000-7000-8000-000000013001','029b0000-0000-7000-8000-000000000401',
+ ('029b0000-0000-7000-8000-000000013001','129b0000-0000-7000-8000-000000000401',
   '029b0000-0000-7000-8000-000000000003','HIGH','MANUAL',
   'Riesgo de caida al caminar por la acera.',now()-interval '12 hours'),
- ('029b0000-0000-7000-8000-000000013006','029b0000-0000-7000-8000-000000000406',
+ ('029b0000-0000-7000-8000-000000013006','129b0000-0000-7000-8000-000000000406',
   '029b0000-0000-7000-8000-000000000003','MEDIUM','MANUAL',
   'Necesita inspeccion municipal planificada.',now()-interval '112 hours'),
- ('029b0000-0000-7000-8000-000000013008','029b0000-0000-7000-8000-000000000408',
+ ('029b0000-0000-7000-8000-000000013008','129b0000-0000-7000-8000-000000000408',
   '029b0000-0000-7000-8000-000000000003','LOW','MANUAL',
   'Puede programarse dentro del mantenimiento ordinario.',now()-interval '30 hours');
 
 INSERT INTO priority_decisions
  (id, incident_id, decided_by_user_id, priority, source, justification, decided_at)
 SELECT ('029b0000-0000-7000-8000-' || lpad((70000+(right(i.id::text,12))::bigint)::text,12,'0'))::uuid,
-       i.id, '029b0000-0000-7000-8000-000000000003'::uuid,
+       overlay(i.id::text placing '1' from 1 for 1)::uuid, '029b0000-0000-7000-8000-000000000003'::uuid,
        'MEDIUM','MANUAL','Prioridad manual sintetica para expediente validado.',
        i.created_at + interval '1 hour'
-FROM incidents i
+FROM seed_reports i
 WHERE i.id::text >= '029b0000-0000-7000-8000-000000001009'
   AND i.id::text <= '029b0000-0000-7000-8000-000000011000'
   AND i.id::text LIKE '029b0000-0000-7000-8000-%'
   AND i.status = 'VALIDATED' AND i.priority = 'MEDIUM';
 
-INSERT INTO status_changes
- (id, incident_id, changed_by_user_id, from_status, to_status, reason, changed_at)
+INSERT INTO report_status_changes
+ (id, report_id, changed_by_user_id, from_status, to_status, reason, changed_at)
 SELECT s.id::uuid, s.incident::uuid, s.actor::uuid, s.from_status, s.to_status,
        s.reason, now() - s.hours * interval '1 hour'
 FROM (VALUES
@@ -484,25 +506,25 @@ FROM (VALUES
  ('029b0000-0000-7000-8000-000000010009','029b0000-0000-7000-8000-000000000408','029b0000-0000-7000-8000-000000000003','REPORTED','VALIDATED',NULL,42)
 ) s(id, incident, actor, from_status, to_status, reason, hours);
 
-INSERT INTO status_changes
- (id, incident_id, changed_by_user_id, from_status, to_status, changed_at)
+INSERT INTO report_status_changes
+ (id, report_id, changed_by_user_id, from_status, to_status, changed_at)
 SELECT ('029b0000-0000-7000-8000-' || lpad((60000+(right(i.id::text,12))::bigint)::text,12,'0'))::uuid,
        i.id, '029b0000-0000-7000-8000-000000000003'::uuid,
        'REPORTED','VALIDATED', i.created_at + interval '30 minutes'
-FROM incidents i
+FROM seed_reports i
 WHERE i.id::text >= '029b0000-0000-7000-8000-000000001009'
   AND i.id::text <= '029b0000-0000-7000-8000-000000011000'
   AND i.id::text LIKE '029b0000-0000-7000-8000-%'
   AND i.status = 'VALIDATED';
 
--- 06. Auditoria: GET /history solo proyecta acciones INCIDENT_* esperadas.
+-- 06. Hechos REPORT_* y prioridad INCIDENT_PRIORITY_CHANGED para la proyección del historial.
 -- Todo evento de personal oculta al actor en el DTO publico.
 INSERT INTO audit_events
  (id, actor_user_id, action, resource_type, resource_id, details, occurred_at)
 SELECT ('029b0000-0000-7000-8000-' || lpad((200000+(right(i.id::text,12))::bigint)::text,12,'0'))::uuid,
-       i.reporter_user_id, 'INCIDENT_CREATED','INCIDENT',i.id::text,
+       i.reporter_user_id, 'REPORT_CREATED','REPORT',i.id::text,
        jsonb_build_object('version','0'),i.created_at
-FROM incidents i
+FROM seed_reports i
 WHERE (i.id::text BETWEEN '029b0000-0000-7000-8000-000000000401'
                       AND '029b0000-0000-7000-8000-000000000408'
        OR i.id::text BETWEEN '029b0000-0000-7000-8000-000000001009'
@@ -511,21 +533,21 @@ WHERE (i.id::text BETWEEN '029b0000-0000-7000-8000-000000000401'
 INSERT INTO audit_events
  (id, actor_user_id, action, resource_type, resource_id, details, occurred_at)
 SELECT ('029b0000-0000-7000-8000-' || lpad((700000+(right(i.id::text,12))::bigint)::text,12,'0'))::uuid,
-       i.reporter_user_id, 'INCIDENT_UPDATED','INCIDENT',i.id::text,
+       i.reporter_user_id, 'REPORT_UPDATED','REPORT',i.id::text,
        jsonb_build_object('version', '1'),i.updated_at
-FROM incidents i
+FROM seed_reports i
 WHERE i.id='029b0000-0000-7000-8000-000000000403';
 
 INSERT INTO audit_events
  (id, actor_user_id, action, resource_type, resource_id, details, occurred_at)
 SELECT ('029b0000-0000-7000-8000-' || lpad((300000+(right(r.id::text,12))::bigint)::text,12,'0'))::uuid,
-       r.reviewed_by_user_id,'INCIDENT_REVIEWED','INCIDENT',r.incident_id::text,
+       r.reviewed_by_user_id,'REPORT_REVIEWED','REPORT',r.report_id::text,
        jsonb_build_object('reviewId',r.id::text,'decision',r.decision)
          || jsonb_build_object('previousCategoryId', i.category_id::text)
          || CASE WHEN r.decision = 'VALIDATE' THEN jsonb_build_object('categoryId', i.category_id::text) ELSE '{}'::jsonb END
          || CASE WHEN r.reason IS NOT NULL THEN jsonb_build_object('reason',r.reason) ELSE '{}'::jsonb END,
        r.reviewed_at
-FROM incident_reviews r JOIN incidents i ON i.id = r.incident_id
+FROM report_reviews r JOIN seed_reports i ON i.id = r.report_id
 WHERE r.id::text LIKE '029b0000-0000-7000-8000-%'
   AND (r.id::text BETWEEN '029b0000-0000-7000-8000-000000011001'
                      AND '029b0000-0000-7000-8000-000000011008'
@@ -535,9 +557,9 @@ WHERE r.id::text LIKE '029b0000-0000-7000-8000-%'
 INSERT INTO audit_events
  (id, actor_user_id, action, resource_type, resource_id, details, occurred_at)
 SELECT ('029b0000-0000-7000-8000-' || lpad((500000+(right(r.id::text,12))::bigint)::text,12,'0'))::uuid,
-       r.responded_by_user_id,'INCIDENT_INFORMATION_RESPONDED','INCIDENT',r.incident_id::text,
+       r.responded_by_user_id,'REPORT_INFORMATION_RESPONDED','REPORT',r.report_id::text,
        jsonb_build_object('reviewId',r.review_id::text,'responseId',r.id::text),r.responded_at
-FROM incident_information_responses r
+FROM report_information_responses r
 WHERE r.id IN ('029b0000-0000-7000-8000-000000012001',
                 '029b0000-0000-7000-8000-000000012007');
 
@@ -553,36 +575,26 @@ WHERE p.id IN ('029b0000-0000-7000-8000-000000013001',
    OR (p.id::text BETWEEN '029b0000-0000-7000-8000-000000071009'
                       AND '029b0000-0000-7000-8000-000000081000');
 
--- 07. Un enlace confirmado ajeno a 0401/0402 demuestra que candidatos
--- vinculados se excluyen sin arruinar la prueba DUPLICATE_CANDIDATE_ID.
-INSERT INTO duplicate_links
- (id, incident_id, candidate_incident_id, linked_by_user_id, linked_at, reason)
-VALUES
- ('029b0000-0000-7000-8000-000000095001',
-  '029b0000-0000-7000-8000-000000001009',
-  '029b0000-0000-7000-8000-000000001010',
-  '029b0000-0000-7000-8000-000000000003',now()-interval '10 hours',
-  'Relacion sintetica ya confirmada, no es el candidato de la prueba k6');
-
-INSERT INTO audit_events (id, actor_user_id, action, resource_type, resource_id, details, occurred_at)
-SELECT '029b0000-0000-7000-8000-000000095002'::uuid, linked_by_user_id, 'DUPLICATE_LINK_CONFIRMED', 'DUPLICATE_LINK', id::text,
-       jsonb_build_object('incidentId', incident_id::text, 'candidateIncidentId', candidate_incident_id::text), linked_at
-FROM duplicate_links;
+-- La fecha individual avanza por la última revisión o respuesta; la prioridad pertenece al expediente.
+UPDATE reports r SET updated_at = h.last_review
+FROM (SELECT report_id, max(reviewed_at) AS last_review FROM report_reviews GROUP BY report_id) h
+WHERE h.report_id = r.id AND r.status = 'VALIDATED';
 
 -- Cada decisión conserva la versión y el estado en el momento de la operación.
 WITH eventos AS (
     SELECT id, row_number() OVER (PARTITION BY resource_id ORDER BY occurred_at, id) - 1 AS version,
            CASE action
-               WHEN 'INCIDENT_REVIEWED' THEN (SELECT resulting_status FROM incident_reviews r
+               WHEN 'REPORT_REVIEWED' THEN (SELECT resulting_status FROM report_reviews r
                                               WHERE r.id = (a.details->>'reviewId')::uuid)
-               WHEN 'INCIDENT_PRIORITY_CHANGED' THEN 'VALIDATED'
+               WHEN 'INCIDENT_PRIORITY_CHANGED' THEN 'PENDING'
                ELSE 'REPORTED'
            END AS status
-    FROM audit_events a WHERE resource_type = 'INCIDENT'
+    FROM audit_events a WHERE resource_type IN ('REPORT','INCIDENT')
 )
-UPDATE audit_events a SET details = a.details || jsonb_build_object('version', e.version::text, 'status', e.status)
+UPDATE audit_events a SET details = a.details || jsonb_build_object('version', (CASE WHEN a.action = 'INCIDENT_PRIORITY_CHANGED'
+    THEN (SELECT version FROM incidents WHERE id = a.resource_id::uuid) ELSE e.version END)::text, 'status', e.status)
 FROM eventos e WHERE a.id = e.id AND a.action IN
-    ('INCIDENT_REVIEWED', 'INCIDENT_INFORMATION_RESPONDED', 'INCIDENT_PRIORITY_CHANGED');
+    ('REPORT_REVIEWED', 'REPORT_INFORMATION_RESPONDED', 'INCIDENT_PRIORITY_CHANGED');
 
 -- 08. Pruebas de coherencia antes de confirmar cualquier insercion.
 DO $verify$
@@ -594,40 +606,37 @@ DECLARE
   n int;
 BEGIN
   IF (SELECT count(*) FROM incidents) <> 10000 OR (SELECT count(*) FROM users) <> 17
-     OR EXISTS (SELECT FROM incidents i JOIN users u ON u.id=i.reporter_user_id WHERE i.created_at < u.created_at)
-     OR EXISTS (SELECT FROM incidents i WHERE version <>
-         (SELECT count(*) - 1 FROM audit_events a WHERE a.resource_type='INCIDENT' AND a.resource_id=i.id::text))
+     OR EXISTS (SELECT FROM seed_reports i JOIN users u ON u.id=i.reporter_user_id WHERE i.created_at < u.created_at)
+     OR EXISTS (SELECT FROM reports i WHERE version <>
+         (SELECT count(*) - 1 FROM audit_events a WHERE a.resource_type='REPORT' AND a.resource_id=i.id::text))
      OR (SELECT count(*) FROM department_memberships WHERE user_id='019a0000-0000-7000-8000-000000000004'
          AND left_at IS NULL AND role_code='TECHNICIAN') <> 1 THEN
     RAISE EXCEPTION 'Recuento, historial de versiones o pertenencia técnica incompatible';
   END IF;
-  SELECT count(*) INTO n FROM incidents WHERE
+  SELECT count(*) INTO n FROM reports WHERE
     id::text BETWEEN '029b0000-0000-7000-8000-000000000401' AND '029b0000-0000-7000-8000-000000000408'
     OR id::text BETWEEN '029b0000-0000-7000-8000-000000001009' AND '029b0000-0000-7000-8000-000000011000';
   IF n <> target THEN
     RAISE EXCEPTION 'Incidencias K6: esperadas %, encontradas %. Se revierte todo.', target, n;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM incidents WHERE id=own_id
+  IF NOT EXISTS (SELECT 1 FROM reports WHERE id=own_id
                  AND reporter_user_id='029b0000-0000-7000-8000-000000000001') THEN
     RAISE EXCEPTION 'El fixture de CITIZEN no pertenece a la cuenta correcta.';
   END IF;
-  IF (SELECT count(*) FROM incident_reviews WHERE incident_id=source_id) <> 2
-    OR (SELECT count(*) FROM incident_information_responses WHERE incident_id=source_id) <> 1
-    OR (SELECT count(*) FROM priority_decisions WHERE incident_id=source_id) <> 1
-    OR (SELECT count(*) FROM status_changes WHERE incident_id=source_id) <> 3
-    OR (SELECT count(*) FROM audit_events WHERE resource_type='INCIDENT' AND resource_id=source_id::text) <> 5 THEN
+  IF (SELECT count(*) FROM report_reviews WHERE report_id=source_id) <> 2
+    OR (SELECT count(*) FROM report_information_responses WHERE report_id=source_id) <> 1
+    OR (SELECT count(*) FROM priority_decisions WHERE incident_id=(SELECT incident_id FROM reports WHERE id=source_id)) <> 1
+    OR (SELECT count(*) FROM report_status_changes WHERE report_id=source_id) <> 3
+    OR (SELECT count(*) FROM audit_events WHERE resource_type='REPORT' AND resource_id=source_id::text) <> 4 THEN
     RAISE EXCEPTION 'El expediente completo de tramitacion no es coherente.';
   END IF;
   IF NOT EXISTS (
-    SELECT 1 FROM incidents a JOIN incidents b ON a.id=source_id AND b.id=candidate_id
+    SELECT 1 FROM reports a JOIN reports b ON a.id=source_id AND b.id=candidate_id
     WHERE abs(extract(epoch FROM (a.created_at-b.created_at))) <= 259200
       AND 12742000 * asin(sqrt(
         power(sin(radians(b.latitude-a.latitude)/2),2)
         +cos(radians(a.latitude))*cos(radians(b.latitude))
         *power(sin(radians(b.longitude-a.longitude)/2),2))) <= 250
-      AND NOT EXISTS (SELECT 1 FROM duplicate_links l WHERE
-        (l.incident_id=a.id AND l.candidate_incident_id=b.id)
-         OR (l.incident_id=b.id AND l.candidate_incident_id=a.id))
   ) THEN
     RAISE EXCEPTION 'El candidato de duplicados debe existir y quedar a <250m / +/-72 h.';
   END IF;
@@ -636,6 +645,33 @@ BEGIN
   END IF;
 END
 $verify$;
+
+-- DepartmentReferral conserva la derivación de dominio del expediente. Se incorpora otro reporte pendiente.
+DO $municipal$
+DECLARE
+    destino uuid := '129b0000-0000-7000-8000-000000000401';
+    origen uuid := '129b0000-0000-7000-8000-000000000402';
+    unidad uuid := '029b0000-0000-7000-8000-000000000202';
+    operador uuid := '029b0000-0000-7000-8000-000000000003';
+    derivacion timestamptz := now() - interval '10 hours';
+    incorporacion timestamptz := now() - interval '9 hours';
+BEGIN
+    INSERT INTO department_referrals (id,incident_id,to_department_id,referred_by_user_id,previous_category_id,category_id,reason,referred_at)
+    SELECT '029b0000-0000-7000-8000-000000014001',id,unidad,operador,category_id,category_id,
+           'Atención de la vía pública por el departamento responsable.',derivacion FROM incidents WHERE id=destino;
+    INSERT INTO incident_status_changes(id,incident_id,changed_by_user_id,from_status,to_status,changed_at)
+    VALUES ('029b0000-0000-7000-8000-000000015001',destino,operador,'PENDING','ASSIGNED_TO_DEPARTMENT',derivacion);
+    UPDATE incidents SET status='ASSIGNED_TO_DEPARTMENT',assigned_department_id=unidad,
+           updated_at=incorporacion,version=version+2 WHERE id=destino;
+    UPDATE reports SET incident_id=destino,associated_at=incorporacion,updated_at=incorporacion,version=version+1
+    WHERE incident_id=origen;
+    DELETE FROM incidents WHERE id=origen;
+    IF (SELECT count(*) FROM reports WHERE incident_id=destino)<>2 OR EXISTS
+        (SELECT FROM incidents i WHERE i.merged_into_id IS NULL AND NOT EXISTS (SELECT FROM reports r WHERE r.incident_id=i.id)) THEN
+        RAISE EXCEPTION 'Agrupación departamental incoherente';
+    END IF;
+END
+$municipal$;
 
 CREATE TABLE public.dev_seed_completed (loaded_at timestamptz PRIMARY KEY);
 INSERT INTO public.dev_seed_completed VALUES (now());

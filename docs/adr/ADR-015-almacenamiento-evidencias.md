@@ -24,7 +24,9 @@ Frente a binarios en SQL o acceso directo al bucket se adoptaron objetos privado
 
 ## Decisión
 
-Separar metadatos y binarios. Validar y sanear antes de subir. Bloquear expediente y comprobar capacidad al confirmar metadatos y auditoría. Compartir autorización con Incidencias y volver a comprobar la política tras la subida.
+Separar metadatos y binarios. Validar y sanear antes de subir. Bloquear cuenta, expediente y reporte y comprobar la capacidad del reporte al confirmar metadatos y auditoría. Compartir autorización con Reportes y volver a comprobar la política tras la subida.
+
+La FK de la foto apunta al Report y permanece estable en una reasociación. En reportes validados, el coordinador vigente puede leer metadatos y contenido. uploadedBy se redacta al consultar el reporte de otra persona por ese ámbito.
 
 ## Consecuencias
 

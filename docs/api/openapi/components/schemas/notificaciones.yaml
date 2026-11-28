@@ -1,5 +1,6 @@
 NotificationDTO:
   type: object
+  description: Diseño de notificación. incidentId identifica el expediente operativo cuando corresponda; el catálogo de eventos del servicio queda por definir.
   properties:
     id:
       type: string

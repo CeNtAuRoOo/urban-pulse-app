@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: UrbanPulse API REST
-  version: 0.8.0
-  description: Contrato de los tags Autenticación, Usuarios e Invitaciones implementados en el backend (registro, login, cambio de contraseña, verificación de correo, perfil, administración de usuarios y concesión de permisos por invitación). Departamentos y Categorías también implementan consulta, alta y PATCH. Incidencias implementa seis operaciones de alta, listados, detalle, corrección con If-Match e historial paginado. Evidencias implementa cinco operaciones privadas JPEG/PNG con máximo cinco activas por incidencia, 10 MiB y borrado lógico. Las restantes áreas del API mantienen su carácter de propuesta revisable; al implementarlas, toda petición protegida requerirá también EMAIL_VERIFIED salvo excepciones explícitas de autenticación por tag. Funciones avanzadas opcionales aplazadas. Tramitación implementa diez operaciones de revisión, información adicional y prioridad MANUAL. Evidencias solo admite altas/bajas en REPORTED/AWAITING_INFORMATION; las lecturas siguen autorizadas en todos los estados. Mapas implementa consulta provincial de Málaga con permisos vigentes, privacidad y agrupaciones por zoom. Contexto urbano ofrece un catálogo de lectura con hasta 500 activos, ID numérico y geometría WKT en EPSG:25830. Duplicados implementa consulta heurística y confirmación manual auditada; no fusiona ni elimina reportes.
+  version: 0.9.0
+  description: Contrato de los tags Autenticación, Usuarios e Invitaciones implementados en el backend (registro, login, cambio de contraseña, verificación de correo, perfil, administración de usuarios y concesión de permisos por invitación). Departamentos y Categorías admiten consulta, alta y PATCH. El registro ciudadano crea un reporte y una incidencia operativa en la misma transacción. Revisiones, solicitudes de información, evidencias e historial se consultan por reporte. La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia conservan un historial departamental de la incidencia. El mapa provincial aplica precisión según el ámbito vigente. Contexto urbano conserva el catálogo de activos.
   contact:
     name: Equipo UrbanPulse
 servers:
@@ -22,23 +22,13 @@ tags:
   - name: Incidencias
     description: Registro, consulta, edición y seguimiento.
   - name: Evidencias
-    description: Fotografías privadas asociadas a incidencias.
+    description: Fotografías privadas asociadas a reportes.
   - name: Tramitación
-    description: Validación, derivación departamental, asignación de trabajos, cambios de estado y colaboración.
-  - name: Duplicados
-    description: Detección y confirmación de avisos relacionados.
+    description: Revisión, respuestas, reasociación de reportes, prioridad y derivación de expedientes.
   - name: Contexto urbano
     description: Datos geográficos, activos y observaciones externas.
   - name: Mapas
     description: Consulta provincial de Málaga con permisos vigentes, privacidad y agrupaciones por zoom.
-  - name: Notificaciones
-    description: Bandeja y preferencias de avisos.
-  - name: Analítica
-    description: Métricas y análisis territorial.
-  - name: Informes
-    description: Generación y descarga de informes.
-  - name: Administración
-    description: Fuentes externas, auditoría y administración técnica.
 paths:
   /auth/register:
     post:
@@ -896,7 +886,7 @@ paths:
       tags:
         - Catálogos
       summary: Actualizar departamento
-      description: PATCH con rol global ADMIN y correo verificado; omitir conserva, null devuelve 400. Desactivar preserva referencias históricas.
+      description: PATCH con rol global ADMIN y correo verificado; omitir conserva, null devuelve 400. Desactivar preserva referencias históricas. Un departamento con una incidencia operativa asignada distinta de CLOSED devuelve 409 DEPARTMENT_HAS_OPEN_INCIDENTS.
       operationId: patchDepartmentsDepartmentId
       x-roles:
         - ADMIN
@@ -933,53 +923,6 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /incidents:
-    post:
-      tags:
-        - Incidencias
-      summary: Registrar incidencia
-      description: Implementado. Cuenta activa y verificada; informante exclusivamente desde JWT. Cuerpo bruto máximo 65536 bytes, incluidos espacios y escapes JSON; exceso 413 antes de deserializar. Crea REPORTED y AuditEvent INCIDENT_CREATED atómicamente, sin StatusChange, prioridad ni procesos externos.
-      operationId: postIncidents
-      x-implementation: implemented
-      x-roles:
-        - CITIZEN
-        - OPERATOR
-        - ADMIN
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateIncidentRequest'
-      responses:
-        '201':
-          description: Incidencia creada; Location y ETag siempre presentes.
-          headers:
-            Location:
-              schema:
-                type: string
-              description: Ruta /api/v1/incidents/{incidentId}.
-            ETag:
-              $ref: '#/components/headers/IncidentETag'
-            Cache-Control:
-              $ref: '#/components/headers/PrivateCache'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IncidentDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '413':
-          $ref: '#/components/responses/PayloadTooLarge'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
     get:
       tags:
         - Incidencias
@@ -1025,6 +968,27 @@ paths:
             enum:
               - priority,asc
               - priority,desc
+        - name: departmentId
+          in: query
+          description: Departamento responsable actual.
+          schema:
+            type: string
+            format: uuid
+        - name: unassigned
+          in: query
+          description: True selecciona sin departamento y false con departamento. Incompatible con departmentId.
+          schema:
+            type: boolean
+        - name: reviewComplete
+          in: query
+          description: True exige PENDING con algún validado y ningún reporte pendiente de decisión. False omite el filtro.
+          schema:
+            type: boolean
+        - name: readyForRouting
+          in: query
+          description: True añade prioridad, departamento vacío, catálogo activo y ausencia de reportes propios no rechazados a reviewComplete. False omite el filtro.
+          schema:
+            type: boolean
       responses:
         '200':
           description: Página administrativa.
@@ -1045,29 +1009,98 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/mine:
+  /reports:
+    post:
+      tags:
+        - Incidencias
+      summary: Registrar reporte ciudadano y abrir expediente
+      description: Implementado. Cuenta activa y verificada; informante exclusivamente desde JWT. Cuerpo bruto máximo 65536 bytes, incluidos espacios y escapes JSON; exceso 413 antes de deserializar. Crea un expediente PENDING, su primer reporte REPORTED y AuditEvent REPORT_CREATED atómicamente, sin StatusChange, prioridad ni procesos externos.
+      operationId: postReports
+      x-implementation: implemented
+      x-roles:
+        - CITIZEN
+        - OPERATOR
+        - ADMIN
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReportRequest'
+      responses:
+        '201':
+          description: Reporte creado; Location y ETag siempre presentes.
+          headers:
+            Location:
+              schema:
+                type: string
+              description: Ruta /api/v1/reports/{reportId}.
+            ETag:
+              $ref: '#/components/headers/ReportETag'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     get:
       tags:
         - Incidencias
-      summary: Mis incidencias
-      description: Implementado. SQL restringido al sujeto del JWT activo y verificado; nunca acepta userId. Orden createdAt DESC, id DESC. Offset máximo 2147483647; no admite filtros adicionales.
-      operationId: getIncidentsMine
+      summary: Listar reportes para revisión
+      description: Reportes por estado de revisión, expediente y fechas. Orden estable de creación descendente y UUID descendente.
+      operationId: getReports
       x-implementation: implemented
       x-roles:
-        - AUTHENTICATED
+        - OPERATOR
+        - ADMIN
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ReportStatus'
+        - name: incidentId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: createdFrom
+          in: query
+          description: Inicio inclusivo como instante ISO-8601 con zona; no puede ser posterior a createdTo.
+          schema:
+            type: string
+            format: date-time
+        - name: createdTo
+          in: query
+          description: Fin inclusivo como instante ISO-8601 con zona.
+          schema:
+            type: string
+            format: date-time
       responses:
         '200':
-          description: Página del titular.
+          description: Página administrativa.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateCache'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncidentPageDTO'
+                $ref: '#/components/schemas/ReportPageDTO'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1078,30 +1111,31 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}:
+  /reports/{reportId}:
     get:
       tags:
         - Incidencias
-      summary: Consultar incidencia
-      description: Implementado. Informante o OPERATOR/ADMIN globales, activos y verificados. Incidencias ajenas sin permiso responden como inexistentes (404). Rol departamental no concede acceso global.
-      operationId: getIncidentsIncidentId
+      summary: Consultar reporte
+      description: Implementado. Informante o OPERATOR/ADMIN globales, activos y verificados. Incidencias ajenas sin permiso responden como inexistentes (404). Rol departamental no concede acceso global. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      operationId: getReportsReportId
       x-implementation: implemented
       x-roles:
         - AUTHENTICATED
+        - DEPARTMENT_COORDINATOR
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
       responses:
         '200':
           description: Detalle autorizado con ETag fuerte.
           headers:
             ETag:
-              $ref: '#/components/headers/IncidentETag'
+              $ref: '#/components/headers/ReportETag'
             Cache-Control:
               $ref: '#/components/headers/PrivateCache'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncidentDTO'
+                $ref: '#/components/schemas/ReportDTO'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1117,35 +1151,35 @@ paths:
     patch:
       tags:
         - Incidencias
-      summary: Corregir incidencia
-      description: Implementado. Informante o provisionalmente OPERATOR/ADMIN globales; únicamente REPORTED. Cuerpo bruto máximo 65536 bytes; exceso 413 antes de deserializar. Revalida cuenta, titularidad, ETag del detalle vigente y estado dentro de la transacción. Auditoría INCIDENT_UPDATED solo para cambios efectivos. No permite estado, prioridad, informante ni departamento. Autorización transversal sujeta a revisión futura de negocio/seguridad.
-      operationId: patchIncidentsIncidentId
+      summary: Corregir reporte
+      description: Implementado. Informante o provisionalmente OPERATOR/ADMIN globales; únicamente REPORTED. Cuerpo bruto máximo 65536 bytes; exceso 413 antes de deserializar. Revalida cuenta, titularidad, ETag del detalle vigente y estado dentro de la transacción. Auditoría REPORT_UPDATED solo para cambios efectivos. No permite estado, prioridad, informante ni departamento. Autorización transversal sujeta a revisión futura de negocio/seguridad.
+      operationId: patchReportsReportId
       x-implementation: implemented
       x-roles:
         - CITIZEN
         - OPERATOR
         - ADMIN
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
-        - $ref: '#/components/parameters/IncidentIfMatch'
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/ReportIfMatch'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateIncidentRequest'
+              $ref: '#/components/schemas/UpdateReportRequest'
       responses:
         '200':
           description: Detalle resultante; no-op conserva ETag y fecha.
           headers:
             ETag:
-              $ref: '#/components/headers/IncidentETag'
+              $ref: '#/components/headers/ReportETag'
             Cache-Control:
               $ref: '#/components/headers/PrivateCache'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IncidentDTO'
+                $ref: '#/components/schemas/ReportDTO'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1168,18 +1202,130 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}/history:
+  /incidents/{incidentId}/reports:
     get:
       tags:
         - Incidencias
-      summary: Consultar historial
-      description: Informante u OPERATOR/ADMIN activos y verificados. Proyección SQL de AuditEvent, orden histórico occurredAt ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni decisor.
-      operationId: getIncidentsIncidentIdHistory
+      summary: Consultar reportes asociados a la incidencia
+      description: Todos los reportes para personal global. La pertenencia departamental vigente limita filas y total a VALIDATED antes de paginar, incluso si el coordinador tiene reportes propios.
+      operationId: getIncidentReports
+      x-implementation: implemented
+      x-roles:
+        - OPERATOR
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ReportStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Reportes asociados al expediente.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportPageDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /reports/mine:
+    get:
+      tags:
+        - Incidencias
+      summary: Mis reportes
+      description: Implementado. SQL restringido al sujeto del JWT activo y verificado; nunca acepta userId. Orden createdAt DESC, id DESC. Offset máximo 2147483647; no admite filtros adicionales.
+      operationId: getReportsMine
       x-implementation: implemented
       x-roles:
         - AUTHENTICATED
       parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Página del titular.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportPageDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}:
+    get:
+      tags:
+        - Incidencias
+      summary: Consultar incidencia
+      description: Expediente operativo para personal global o coordinador vigente del departamento responsable. Solo el personal global recibe el total de reportes.
+      operationId: getIncidentsIncidentId
+      x-implementation: implemented
+      x-roles:
+        - OPERATOR
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+      parameters:
         - $ref: '#/components/parameters/IncidentId'
+      responses:
+        '200':
+          description: Expediente operativo.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /reports/{reportId}/history:
+    get:
+      tags:
+        - Incidencias
+      summary: Consultar historial
+      description: Informante u OPERATOR/ADMIN activos y verificados. Hechos individuales y seguimiento autorizado del expediente, orden histórico occurredAt ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni decisor. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada. El seguimiento de una derivación o transferencia usa el hecho de negocio posterior o simultáneo a associatedAt.
+      operationId: getReportsReportIdHistory
+      x-implementation: implemented
+      x-roles:
+        - AUTHENTICATED
+        - DEPARTMENT_COORDINATOR
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1204,13 +1350,13 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}/attachments:
+  /reports/{reportId}/attachments:
     post:
       tags:
         - Evidencias
       summary: Adjuntar fotografía
-      description: 'Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Solo REPORTED y AWAITING_INFORMATION permiten escritura. Otros estados: 409 ATTACHMENTS_FROZEN, sin excepción para ADMIN. Se revalida bajo bloqueo al confirmar; una subida S3 intermedia se compensa si la incidencia quedó congelada. Las lecturas siguen permitidas con la autorización habitual. Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Máximo cinco evidencias activas en total por incidencia, resistente a concurrencia; la sexta devuelve 409 ATTACHMENT_LIMIT_REACHED. Firma y decodificación determinan el formato, no la extensión ni el MIME declarado. Recodifica sin EXIF/GPS antes de S3; compensa el objeto si falla la confirmación SQL.'
-      operationId: postIncidentsIncidentIdAttachments
+      description: 'Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Solo REPORTED y AWAITING_INFORMATION permiten escritura. Otros estados: 409 ATTACHMENTS_FROZEN, sin excepción para ADMIN. Se revalida bajo bloqueo al confirmar; una subida S3 intermedia se compensa si el reporte quedó congelado. Las lecturas siguen permitidas con la autorización habitual. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Máximo cinco evidencias activas en total por reporte, resistente a concurrencia; la sexta devuelve 409 ATTACHMENT_LIMIT_REACHED. Firma y decodificación determinan el formato, no la extensión ni el MIME declarado. Recodifica sin EXIF/GPS antes de S3; compensa el objeto si falla la confirmación SQL.'
+      operationId: postReportsReportIdAttachments
       x-implementation: implemented
       x-roles:
         - CITIZEN
@@ -1219,7 +1365,7 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
       requestBody:
         required: true
         content:
@@ -1251,7 +1397,7 @@ paths:
               description: Ruta relativa del recurso creado.
               schema:
                 type: string
-                example: /api/v1/incidents/019a6fb0-1234-7000-8000-000000000001/attachments/019a6fb0-1234-7000-8000-000000000002
+                example: /api/v1/reports/019a6fb0-1234-7000-8000-000000000001/attachments/019a6fb0-1234-7000-8000-000000000002
           content:
             application/json:
               schema:
@@ -1286,17 +1432,18 @@ paths:
       tags:
         - Evidencias
       summary: Listar fotografías de una incidencia
-      description: Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Colección sin paginación de hasta cinco activas, orden createdAt DESC e id DESC; no existe listado global.
-      operationId: getIncidentsIncidentIdAttachments
+      description: Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Colección sin paginación de hasta cinco activas, orden createdAt DESC e id DESC; no existe listado global. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      operationId: getReportsReportIdAttachments
       x-implementation: implemented
       x-roles:
         - CITIZEN
         - OPERATOR
         - ADMIN
+        - DEPARTMENT_COORDINATOR
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
       responses:
         '200':
           description: Metadatos activos de la incidencia autorizada.
@@ -1326,26 +1473,27 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}/attachments/{attachmentId}:
+  /reports/{reportId}/attachments/{attachmentId}:
     get:
       tags:
         - Evidencias
       summary: Consultar metadatos de fotografía
-      description: Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store.
-      operationId: getIncidentsIncidentIdAttachmentsAttachmentId
+      description: Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      operationId: getReportsReportIdAttachmentsAttachmentId
       x-implementation: implemented
       x-roles:
         - CITIZEN
         - OPERATOR
         - ADMIN
+        - DEPARTMENT_COORDINATOR
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
         - $ref: '#/components/parameters/AttachmentId'
       responses:
         '200':
-          description: Evidencia activa de esa incidencia.
+          description: Evidencia activa de ese reporte.
           headers:
             Cache-Control:
               schema:
@@ -1373,8 +1521,8 @@ paths:
       tags:
         - Evidencias
       summary: Eliminar lógicamente fotografía
-      description: 'Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Solo REPORTED y AWAITING_INFORMATION permiten escritura. Otros estados: 409 ATTACHMENTS_FROZEN, sin excepción para ADMIN. Se revalida bajo bloqueo al confirmar; una subida S3 intermedia se compensa si la incidencia quedó congelada. Las lecturas siguen permitidas con la autorización habitual. Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Establece deletedAt una sola vez, conserva fila y objeto privado S3 y libera una plaza. Repetir devuelve 404; no hay restauración HTTP. Registra auditoría interna atómica, sin ampliar el historial público de incidencias.'
-      operationId: deleteIncidentsIncidentIdAttachmentsAttachmentId
+      description: 'Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Solo REPORTED y AWAITING_INFORMATION permiten escritura. Otros estados: 409 ATTACHMENTS_FROZEN, sin excepción para ADMIN. Se revalida bajo bloqueo al confirmar; una subida S3 intermedia se compensa si el reporte quedó congelado. Las lecturas siguen permitidas con la autorización habitual. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Establece deletedAt una sola vez, conserva fila y objeto privado S3 y libera una plaza. Repetir devuelve 404; no hay restauración HTTP. Registra auditoría interna atómica, sin ampliar el historial comunicable del reporte.'
+      operationId: deleteReportsReportIdAttachmentsAttachmentId
       x-implementation: implemented
       x-roles:
         - CITIZEN
@@ -1383,7 +1531,7 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
         - $ref: '#/components/parameters/AttachmentId'
       responses:
         '204':
@@ -1409,22 +1557,23 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}/attachments/{attachmentId}/content:
+  /reports/{reportId}/attachments/{attachmentId}/content:
     get:
       tags:
         - Evidencias
       summary: Descargar fotografía privada
-      description: Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Entrega el binario saneado desde el backend, sin URLs S3 públicas ni claves de almacenamiento. Descarga acotada a 10 MiB en memoria.
-      operationId: getIncidentsIncidentIdAttachmentsAttachmentIdContent
+      description: Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Entrega el binario saneado desde el backend, sin URLs S3 públicas ni claves de almacenamiento. Descarga acotada a 10 MiB en memoria. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      operationId: getReportsReportIdAttachmentsAttachmentIdContent
       x-implementation: implemented
       x-roles:
         - CITIZEN
         - OPERATOR
         - ADMIN
+        - DEPARTMENT_COORDINATOR
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
         - $ref: '#/components/parameters/AttachmentId'
       responses:
         '200':
@@ -1468,19 +1617,19 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}/reviews:
+  /reports/{reportId}/reviews:
     post:
       tags:
         - Tramitación
       summary: Registrar revisión
-      description: OPERATOR/ADMIN global activo y verificado, nunca el informante, incluso ADMIN. REPORTED permite VALIDATE con categoría activa explícita, REJECT o REQUEST_INFORMATION con motivo obligatorio. AWAITING_INFORMATION solo permite REJECT. VALIDATE prohíbe reason; las otras variantes prohíben categoryId, incluso null. Categoría, estado, revisión, StatusChange y auditoría son atómicos. Sin rectificación posterior. Cuerpo JSON estricto máximo 64 KiB; versión esperada obligatoria bajo bloqueo usuario → incidencia.
+      description: Solo personal global ajeno al informante. VALIDATE desde REPORTED exige categoría activa y versión de la incidencia en la primera validación. En validaciones posteriores se prohíben ambos campos, incluso null. REJECT y REQUEST_INFORMATION requieren motivo. En AWAITING_INFORMATION solo se admite REJECT. expectedReportVersion es obligatoria en todas las variantes. Los cambios son atómicos.
       operationId: postReviewCreate
       x-implementation: implemented
       x-roles:
         - OPERATOR
         - ADMIN
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
       responses:
         '201':
           description: Recurso confirmado.
@@ -1524,13 +1673,13 @@ paths:
         - Tramitación
       summary: Consultar revisiones
       description: Solo OPERATOR/ADMIN global; incluye actor y datos internos. La prohibición de autorrevisión afecta a crear decisiones, no a consultar el historial. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos.
-      operationId: getIncidentReviews
+      operationId: getReportReviews
       x-implementation: implemented
       x-roles:
         - OPERATOR
         - ADMIN
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1560,12 +1709,13 @@ paths:
       tags:
         - Tramitación
       summary: Registrar decisión de prioridad
-      description: 'OPERATOR/ADMIN global activo y verificado. Solo VALIDATED sin departamento. Prioridad exclusivamente MANUAL fijada por el servidor: el cliente no puede enviar source. Mismo nivel produce 409 sin registrar decisión. Justificación interna obligatoria. Prioridad y auditoría atómicas; sin cambios después de derivar. Cuerpo JSON estricto máximo 64 KiB; versión esperada obligatoria bajo bloqueo usuario → incidencia.'
+      description: Prioridad MANUAL. En PENDING se requiere personal global y algún reporte VALIDATED. En ASSIGNED_TO_DEPARTMENT puede actuar ADMIN o el coordinador vigente. Prohibido en estados posteriores o si hay cualquier reporte propio no rechazado. Mismo nivel o versión obsoleta devuelve 409. La decisión conserva el departamento de la fecha. Devuelve 201 y Location.
       operationId: postPriorityDecisionCreate
       x-implementation: implemented
       x-roles:
         - OPERATOR
         - ADMIN
+        - DEPARTMENT_COORDINATOR
       parameters:
         - $ref: '#/components/parameters/IncidentId'
       responses:
@@ -1610,12 +1760,13 @@ paths:
       tags:
         - Tramitación
       summary: Consultar decisiones de prioridad
-      description: Solo OPERATOR/ADMIN global; justificaciones e identidad del decisor son internas. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos.
+      description: Personal global y coordinador del departamento actual activo. Incluye justificación, responsable y ámbito en la fecha de la decisión. El expediente absorbido y la pareja de IDs incorrecta devuelven 404.
       operationId: getIncidentPriorityDecisions
       x-implementation: implemented
       x-roles:
         - OPERATOR
         - ADMIN
+        - DEPARTMENT_COORDINATOR
       parameters:
         - $ref: '#/components/parameters/IncidentId'
         - $ref: '#/components/parameters/Page'
@@ -1642,562 +1793,6 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}/department:
-    put:
-      tags:
-        - Tramitación
-      summary: 'Diseño futuro: Derivar o transferir incidencia a departamento'
-      description: Operador municipal global. Guarda Incident.assignedDepartment y audita origen/destino. Una incidencia VALIDATED puede quedar sin departamento hasta realizar esta operación. Transferir trabajo activo requiere finalizar la asignación anterior.
-      operationId: putIncidentsIncidentIdDepartment
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DepartmentReferralRequest'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IncidentDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /incidents/{incidentId}/assignments:
-    post:
-      tags:
-        - Tramitación
-      summary: 'Diseño futuro: Asignar o reasignar trabajo a equipo o técnico'
-      description: Solo un coordinador del departamento responsable crea/reasigna trabajo. La incidencia ha de estar derivada previamente; pasa a WORK_ASSIGNED cuando procede. Exactamente un Team o Technician y una asignación activa por incidencia.
-      operationId: postIncidentsIncidentIdAssignments
-      x-implementation: future
-      x-roles:
-        - DEPARTMENT_COORDINATOR
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AssignmentRequest'
-      responses:
-        '201':
-          description: Recurso creado.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssignmentDTO'
-          headers:
-            Location:
-              description: Ruta al nuevo recurso, cuando esté disponible.
-              schema:
-                type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-    get:
-      tags:
-        - Tramitación
-      summary: 'Diseño futuro: Consultar asignaciones'
-      description: Historial temporal de asignaciones concretas de trabajos, incluidas las terminadas; acceso restringido por departamento, asignación y permisos.
-      operationId: getIncidentsIncidentIdAssignments
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - DEPARTMENT_COORDINATOR
-        - TECHNICIAN
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/AssignmentDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /incidents/{incidentId}/assignments/{assignmentId}/acceptance:
-    post:
-      tags:
-        - Tramitación
-      summary: 'Diseño futuro: Aceptar trabajo asignado'
-      description: Solo el técnico destinatario o un miembro válido del equipo asignado. Registra acceptedBy/acceptedAt sin pasar automáticamente a IN_PROGRESS.
-      operationId: postIncidentsIncidentIdAssignmentsAssignmentIdAcceptance
-      x-implementation: future
-      x-roles:
-        - TECHNICIAN
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-        - $ref: '#/components/parameters/AssignmentId'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssignmentDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /incidents/{incidentId}/status-changes:
-    post:
-      tags:
-        - Tramitación
-      summary: 'Diseño futuro: Registrar transición de estado'
-      description: Transiciones operativas auditadas. VALIDATED, REJECTED, ASSIGNED_TO_DEPARTMENT y WORK_ASSIGNED se gestionan mediante sus operaciones específicas.
-      operationId: postIncidentsIncidentIdStatusChanges
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - DEPARTMENT_COORDINATOR
-        - TECHNICIAN
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StatusChangeRequest'
-      responses:
-        '201':
-          description: Recurso creado.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StatusChangeDTO'
-          headers:
-            Location:
-              description: Ruta al nuevo recurso, cuando esté disponible.
-              schema:
-                type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-    get:
-      tags:
-        - Tramitación
-      summary: 'Diseño futuro: Consultar cambios de estado'
-      description: Historial ordenado de transiciones, actores, motivos y fechas.
-      operationId: getIncidentsIncidentIdStatusChanges
-      x-implementation: future
-      x-roles:
-        - AUTHENTICATED
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/StatusChangeDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /incidents/{incidentId}/comments:
-    post:
-      tags:
-        - Tramitación
-      summary: 'Diseño futuro: Añadir comentario'
-      description: Comentarios PUBLIC visibles según autorización; INTERNAL solo accesibles al personal.
-      operationId: postIncidentsIncidentIdComments
-      x-implementation: future
-      x-roles:
-        - CITIZEN
-        - OPERATOR
-        - TECHNICIAN
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CommentRequest'
-      responses:
-        '201':
-          description: Recurso creado.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CommentDTO'
-          headers:
-            Location:
-              description: Ruta al nuevo recurso, cuando esté disponible.
-              schema:
-                type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-    get:
-      tags:
-        - Tramitación
-      summary: 'Diseño futuro: Listar comentarios'
-      description: Filtra comentarios internos conforme al rol y la titularidad de la incidencia.
-      operationId: getIncidentsIncidentIdComments
-      x-implementation: future
-      x-roles:
-        - AUTHENTICATED
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CommentDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /incidents/assigned-to-me:
-    get:
-      tags:
-        - Tramitación
-      summary: 'Diseño futuro: Mi cola de trabajo'
-      description: Trabajos asignados al técnico o a un Team donde sea miembro activo del departamento responsable. El servicio comprueba pertenencia y visibilidad.
-      operationId: getIncidentsAssignedToMe
-      x-implementation: future
-      x-roles:
-        - TECHNICIAN
-      parameters:
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PageSize'
-        - name: status
-          in: query
-          required: false
-          schema:
-            $ref: '#/components/schemas/IncidentStatus'
-          description: Estado del trabajo.
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IncidentPageDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /incidents/{incidentId}/duplicate-candidates:
-    get:
-      tags:
-        - Duplicados
-      summary: Obtener candidatos a incidencia duplicada
-      description: |
-        Requiere OPERATOR o ADMIN global vigente, cuenta activa y EMAIL_VERIFIED.
-        Consulta todos los candidatos no vinculados a ±72 horas inclusivas y hasta 250 m
-        Haversine. Devuelve como máximo las veinte mejores puntuaciones, con
-        desempate por UUID ascendente sin signo. Categoría opcional; sin semántica textual.
-        Preselección conservadora por latitud, filtros y ranking en SQL antes del corte.
-        Timeout SQL de 5 s; 503 DUPLICATE_QUERY_TIMEOUT sin sugerencias parciales.
-        No persiste ni confirma sugerencias. Cache-Control no-store.
-      operationId: getIncidentsIncidentIdDuplicateCandidates
-      x-implementation: implemented
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/DuplicateSuggestionDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          description: PostgreSQL no disponible o timeout; sin respuesta parcial.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetail'
-  /incidents/{incidentId}/duplicate-links:
-    post:
-      tags:
-        - Duplicados
-      summary: Confirmar relación de duplicidad
-      description: |
-        Confirmación manual por OPERATOR/ADMIN global vigente, cuenta activa y EMAIL_VERIFIED.
-        Relación simétrica y única, sin autoenlaces. Conserva reportes, evidencias e historiales;
-        vínculo y auditoría son atómicos. No prohíbe ciclos arbitrarios ni permite desvincular.
-        Responde 201 con Cache-Control no-store, sin Location al no existir GET del vínculo.
-      operationId: postIncidentsIncidentIdDuplicateLinks
-      x-implementation: implemented
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DuplicateLinkRequest'
-      responses:
-        '201':
-          description: Recurso creado.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DuplicateLinkDTO'
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-                enum:
-                  - no-store
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          description: PostgreSQL no disponible o timeout; sin respuesta parcial.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetail'
-  /incidents/{incidentId}/urban-context:
-    get:
-      tags:
-        - Contexto urbano
-      summary: 'Diseño futuro: Consultar contexto asociado'
-      description: Observaciones cercanas con procedencia y caducidad; puede devolver PARTIAL/UNAVAILABLE sin ocultar la incidencia.
-      operationId: getIncidentsIncidentIdUrbanContext
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - TECHNICIAN
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UrbanContextDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /incidents/{incidentId}/asset-candidates:
-    get:
-      tags:
-        - Contexto urbano
-      summary: 'Diseño futuro: Candidatos a activo urbano'
-      description: Devuelve activos próximos y confianza sin asociar uno automáticamente si existe ambigüedad.
-      operationId: getIncidentsIncidentIdAssetCandidates
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/UrbanAssetCandidateDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /incidents/{incidentId}/asset-association:
-    put:
-      tags:
-        - Contexto urbano
-      summary: 'Diseño futuro: Confirmar activo urbano'
-      description: Crea o reemplaza una única asociación del activo afectado, con trazabilidad.
-      operationId: putIncidentsIncidentIdAssetAssociation
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/IncidentId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UrbanAssetAssociationRequest'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UrbanAssetAssociationDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
   /urban-assets:
     get:
       tags:
@@ -2268,85 +1863,6 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /urban-assets/{assetId}:
-    get:
-      tags:
-        - Contexto urbano
-      summary: 'Diseño futuro: Consultar activo urbano'
-      description: Devuelve geometría, procedencia y metadatos permitidos.
-      operationId: getUrbanAssetsAssetId
-      x-implementation: future
-      x-roles:
-        - AUTHENTICATED
-      parameters:
-        - $ref: '#/components/parameters/AssetId'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UrbanAssetDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /external-observations:
-    get:
-      tags:
-        - Contexto urbano
-      summary: 'Diseño futuro: Consultar observaciones normalizadas'
-      description: Acceso interno a observaciones históricas; filtrado por fuente, métrica y fechas.
-      operationId: getExternalObservations
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/FromDate'
-        - $ref: '#/components/parameters/ToDate'
-        - name: sourceId
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
-          description: Identificador del proveedor.
-        - name: metric
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Variable registrada.
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ExternalObservationDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
   /map/incidents:
     get:
       tags:
@@ -2358,18 +1874,19 @@ paths:
         - AUTHENTICATED
       description: |
         Requiere JWT válido, cuenta activa, rol base CITIZEN y correo verificado. Permisos
-        vigentes desde PostgreSQL. OPERATOR/ADMIN global ve todas las incidencias provinciales
-        con posición exacta. El resto (incluidos TECHNICIAN y DEPARTMENT_COORDINATOR) ve
-        las propias exactas y las ajenas solo si existe incident_reviews.decision=VALIDATE,
-        independientemente del estado posterior. Un estado por sí solo no demuestra validación.
+        vigentes desde PostgreSQL. OPERATOR/ADMIN ve todas las incidencias operativas exactas.
+        El coordinador vigente de un departamento activo y el titular de algún reporte validado
+        del expediente ven también su posición operativa exacta. Para el resto, se muestra una
+        posición aproximada si existe algún reporte validado. Cada expediente aparece una vez.
+        Las incidencias absorbidas quedan excluidas.
 
         El ámbito es toda la provincia según contorno oficial IGN incorporado al backend,
         incluidas costa y fronteras, sin llamadas externas por petición. La ubicación pública
         ajena usa una cuadrícula métrica fija de unos 100 m; se filtra el viewport y se agrupa
         por esa posición, nunca por la original. No depende del zoom. Reducir precisión no
-        garantiza anonimato. Se usan etiquetas genéricas hasta integrar títulos aprobados
-        de Tramitación. No se devuelven descripciones ni datos personales y la presencia
-        en Mapas no concede acceso al detalle privado de Incidencias.
+        garantiza anonimato. Se usa una etiqueta genérica por expediente. No se devuelven descripciones ni datos personales y la presencia
+        en Mapas no concede acceso al detalle privado de Incidencias. canAccessPrivateDetail solo refleja la lectura global
+        o la coordinación vigente del departamento responsable. El titular consulta los datos individuales en su Report.
 
         Límites WGS84 finitos, inclusivos y estrictamente ordenados; sin cruce de antimeridiano.
         Cada amplitud en grados no puede superar min(360,1440/2^zoom). Zoom 8 permite toda
@@ -2432,7 +1949,7 @@ paths:
             maximum: 22
         - name: status
           in: query
-          description: Estado actual opcional; no sustituye la validación histórica.
+          description: Estado operativo de Incident. La publicación aproximada exige un reporte actualmente VALIDATED asociado al expediente.
           schema:
             $ref: '#/components/schemas/IncidentStatus'
         - name: categoryId
@@ -2461,18 +1978,34 @@ paths:
                     count: 0
                     totalIncidents: 0
                 publicIncident:
-                  summary: Respuesta HTTP capturada en PostgreSQL aislado con datos sintéticos.
+                  summary: Ejemplo sintético de expediente visible con precisión aproximada.
                   value:
                     items:
                       - type: INCIDENT
                         incidentId: 42126143-821b-4dce-81ce-636b9752678e
                         title: Incidencia 42126143-821b-4dce-81ce-636b9752678e
-                        status: VALIDATED
+                        status: PENDING
                         createdAt: '2026-11-10T19:10:40.166261Z'
                         coordinates:
                           latitude: 36.721671408542676
                           longitude: -4.4208714084871055
                         coordinatePrecision: APPROXIMATE
+                        canAccessPrivateDetail: false
+                    count: 1
+                    totalIncidents: 1
+                validatedOwner:
+                  summary: El titular de un reporte validado ve la posición operativa y consulta su reporte.
+                  value:
+                    items:
+                      - type: INCIDENT
+                        incidentId: 42126143-821b-4dce-81ce-636b9752678e
+                        title: Incidencia 42126143-821b-4dce-81ce-636b9752678e
+                        status: PENDING
+                        createdAt: '2026-11-10T19:10:40.166261Z'
+                        coordinates:
+                          latitude: 36.7215
+                          longitude: -4.4208
+                        coordinatePrecision: EXACT
                         canAccessPrivateDetail: false
                     count: 1
                     totalIncidents: 1
@@ -2523,581 +2056,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
-  /notifications:
-    get:
-      tags:
-        - Notificaciones
-      summary: 'Diseño futuro: Consultar bandeja'
-      description: Notificaciones asociadas al usuario autenticado, ordenadas por fecha.
-      operationId: getNotifications
-      x-implementation: future
-      x-roles:
-        - AUTHENTICATED
-      parameters:
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PageSize'
-        - name: read
-          in: query
-          required: false
-          schema:
-            type: boolean
-          description: Filtrar leídas/no leídas.
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotificationsPageDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /notifications/{notificationId}:
-    patch:
-      tags:
-        - Notificaciones
-      summary: 'Diseño futuro: Marcar como leída'
-      description: Actualiza el indicador de lectura de una notificación propia.
-      operationId: patchNotificationsNotificationId
-      x-implementation: future
-      x-roles:
-        - AUTHENTICATED
-      parameters:
-        - name: notificationId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                read:
-                  type: boolean
-              required:
-                - read
-              additionalProperties: false
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotificationDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /users/me/notification-preferences:
-    get:
-      tags:
-        - Notificaciones
-      summary: 'Diseño futuro: Consultar preferencias'
-      description: Canales configurados para el usuario.
-      operationId: getUsersMeNotificationPreferences
-      x-implementation: future
-      x-roles:
-        - AUTHENTICATED
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotificationPreferencesDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-    put:
-      tags:
-        - Notificaciones
-      summary: 'Diseño futuro: Actualizar preferencias'
-      description: Sustituye la configuración de canales; no garantiza disponibilidad de todos los proveedores.
-      operationId: putUsersMeNotificationPreferences
-      x-implementation: future
-      x-roles:
-        - AUTHENTICATED
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NotificationPreferencesRequest'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotificationPreferencesDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /analytics/statistics:
-    get:
-      tags:
-        - Analítica
-      summary: 'Diseño futuro: Estadísticas territoriales'
-      description: Agregados por estado, categoría, distrito y tiempos de resolución.
-      operationId: getAnalyticsStatistics
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/FromDate'
-        - $ref: '#/components/parameters/ToDate'
-        - name: districtId
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
-          description: Distrito opcional.
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StatisticsDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /zones/{zoneId}/analysis:
-    get:
-      tags:
-        - Analítica
-      summary: 'Diseño futuro: Análisis de zona y periodo'
-      description: Agrega incidencias y observaciones contextuales del distrito/zona.
-      operationId: getZonesZoneIdAnalysis
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/ZoneId'
-        - $ref: '#/components/parameters/FromDate'
-        - $ref: '#/components/parameters/ToDate'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ZoneAnalysisDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /analytics/correlations:
-    get:
-      tags:
-        - Analítica
-      summary: 'Diseño futuro: Consultar correlaciones históricas'
-      description: Relaciona tendencias de incidencias con variables urbanas; no implica causalidad.
-      operationId: getAnalyticsCorrelations
-      x-implementation: future
-      x-roles:
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/FromDate'
-        - $ref: '#/components/parameters/ToDate'
-        - name: districtId
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
-          description: Distrito.
-        - name: variable
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Variable urbana.
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CorrelationDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /reports:
-    post:
-      tags:
-        - Informes
-      summary: 'Diseño futuro: Solicitar generación de informe'
-      description: Crea trabajo asíncrono de exportación; devuelve identificador para consultar su estado.
-      operationId: postReports
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ReportRequest'
-      responses:
-        '202':
-          description: Solicitud aceptada para procesamiento asíncrono.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ReportDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-    get:
-      tags:
-        - Informes
-      summary: 'Diseño futuro: Listar informes'
-      description: Informes solicitados por usuarios autorizados.
-      operationId: getReports
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PageSize'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ReportsPageDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /reports/{reportId}:
-    get:
-      tags:
-        - Informes
-      summary: 'Diseño futuro: Consultar estado del informe'
-      description: Estado de creación, fechas y error de generación si procede.
-      operationId: getReportsReportId
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/ReportId'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ReportDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /reports/{reportId}/file:
-    get:
-      tags:
-        - Informes
-      summary: 'Diseño futuro: Descargar informe terminado'
-      description: Solo cuando status=COMPLETED; CSV/PDF con autorización y sin URL pública persistente.
-      operationId: getReportsReportIdFile
-      x-implementation: future
-      x-roles:
-        - OPERATOR
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/ReportId'
-      responses:
-        '200':
-          description: Informe exportado.
-          content:
-            text/csv:
-              schema:
-                type: string
-            application/pdf:
-              schema:
-                type: string
-                format: binary
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /external-sources:
-    get:
-      tags:
-        - Administración
-      summary: 'Diseño futuro: Listar fuentes externas'
-      description: Estado de disponibilidad de proveedores y última sincronización.
-      operationId: getExternalSources
-      x-implementation: future
-      x-roles:
-        - ADMIN
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ExternalSourceDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-    post:
-      tags:
-        - Administración
-      summary: 'Diseño futuro: Registrar fuente de datos'
-      description: Registra metadatos públicos de la fuente; las claves de integración van fuera del contrato y del repositorio.
-      operationId: postExternalSources
-      x-implementation: future
-      x-roles:
-        - ADMIN
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ExternalSourceRequest'
-      responses:
-        '201':
-          description: Recurso creado.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ExternalSourceDTO'
-          headers:
-            Location:
-              description: Ruta al nuevo recurso, cuando esté disponible.
-              schema:
-                type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /external-sources/{sourceId}:
-    patch:
-      tags:
-        - Administración
-      summary: 'Diseño futuro: Configurar fuente'
-      description: Activa/desactiva y ajusta configuración permitida de una fuente.
-      operationId: patchExternalSourcesSourceId
-      x-implementation: future
-      x-roles:
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/SourceId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ExternalSourcePatchRequest'
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ExternalSourceDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /audit-events:
-    get:
-      tags:
-        - Administración
-      summary: 'Diseño futuro: Consultar auditoría'
-      description: Acciones administrativas y cambios relevantes, con correlación por requestId.
-      operationId: getAuditEvents
-      x-implementation: future
-      x-roles:
-        - ADMIN
-      parameters:
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PageSize'
-        - $ref: '#/components/parameters/FromDate'
-        - $ref: '#/components/parameters/ToDate'
-        - name: actorId
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
-          description: Actor.
-        - name: resourceType
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Tipo de recurso.
-        - name: resourceId
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Recurso.
-      responses:
-        '200':
-          description: Operación correcta.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuditPageDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /incidents/{incidentId}/reviews/{reviewId}:
+  /reports/{reportId}/reviews/{reviewId}:
     get:
       tags:
         - Tramitación
@@ -3109,7 +2068,7 @@ paths:
         - OPERATOR
         - ADMIN
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
         - name: reviewId
           in: path
           required: true
@@ -3143,12 +2102,13 @@ paths:
       tags:
         - Tramitación
       summary: Consultar una decisión de prioridad
-      description: Solo OPERATOR/ADMIN global; justificaciones e identidad del decisor son internas. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde.
+      description: Personal global y coordinador del departamento actual activo. Incluye justificación, responsable y ámbito en la fecha de la decisión. El expediente absorbido y la pareja de IDs incorrecta devuelven 404.
       operationId: getPriorityDecision
       x-implementation: implemented
       x-roles:
         - OPERATOR
         - ADMIN
+        - DEPARTMENT_COORDINATOR
       parameters:
         - $ref: '#/components/parameters/IncidentId'
         - name: decisionId
@@ -3179,7 +2139,7 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}/information-responses:
+  /reports/{reportId}/information-responses:
     post:
       tags:
         - Tramitación
@@ -3192,7 +2152,7 @@ paths:
         - OPERATOR
         - ADMIN
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
       responses:
         '201':
           description: Recurso confirmado.
@@ -3235,15 +2195,16 @@ paths:
       tags:
         - Tramitación
       summary: Consultar respuestas de información
-      description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos.
-      operationId: getIncidentInformationResponses
+      description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      operationId: getReportInformationResponses
       x-implementation: implemented
       x-roles:
         - CITIZEN
         - OPERATOR
         - ADMIN
+        - DEPARTMENT_COORDINATOR
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -3268,20 +2229,21 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}/information-responses/{responseId}:
+  /reports/{reportId}/information-responses/{responseId}:
     get:
       tags:
         - Tramitación
       summary: Consultar una respuesta de información
-      description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde.
+      description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
       operationId: getInformationResponse
       x-implementation: implemented
       x-roles:
         - CITIZEN
         - OPERATOR
         - ADMIN
+        - DEPARTMENT_COORDINATOR
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
         - name: responseId
           in: path
           required: true
@@ -3298,6 +2260,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/InformationResponseDTO'
+              examples:
+                departmental:
+                  summary: Respuesta de un informante vista por el coordinador de la incidencia.
+                  value:
+                    id: 029b0000-0000-7000-8000-000000012001
+                    reportId: 029b0000-0000-7000-8000-000000000401
+                    reviewId: 029b0000-0000-7000-8000-000000011001
+                    message: La rama obstaculiza el paso en la acera.
+                    respondedBy: null
+                    respondedAt: '2026-11-24T09:30:00Z'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -3310,20 +2282,21 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /incidents/{incidentId}/review-outcome:
+  /reports/{reportId}/review-outcome:
     get:
       tags:
         - Tramitación
       summary: Consultar resultado público de revisión
-      description: 'Informante u OPERATOR/ADMIN con cuenta activa y verificada. Siempre 200: latestReview:null antes de la primera revisión. Estado actual separado del snapshot histórico; informationPending evita confundir solicitudes respondidas. Identificación institucional Ayuntamiento, nunca UUID/nombre del empleado ni motivo histórico de VALIDATE.'
+      description: 'Informante u OPERATOR/ADMIN con cuenta activa y verificada. Siempre 200: latestReview:null antes de la primera revisión. Estado actual separado del snapshot histórico; informationPending evita confundir solicitudes respondidas. Identificación institucional Ayuntamiento, nunca UUID/nombre del empleado ni motivo histórico de VALIDATE. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.'
       operationId: getReviewOutcome
       x-implementation: implemented
       x-roles:
         - CITIZEN
         - OPERATOR
         - ADMIN
+        - DEPARTMENT_COORDINATOR
       parameters:
-        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/ReportId'
       responses:
         '200':
           description: Consulta autorizada.
@@ -3334,6 +2307,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReviewOutcomeDTO'
+              examples:
+                unreviewed:
+                  summary: Reporte pendiente de primera revisión.
+                  value:
+                    reportId: 029b0000-0000-7000-8000-000000000402
+                    status: REPORTED
+                    informationPending: false
+                    latestReview: null
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -3342,6 +2323,303 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /reports/{reportId}/duplicate-candidates:
+    get:
+      tags:
+        - Tramitación
+      summary: Consultar posibles duplicados
+      description: Solo origen PENDING con un reporte no rechazado. Devuelve 409 si perdió elegibilidad. Hasta 20 destinos por puntuación descendente y UUID ascendente. Radio inclusivo de 250 m, sin límite de antigüedad. Score heurístico, razones y medidas de la misma pareja. Timeout SQL de 5 s con 503.
+      operationId: getDuplicateCandidates
+      x-implementation: implemented
+      x-roles:
+        - OPERATOR
+        - ADMIN
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      responses:
+        '200':
+          description: Consultar posibles duplicados.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items:
+                  $ref: '#/components/schemas/DuplicateCandidateDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /reports/{reportId}/incident:
+    put:
+      tags:
+        - Tramitación
+      summary: Asociar reporte a otra incidencia
+      description: Admite reportes propios. Versiones bajo bloqueo. Destino inexistente o absorbido 404. Mismo destino o cambio de estado, padre o versión 409. Una categoría inválida o prohibida produce 422. Se conserva el origen vacío cuando tiene historial o referencias.
+      operationId: reassociateReport
+      x-implementation: implemented
+      x-roles:
+        - OPERATOR
+        - ADMIN
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        required: true
+        description: Máximo 65536 bytes de JSON bruto.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReassociationRequest'
+            example:
+              sourceIncidentId: 019b30b2-1234-7000-8000-000000000001
+              incidentId: 019b30b2-1234-7000-8000-000000000002
+              expectedReportVersion: 0
+              expectedSourceIncidentVersion: 0
+              expectedTargetIncidentVersion: 2
+      responses:
+        '200':
+          description: Asociar reporte a otra incidencia.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+            ETag:
+              $ref: '#/components/headers/ReportETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/department:
+    put:
+      tags:
+        - Tramitación
+      summary: Derivar o transferir una incidencia
+      description: PENDING exige prioridad, al menos un validado y revisión completada. La transferencia desde ASSIGNED_TO_DEPARTMENT admite pendientes tardíos y conserva categoría y prioridad. Un destino idéntico con versión vigente conserva fecha e historial. Departamento inactivo o inexistente devuelve 422. Se prohíben decisiones sobre reportes propios no rechazados.
+      operationId: referIncident
+      x-implementation: implemented
+      x-roles:
+        - OPERATOR
+        - ADMIN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+      requestBody:
+        required: true
+        description: Máximo 65536 bytes de JSON bruto.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReferralRequest'
+            example:
+              departmentId: 019b30b2-1234-7000-8000-000000000002
+              reason: Corresponde al mantenimiento de la vía pública.
+              expectedIncidentVersion: 4
+      responses:
+        '200':
+          description: Derivar o transferir una incidencia.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/department-referrals:
+    get:
+      tags:
+        - Tramitación
+      summary: Consultar historial departamental
+      description: Lectura interna global. Comprueba expediente y recurso. Orden descendente por fecha y UUID.
+      operationId: getDepartmentReferrals
+      x-implementation: implemented
+      x-roles:
+        - OPERATOR
+        - ADMIN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Consultar historial departamental.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DepartmentReferralPageDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/department-referrals/{referralId}:
+    get:
+      tags:
+        - Tramitación
+      summary: Consultar una derivación
+      description: Lectura interna global. Comprueba expediente y recurso. Orden descendente por fecha y UUID.
+      operationId: getDepartmentReferral
+      x-implementation: implemented
+      x-roles:
+        - OPERATOR
+        - ADMIN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - name: referralId
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Consultar una derivación.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DepartmentReferralDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/departmental:
+    get:
+      tags:
+        - Incidencias
+      summary: Listar incidencias del departamento coordinado
+      description: Solo departamentos activos con pertenencia actual de coordinación. Una cuenta verificada sin ámbito obtiene página vacía. Recuento exclusivo de reportes validados. Orden y filtros antes de paginar.
+      operationId: getDepartmentalIncidents
+      x-implementation: implemented
+      x-roles:
+        - AUTHENTICATED
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/IncidentStatus'
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: createdFrom
+          in: query
+          description: Inicio inclusivo como instante ISO-8601 con zona; no puede ser posterior a createdTo.
+          schema:
+            type: string
+            format: date-time
+        - name: createdTo
+          in: query
+          description: Fin inclusivo como instante ISO-8601 con zona.
+          schema:
+            type: string
+            format: date-time
+        - name: priority
+          in: query
+          schema:
+            $ref: '#/components/schemas/IncidentPriority'
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum:
+              - priority,asc
+              - priority,desc
+        - name: departmentId
+          in: query
+          description: Departamento responsable actual.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Página administrativa.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentPageDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -3463,44 +2741,17 @@ components:
       properties:
         coordinates:
           $ref: '#/components/schemas/CoordinatesDTO'
-        formattedAddress:
-          type: string
-          description: Futuro; dirección normalizada por un proveedor backend.
-          x-implementation: future
-        neighborhood:
-          type: string
-          description: Futuro; nombre del barrio, respaldado por Neighborhood.
-          x-implementation: future
-        districtId:
-          type: string
-          format: uuid
-          x-implementation: future
-        districtName:
-          type: string
-          x-implementation: future
-        geocodingStatus:
-          type: string
-          enum:
-            - PENDING
-            - AVAILABLE
-            - UNAVAILABLE
-          description: Futuro; solo se emitirá tras disponer de un proceso real.
-          x-implementation: future
       required:
         - coordinates
     IncidentStatus:
       type: string
       enum:
-        - REPORTED
-        - AWAITING_INFORMATION
-        - VALIDATED
-        - REJECTED
+        - PENDING
         - ASSIGNED_TO_DEPARTMENT
         - WORK_ASSIGNED
         - IN_PROGRESS
         - RESOLVED
         - CLOSED
-      description: 'Primera fase: REPORTED → VALIDATED/REJECTED/AWAITING_INFORMATION; respuesta del informante AWAITING_INFORMATION → REPORTED o rechazo municipal → REJECTED. VALIDATED y REJECTED no se rectifican. Derivación, trabajo, resolución y cierre siguen futuros.'
     IncidentPriority:
       type: string
       enum:
@@ -3508,8 +2759,8 @@ components:
         - MEDIUM
         - HIGH
         - CRITICAL
-      description: Ausente hasta una decisión futura de prioridad justificada.
-    CreateIncidentRequest:
+      description: Ausente hasta la primera decisión de prioridad.
+    CreateReportRequest:
       type: object
       description: Cuenta activa y verificada como informante desde JWT. Textos con trim() antes de validar puntos Unicode, sin cambiar formato interior ni acentos; no blancos, sin NUL ni sustitutos aislados. No admite atributos calculados. Categoría omitida/null equivale a sin categoría; una UUID proporcionada debe existir y estar activa.
       properties:
@@ -3534,9 +2785,9 @@ components:
         - description
         - coordinates
       additionalProperties: false
-    UpdateIncidentRequest:
+    UpdateReportRequest:
       type: object
-      description: Titular o, provisionalmente, OPERATOR/ADMIN; solo REPORTED. If-Match obligatorio. Omitir conserva; categoryId:null desclasifica; null en title, description o coordinates produce 400. Coordenadas se sustituyen completas; precisión omitida/null se elimina. Objeto vacío produce 422. No-op conserva versión, fecha e historial. Normalización idéntica al alta.
+      description: Titular o, provisionalmente, OPERATOR/ADMIN; solo REPORTED. If-Match obligatorio. Omitir conserva; categoryId:null desclasifica únicamente el expediente PENDING del reporte inicial único. Tras compartir o reasociar el reporte se rechaza cualquier categoryId, incluido null; null en title, description o coordinates produce 400. Coordenadas se sustituyen completas; precisión omitida/null se elimina. Objeto vacío produce 422. No-op conserva versión, fecha e historial. Normalización idéntica al alta.
       properties:
         title:
           type: string
@@ -3554,11 +2805,14 @@ components:
           $ref: '#/components/schemas/CoordinatesDTO'
       additionalProperties: false
       minProperties: 1
-    IncidentSummaryDTO:
+    ReportSummaryDTO:
       type: object
       description: Resumen implementado. Los opcionales sin valor se omiten, salvo la description nullable del catálogo CategoryDTO compartido.
       properties:
-        id:
+        reportId:
+          type: string
+          format: uuid
+        incidentId:
           type: string
           format: uuid
         title:
@@ -3566,7 +2820,7 @@ components:
         category:
           $ref: '#/components/schemas/CategoryDTO'
         status:
-          $ref: '#/components/schemas/IncidentStatus'
+          $ref: '#/components/schemas/ReportStatus'
         priority:
           $ref: '#/components/schemas/IncidentPriority'
         location:
@@ -3581,24 +2835,23 @@ components:
           type: integer
           format: int64
           minimum: 0
-        attachmentCount:
-          type: integer
-          minimum: 0
-          description: Futuro; no se devuelve un cero artificial sin módulo de evidencias.
-          x-implementation: future
       required:
-        - id
+        - reportId
+        - incidentId
         - title
         - status
         - location
         - createdAt
         - updatedAt
         - version
-    IncidentDTO:
+    ReportDTO:
       type: object
-      description: Detalle autorizado. Opcionales sin valor se omiten; no se simulan geocodificación, evidencias, contexto ni asignaciones. CategoryDTO conserva description:null. assignedDepartment representa derivación; currentAssignment será trabajo activo, nunca departamento.
+      description: Detalle individual. El titular recibe seguimiento operativo únicamente al validar su reporte. La lectura departamental de reportes validados ajenos omite reporter. La categoría común se muestra en el formulario. El personal global recibe la versión de la incidencia; el titular también cuando puede corregir la sugerencia de categoría.
       properties:
-        id:
+        reportId:
+          type: string
+          format: uuid
+        incidentId:
           type: string
           format: uuid
         title:
@@ -3610,13 +2863,93 @@ components:
         category:
           $ref: '#/components/schemas/CategoryDTO'
         status:
+          $ref: '#/components/schemas/ReportStatus'
+        priority:
+          $ref: '#/components/schemas/IncidentPriority'
+        location:
+          $ref: '#/components/schemas/LocationDTO'
+        assignedDepartment:
+          $ref: '#/components/schemas/DepartmentSummaryDTO'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        incidentStatus:
+          $ref: '#/components/schemas/IncidentStatus'
+        validatedReportCount:
+          type: integer
+          minimum: 0
+        incidentVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        associatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Versión optimista JPA, distinta del JWT. Participa en la ETag junto al detalle completo; no permite reconstruir la etiqueta.
+      required:
+        - associatedAt
+        - reportId
+        - incidentId
+        - title
+        - description
+        - status
+        - location
+        - createdAt
+        - updatedAt
+        - version
+    ReportPageDTO:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportSummaryDTO'
+        pagination:
+          $ref: '#/components/schemas/PageMetadata'
+      required:
+        - data
+        - pagination
+    ReportStatus:
+      type: string
+      enum:
+        - REPORTED
+        - AWAITING_INFORMATION
+        - VALIDATED
+        - REJECTED
+    IncidentDTO:
+      type: object
+      description: Expediente operativo con los recuentos autorizados y la identificación del departamento responsable.
+      properties:
+        incidentId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          description: Etiqueta operativa generada con el identificador de expediente.
+        reportCount:
+          description: Total exclusivo del ámbito global.
+          type: integer
+          minimum: 0
+        validatedReportCount:
+          type: integer
+          minimum: 0
+        category:
+          $ref: '#/components/schemas/CategoryDTO'
+        status:
           $ref: '#/components/schemas/IncidentStatus'
         priority:
           $ref: '#/components/schemas/IncidentPriority'
         location:
           $ref: '#/components/schemas/LocationDTO'
         assignedDepartment:
-          $ref: '#/components/schemas/DepartmentDTO'
+          $ref: '#/components/schemas/DepartmentSummaryDTO'
         createdAt:
           type: string
           format: date-time
@@ -3633,34 +2966,11 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Versión optimista JPA, distinta del JWT. Participa en la ETag junto al detalle completo; no permite reconstruir la etiqueta.
-        urbanAsset:
-          description: Futuro; asociación autorizada con activo urbano.
-          x-implementation: future
-          allOf:
-            - $ref: '#/components/schemas/UrbanAssetAssociationDTO'
-        currentAssignment:
-          description: Futuro; asignación activa a equipo o técnico.
-          x-implementation: future
-          allOf:
-            - $ref: '#/components/schemas/AssignmentDTO'
-        contextStatus:
-          type: string
-          enum:
-            - PENDING
-            - AVAILABLE
-            - PARTIAL
-            - UNAVAILABLE
-          x-implementation: future
-        attachmentCount:
-          type: integer
-          minimum: 0
-          x-implementation: future
+          description: Versión optimista del expediente para decisiones operativas.
       required:
-        - id
+        - incidentId
         - title
-        - description
-        - reporter
+        - validatedReportCount
         - status
         - location
         - createdAt
@@ -3672,7 +2982,7 @@ components:
         data:
           type: array
           items:
-            $ref: '#/components/schemas/IncidentSummaryDTO'
+            $ref: '#/components/schemas/IncidentDTO'
         pagination:
           $ref: '#/components/schemas/PageMetadata'
       required:
@@ -3680,7 +2990,7 @@ components:
         - pagination
     HistoryEventDTO:
       type: object
-      description: Proyección autorizada de AuditEvent. Implementados CREATED, UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED. Un evento por hecho. actor solo aparece para el informante original en CREATED, UPDATED o INFORMATION_RESPONDED, con independencia de roles, nombre o actividad posteriores. Se omite para otros autores y para REVIEWED/PRIORITY_CHANGED. Excluye datos internos y eventos de Evidencias.
+      description: Seguimiento del reporte. Las derivaciones del expediente se proyectan desde DepartmentReferral a partir de associatedAt, sin actor ni motivo. La lectura departamental omite todas las identidades del informante. Implementados CREATED, UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED. Un evento por hecho. actor solo aparece para el informante original en CREATED, UPDATED o INFORMATION_RESPONDED, con independencia de roles, nombre o actividad posteriores. Se omite para otros autores y para REVIEWED/PRIORITY_CHANGED. Excluye datos internos y eventos de Evidencias.
       properties:
         id:
           type: string
@@ -3692,6 +3002,8 @@ components:
             - UPDATED
             - REVIEWED
             - INFORMATION_RESPONDED
+            - DEPARTMENT_REFERRED
+            - DEPARTMENT_TRANSFERRED
             - PRIORITY_CHANGED
         occurredAt:
           type: string
@@ -3705,6 +3017,11 @@ components:
           type: object
           additionalProperties: false
           properties:
+            departmentId:
+              type: string
+              format: uuid
+            departmentName:
+              type: string
             version:
               type: string
               pattern: ^[0-9]{1,19}$
@@ -4241,6 +3558,7 @@ components:
     ReviewRequest:
       oneOf:
         - $ref: '#/components/schemas/ValidateReviewRequest'
+        - $ref: '#/components/schemas/AdditionalValidateRequest'
         - $ref: '#/components/schemas/RejectReviewRequest'
         - $ref: '#/components/schemas/RequestInformationReviewRequest'
     ReviewDTO:
@@ -4249,7 +3567,7 @@ components:
         id:
           type: string
           format: uuid
-        incidentId:
+        reportId:
           type: string
           format: uuid
         decision:
@@ -4261,7 +3579,7 @@ components:
         reason:
           type: string
           nullable: true
-          description: null en VALIDATE nuevo. Los motivos históricos anteriores a V2 se conservan solo en esta vista interna.
+          description: Null en VALIDATE. El rechazo y la solicitud de información conservan su motivo.
         reviewedBy:
           $ref: '#/components/schemas/UserSummaryDTO'
         reviewedAt:
@@ -4269,16 +3587,14 @@ components:
           format: date-time
         resultingStatus:
           type: string
-          nullable: true
           enum:
             - VALIDATED
             - REJECTED
             - AWAITING_INFORMATION
-            - null
-          description: Snapshot persistido. null exclusivamente para revisiones anteriores a V2 sin evidencia del estado resultante; nunca se deduce del estado actual.
+          description: Estado individual persistido al tomar la decisión.
       required:
         - id
-        - incidentId
+        - reportId
         - decision
         - reviewedBy
         - reviewedAt
@@ -4299,7 +3615,7 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: 'Obligatoria. Versión de Incident observada por el cliente; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
+          description: 'Obligatoria. Versión del agregado indicado en el campo; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
       required:
         - priority
         - justification
@@ -4314,6 +3630,11 @@ components:
         incidentId:
           type: string
           format: uuid
+        departmentId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Departamento al decidir. Las decisiones centrales tienen valor null.
         priority:
           $ref: '#/components/schemas/IncidentPriority'
         source:
@@ -4332,192 +3653,19 @@ components:
       required:
         - id
         - incidentId
+        - departmentId
         - priority
         - source
         - justification
         - decidedBy
         - decidedAt
       additionalProperties: false
-    AssignmentRequest:
-      oneOf:
-        - $ref: '#/components/schemas/TeamWorkAssignmentRequest'
-        - $ref: '#/components/schemas/TechnicianWorkAssignmentRequest'
-      description: 'ADR-010: solo después de derivar a un departamento; exactamente uno de teamId o technicianId. Coordinador autorizado del mismo departamento. Reasignar cierra el trabajo previo y crea otro.'
-    AssignmentDTO:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        incidentId:
-          type: string
-          format: uuid
-        technician:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        teamId:
-          type: string
-          format: uuid
-        assignedBy:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        reason:
-          type: string
-        assignedAt:
-          type: string
-          format: date-time
-        endedAt:
-          type: string
-          format: date-time
-        acceptedBy:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        acceptedAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - incidentId
-        - assignedBy
-        - assignedAt
-      description: Historial de trabajo a equipo o técnico; no representa derivación. Una asignación activa como máximo (endedAt ausente).
-    StatusChangeRequest:
-      type: object
-      properties:
-        toStatus:
-          type: string
-          enum:
-            - IN_PROGRESS
-            - RESOLVED
-            - ASSIGNED_TO_DEPARTMENT
-            - WORK_ASSIGNED
-            - CLOSED
-          description: Diseño no implementado. Desde RESOLVED se podrá volver directamente a ASSIGNED_TO_DEPARTMENT o WORK_ASSIGNED con asignación válida, coherente y motivo obligatorio. CLOSED es definitivo. Validación, derivación ordinaria y designación de trabajo tienen sus propias operaciones.
-        reason:
-          type: string
-          description: El futuro servicio exigirá motivo no blanco en reapertura/cierre según la matriz acordada. La estructura persistente solo limita a 2000 puntos Unicode y admite null/blancos.
-          maxLength: 2000
-        resolutionNotes:
-          type: string
-          description: El futuro servicio exigirá detalle no blanco al pasar a RESOLVED. La estructura persistente solo limita a 5000 puntos Unicode y admite null/blancos.
-          maxLength: 5000
-      required:
-        - toStatus
-      additionalProperties: false
-    StatusChangeDTO:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        incidentId:
-          type: string
-          format: uuid
-        fromStatus:
-          $ref: '#/components/schemas/IncidentStatus'
-        toStatus:
-          $ref: '#/components/schemas/IncidentStatus'
-        reason:
-          type: string
-        resolutionNotes:
-          type: string
-        changedBy:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        changedAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - incidentId
-        - fromStatus
-        - toStatus
-        - changedAt
-      description: Diseño de transiciones futuras; fromStatus siempre existe. El alta se audita mediante INCIDENT_CREATED sin StatusChange inicial. changedBy puede omitirse en futuros procesos internos. CLOSED no admite salida.
-    CommentRequest:
-      type: object
-      properties:
-        body:
-          type: string
-          minLength: 1
-          maxLength: 4000
-        visibility:
-          type: string
-          enum:
-            - PUBLIC
-            - INTERNAL
-          description: INTERNAL solo para personal municipal.
-      required:
-        - body
-        - visibility
-      additionalProperties: false
-    CommentDTO:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        incidentId:
-          type: string
-          format: uuid
-        body:
-          type: string
-        visibility:
-          type: string
-          enum:
-            - PUBLIC
-            - INTERNAL
-        author:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        createdAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - incidentId
-        - body
-        - visibility
-        - author
-        - createdAt
-    DepartmentReferralRequest:
-      type: object
-      properties:
-        departmentId:
-          type: string
-          format: uuid
-        reason:
-          type: string
-          description: Justificación opcional de la derivación o transferencia. El evento queda auditado.
-      required:
-        - departmentId
-      additionalProperties: false
-      description: El OPERATOR deriva una incidencia validada al departamento, sin crear Assignment de trabajo.
-    TeamWorkAssignmentRequest:
-      type: object
-      properties:
-        teamId:
-          type: string
-          format: uuid
-        reason:
-          type: string
-          maxLength: 1000
-      required:
-        - teamId
-      additionalProperties: false
-    TechnicianWorkAssignmentRequest:
-      type: object
-      properties:
-        technicianId:
-          type: string
-          format: uuid
-        reason:
-          type: string
-          maxLength: 1000
-      required:
-        - technicianId
-      additionalProperties: false
     AttachmentDTO:
       type: object
       additionalProperties: false
       required:
         - id
-        - incidentId
+        - reportId
         - originalFilename
         - contentType
         - sizeBytes
@@ -4529,7 +3677,7 @@ components:
           type: string
           format: uuid
           description: Identificador UUIDv7 público; independiente de la clave privada S3.
-        incidentId:
+        reportId:
           type: string
           format: uuid
         originalFilename:
@@ -4553,7 +3701,7 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: UUID del informante original si subió la fotografía; null para cualquier otro autor, con independencia de sus roles actuales. La autoría real se conserva internamente.
+          description: UUID del informante original si subió la fotografía; null en la lectura departamental ajena y para cualquier otro autor, con independencia de sus roles actuales. La autoría real se conserva internamente.
         createdAt:
           type: string
           format: date-time
@@ -4564,199 +3712,13 @@ components:
           description: Hasta 300 puntos Unicode; siempre se incluye, con null si no se aportó.
       example:
         id: 019a6fb0-1234-7000-8000-000000000002
-        incidentId: 019a6fb0-1234-7000-8000-000000000001
+        reportId: 019a6fb0-1234-7000-8000-000000000001
         originalFilename: bache.jpg
         contentType: image/jpeg
         sizeBytes: 24576
         uploadedBy: 019a6fb0-1234-7000-8000-000000000003
         createdAt: '2026-11-11T10:00:00Z'
         description: null
-    DuplicateSuggestionDTO:
-      type: object
-      properties:
-        score:
-          type: number
-          description: Puntuación de similitud heurística; no es una probabilidad calibrada ni una decisión automática.
-          minimum: 0
-          maximum: 1
-        reasons:
-          type: array
-          items:
-            type: string
-          description: Proximidad espacial, cercanía temporal y coincidencia de categoría.
-        candidateIncidentId:
-          type: string
-          format: uuid
-      required:
-        - candidateIncidentId
-        - score
-        - reasons
-      description: DTO calculado por proximidad espacial/temporal, sin almacenamiento ni confirmación automática.
-    DuplicateLinkRequest:
-      type: object
-      properties:
-        candidateIncidentId:
-          type: string
-          format: uuid
-        reason:
-          type: string
-          nullable: true
-          pattern: ^[\u0001-\u0020]*[^\u0000\uD800-\uDFFF]{0,2000}[\u0001-\u0020]*$
-          description: Opcional; máximo 2000 puntos Unicode tras trim Java. Vacío se guarda como null; NUL y sustitutos aislados se rechazan con 422.
-      required:
-        - candidateIncidentId
-      additionalProperties: false
-    DuplicateLinkDTO:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        incidentId:
-          type: string
-          format: uuid
-        candidateIncidentId:
-          type: string
-          format: uuid
-        linkedBy:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        linkedAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - incidentId
-        - candidateIncidentId
-        - linkedAt
-        - linkedBy
-      description: Relación confirmada por persona autorizada, sin eliminar reportes originales.
-    AIAssessmentRequest:
-      type: object
-      properties:
-        incidentId:
-          type: string
-        tasks:
-          type: array
-          items:
-            type: string
-            enum:
-              - CLASSIFICATION
-              - PRIORITIZATION
-              - SUMMARY
-              - RECOMMENDATION
-          minItems: 1
-          uniqueItems: true
-      required:
-        - incidentId
-        - tasks
-      additionalProperties: false
-    AIRecommendationDTO:
-      type: object
-      properties:
-        text:
-          type: string
-        confidence:
-          type: number
-          minimum: 0
-          maximum: 1
-        reasoningSummary:
-          type: string
-          description: Justificación resumida, no cadena interna de razonamiento.
-      required:
-        - text
-        - confidence
-    AIAssessmentDTO:
-      type: object
-      properties:
-        id:
-          type: string
-        incidentId:
-          type: string
-        status:
-          type: string
-          enum:
-            - QUEUED
-            - PROCESSING
-            - COMPLETED
-            - FAILED
-        suggestedCategoryId:
-          type: string
-        suggestedPriority:
-          $ref: '#/components/schemas/IncidentPriority'
-        summary:
-          type: string
-        recommendations:
-          type: array
-          items:
-            $ref: '#/components/schemas/AIRecommendationDTO'
-        confidence:
-          type: number
-          minimum: 0
-          maximum: 1
-        modelId:
-          type: string
-        createdAt:
-          type: string
-          format: date-time
-        completedAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - incidentId
-        - status
-        - createdAt
-    TrainingRequest:
-      type: object
-      properties:
-        task:
-          type: string
-          enum:
-            - CLASSIFICATION
-            - PRIORITIZATION
-            - HOTSPOT_DETECTION
-        datasetRef:
-          type: string
-          description: Conjunto de datos aprobado. No incluir información personal en crudo.
-        parameters:
-          type: object
-          additionalProperties: true
-      required:
-        - task
-        - datasetRef
-      additionalProperties: false
-    TrainingJobDTO:
-      type: object
-      properties:
-        id:
-          type: string
-        task:
-          type: string
-        status:
-          type: string
-          enum:
-            - QUEUED
-            - RUNNING
-            - COMPLETED
-            - FAILED
-        modelId:
-          type: string
-        metrics:
-          type: object
-          additionalProperties:
-            type: number
-          description: Métricas de evaluación.
-        createdAt:
-          type: string
-          format: date-time
-        completedAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - task
-        - status
-        - createdAt
     UrbanAssetRecordDTO:
       type: object
       description: Registro del catálogo PostGIS cartografia.contexto_urbano devuelto por GET /urban-assets. geom es WKT sin prefijo SRID; el SRID del contrato es 25830. La instalación V1 consolida PostGIS y la tabla; no incluye ingesta ni datos reales. ID numérico local, distinto del UUID conceptual. address, phone, email y url se devuelven siempre null hasta acreditar su procedencia pública; importar solo nombres, categorías y descripciones revisados sin datos personales.
@@ -4815,183 +3777,6 @@ components:
         - email
         - url
         - geom
-    UrbanAssetDTO:
-      type: object
-      description: 'Activo urbano local: id UUID interno; externalId identifica al activo en un proveedor. Relación sourceId opcional, integración aún provisional. Esquema CONCEPTUAL del modelo objetivo; el endpoint implementado GET /urban-assets devuelve UrbanAssetRecordDTO.'
-      properties:
-        id:
-          type: string
-          format: uuid
-        type:
-          type: string
-          example: BUS_STOP
-        name:
-          type: string
-        coordinates:
-          $ref: '#/components/schemas/CoordinatesDTO'
-        metadata:
-          type: object
-          additionalProperties: true
-          description: Metadatos heterogéneos del proveedor.
-        sourceId:
-          type: string
-          format: uuid
-          description: Identificador de ExternalSource cuando existe fuente registrada; asociación opcional.
-        externalId:
-          type: string
-          description: Identificador original del activo en su fuente; no equivale al UUID interno.
-      required:
-        - id
-        - type
-        - coordinates
-        - externalId
-    UrbanAssetCandidateDTO:
-      type: object
-      properties:
-        asset:
-          $ref: '#/components/schemas/UrbanAssetDTO'
-        distanceMeters:
-          type: number
-          minimum: 0
-          example: 7
-        confidence:
-          type: number
-          minimum: 0
-          maximum: 1
-          example: 0.87
-      required:
-        - asset
-        - distanceMeters
-        - confidence
-    UrbanAssetAssociationRequest:
-      type: object
-      properties:
-        assetId:
-          type: string
-          format: uuid
-        reason:
-          type: string
-          maxLength: 2000
-      required:
-        - assetId
-      additionalProperties: false
-    UrbanAssetAssociationDTO:
-      type: object
-      properties:
-        asset:
-          $ref: '#/components/schemas/UrbanAssetDTO'
-        distanceMeters:
-          type: number
-          minimum: 0
-        confidence:
-          type: number
-          minimum: 0
-          maximum: 1
-        associationMethod:
-          type: string
-          enum:
-            - INFERRED
-            - EXPLICIT
-            - OPERATOR_CONFIRMED
-        confirmedBy:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        associatedAt:
-          type: string
-          format: date-time
-      required:
-        - asset
-        - associationMethod
-        - associatedAt
-    ExternalObservationDTO:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        sourceId:
-          type: string
-          format: uuid
-        metric:
-          type: string
-          example: temperature
-        value:
-          oneOf:
-            - type: number
-            - type: string
-            - type: boolean
-        unit:
-          type: string
-          example: C
-        quality:
-          type: string
-          enum:
-            - GOOD
-            - ESTIMATED
-            - UNKNOWN
-            - POOR
-        status:
-          type: string
-          enum:
-            - CURRENT
-            - STALE
-            - UNAVAILABLE
-        observedAt:
-          type: string
-          format: date-time
-        ingestedAt:
-          type: string
-          format: date-time
-        expiresAt:
-          type: string
-          format: date-time
-        coordinates:
-          $ref: '#/components/schemas/CoordinatesDTO'
-      required:
-        - id
-        - sourceId
-        - metric
-        - value
-        - quality
-        - status
-        - observedAt
-        - ingestedAt
-    UrbanContextDTO:
-      type: object
-      description: La falta de proveedores externos no impide registrar incidencias ni provoca un error del reporte.
-      properties:
-        incidentId:
-          type: string
-          format: uuid
-        status:
-          type: string
-          enum:
-            - PENDING
-            - AVAILABLE
-            - PARTIAL
-            - UNAVAILABLE
-        generatedAt:
-          type: string
-          format: date-time
-        observations:
-          type: array
-          items:
-            $ref: '#/components/schemas/ExternalObservationDTO'
-        nearbyAssets:
-          type: array
-          items:
-            $ref: '#/components/schemas/UrbanAssetCandidateDTO'
-        warnings:
-          type: array
-          items:
-            type: string
-          description: Fuentes que no pudieron aportar datos.
-      required:
-        - incidentId
-        - status
-        - generatedAt
-        - observations
-        - nearbyAssets
-        - warnings
     MapFeatureDTO:
       description: Variantes disjuntas de marcador individual y agrupación.
       oneOf:
@@ -5025,370 +3810,6 @@ components:
           format: int64
           minimum: 0
           description: Suma de incidentCount de los grupos y 1 por marcador individual. Sin truncamiento ni paginación.
-    NotificationDTO:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        type:
-          type: string
-          example: INCIDENT_STATUS_CHANGED
-        title:
-          type: string
-        message:
-          type: string
-        incidentId:
-          type: string
-          format: uuid
-        read:
-          type: boolean
-        createdAt:
-          type: string
-          format: date-time
-        deliveredAt:
-          type: string
-          format: date-time
-        channel:
-          type: string
-          enum:
-            - IN_APP
-            - EMAIL
-            - PUSH
-        deliveryStatus:
-          type: string
-          enum:
-            - PENDING
-            - SENT
-            - FAILED
-      required:
-        - id
-        - type
-        - title
-        - message
-        - read
-        - createdAt
-        - channel
-        - deliveryStatus
-    NotificationPreferencesDTO:
-      type: object
-      properties:
-        inApp:
-          type: boolean
-        email:
-          type: boolean
-        push:
-          type: boolean
-      required:
-        - inApp
-        - email
-        - push
-    NotificationPreferencesRequest:
-      type: object
-      properties:
-        inApp:
-          type: boolean
-        email:
-          type: boolean
-        push:
-          type: boolean
-      required:
-        - inApp
-        - email
-        - push
-      additionalProperties: false
-    NotificationsPageDTO:
-      type: object
-      properties:
-        data:
-          type: array
-          items:
-            $ref: '#/components/schemas/NotificationDTO'
-        pagination:
-          $ref: '#/components/schemas/PageMetadata'
-      required:
-        - data
-        - pagination
-    StatisticsDTO:
-      type: object
-      properties:
-        from:
-          type: string
-          format: date
-        to:
-          type: string
-          format: date
-        totalIncidents:
-          type: integer
-          minimum: 0
-        byStatus:
-          type: array
-          items:
-            $ref: '#/components/schemas/CountBucketDTO'
-        byCategory:
-          type: array
-          items:
-            $ref: '#/components/schemas/CountBucketDTO'
-        byDistrict:
-          type: array
-          items:
-            $ref: '#/components/schemas/CountBucketDTO'
-        averageResolutionHours:
-          type: number
-          minimum: 0
-      required:
-        - from
-        - to
-        - totalIncidents
-        - byStatus
-        - byCategory
-        - byDistrict
-    CountBucketDTO:
-      type: object
-      properties:
-        key:
-          type: string
-        label:
-          type: string
-        count:
-          type: integer
-          minimum: 0
-      required:
-        - key
-        - label
-        - count
-    ZoneAnalysisDTO:
-      type: object
-      properties:
-        zoneId:
-          type: string
-        from:
-          type: string
-          format: date
-        to:
-          type: string
-          format: date
-        statistics:
-          $ref: '#/components/schemas/StatisticsDTO'
-        observations:
-          type: array
-          items:
-            $ref: '#/components/schemas/ExternalObservationDTO'
-      required:
-        - zoneId
-        - from
-        - to
-        - statistics
-        - observations
-    CorrelationDTO:
-      type: object
-      properties:
-        variable:
-          type: string
-        correlation:
-          type: number
-          minimum: -1
-          maximum: 1
-        sampleSize:
-          type: integer
-          minimum: 0
-        explanation:
-          type: string
-          description: Indica limitaciones; correlación no implica causalidad.
-      required:
-        - variable
-        - correlation
-        - sampleSize
-    ReportRequest:
-      type: object
-      properties:
-        from:
-          type: string
-          format: date
-        to:
-          type: string
-          format: date
-        districtId:
-          type: string
-          format: uuid
-        format:
-          type: string
-          enum:
-            - CSV
-            - PDF
-        groupBy:
-          type: string
-          enum:
-            - STATUS
-            - CATEGORY
-            - DISTRICT
-            - MONTH
-      required:
-        - from
-        - to
-        - format
-      additionalProperties: false
-    ReportDTO:
-      type: object
-      properties:
-        id:
-          type: string
-        status:
-          type: string
-          enum:
-            - QUEUED
-            - PROCESSING
-            - COMPLETED
-            - FAILED
-        format:
-          type: string
-          enum:
-            - CSV
-            - PDF
-        createdAt:
-          type: string
-          format: date-time
-        completedAt:
-          type: string
-          format: date-time
-        requestedBy:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        errorMessage:
-          type: string
-      required:
-        - id
-        - status
-        - format
-        - createdAt
-    ReportsPageDTO:
-      type: object
-      properties:
-        data:
-          type: array
-          items:
-            $ref: '#/components/schemas/ReportDTO'
-        pagination:
-          $ref: '#/components/schemas/PageMetadata'
-      required:
-        - data
-        - pagination
-    ExternalSourceDTO:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        name:
-          type: string
-        type:
-          type: string
-          enum:
-            - WEATHER
-            - TRAFFIC
-            - MOBILITY
-            - EVENTS
-            - ENVIRONMENT
-            - TERRITORY
-            - OTHER
-        enabled:
-          type: boolean
-        lastSuccessfulSyncAt:
-          type: string
-          format: date-time
-        status:
-          type: string
-          enum:
-            - AVAILABLE
-            - DEGRADED
-            - UNAVAILABLE
-            - UNKNOWN
-      required:
-        - id
-        - name
-        - type
-        - enabled
-        - status
-    ExternalSourceRequest:
-      type: object
-      properties:
-        name:
-          type: string
-        type:
-          type: string
-          enum:
-            - WEATHER
-            - TRAFFIC
-            - MOBILITY
-            - EVENTS
-            - ENVIRONMENT
-            - TERRITORY
-            - OTHER
-        enabled:
-          type: boolean
-      required:
-        - name
-        - type
-      additionalProperties: false
-    ExternalSourcePatchRequest:
-      type: object
-      properties:
-        name:
-          type: string
-        type:
-          type: string
-          enum:
-            - WEATHER
-            - TRAFFIC
-            - MOBILITY
-            - EVENTS
-            - ENVIRONMENT
-            - TERRITORY
-            - OTHER
-        enabled:
-          type: boolean
-      description: Modifica parcialmente una fuente de datos.
-      additionalProperties: false
-      minProperties: 1
-    AuditEventDTO:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        actor:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        action:
-          type: string
-        resourceType:
-          type: string
-        resourceId:
-          type: string
-          description: Identificador heterogéneo de recurso auditado; puede no ser UUID y se conserva como string.
-        occurredAt:
-          type: string
-          format: date-time
-        requestId:
-          type: string
-        summary:
-          type: string
-      required:
-        - id
-        - action
-        - resourceType
-        - resourceId
-        - occurredAt
-    AuditPageDTO:
-      type: object
-      properties:
-        data:
-          type: array
-          items:
-            $ref: '#/components/schemas/AuditEventDTO'
-        pagination:
-          $ref: '#/components/schemas/PageMetadata'
-      required:
-        - data
-        - pagination
     InformationResponseRequest:
       type: object
       properties:
@@ -5397,14 +3818,14 @@ components:
           description: Obligatorio, no blanco; 3–2000 puntos Unicode después de trim Java. Se rechazan NUL y sustitutos aislados. Cuerpo bruto máximo 65536 bytes.
           x-normalized-minLength: 3
           x-normalized-maxLength: 2000
-        expectedIncidentVersion:
+        expectedReportVersion:
           type: integer
           format: int64
           minimum: 0
-          description: 'Obligatoria. Versión de Incident observada por el cliente; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
+          description: 'Obligatoria. Versión del agregado indicado en el campo; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
       required:
         - message
-        - expectedIncidentVersion
+        - expectedReportVersion
       additionalProperties: false
     InformationResponseDTO:
       type: object
@@ -5412,7 +3833,7 @@ components:
         id:
           type: string
           format: uuid
-        incidentId:
+        reportId:
           type: string
           format: uuid
         reviewId:
@@ -5421,13 +3842,19 @@ components:
         message:
           type: string
         respondedBy:
-          $ref: '#/components/schemas/UserSummaryDTO'
+          description: Identidad visible al titular y al personal global. Null en lectura departamental ajena.
+          oneOf:
+            - $ref: '#/components/schemas/UserSummaryDTO'
+            - type: object
+              nullable: true
+              enum:
+                - null
         respondedAt:
           type: string
           format: date-time
       required:
         - id
-        - incidentId
+        - reportId
         - reviewId
         - message
         - respondedBy
@@ -5436,11 +3863,11 @@ components:
     ReviewOutcomeDTO:
       type: object
       properties:
-        incidentId:
+        reportId:
           type: string
           format: uuid
         status:
-          $ref: '#/components/schemas/IncidentStatus'
+          $ref: '#/components/schemas/ReportStatus'
         informationPending:
           type: boolean
           description: Solo true mientras el estado actual es AWAITING_INFORMATION.
@@ -5453,7 +3880,7 @@ components:
                 - null
           description: null antes de la primera revisión; no identifica al empleado.
       required:
-        - incidentId
+        - reportId
         - status
         - informationPending
         - latestReview
@@ -5472,13 +3899,11 @@ components:
           format: date-time
         resultingStatus:
           type: string
-          nullable: true
           enum:
             - VALIDATED
             - REJECTED
             - AWAITING_INFORMATION
-            - null
-          description: Snapshot persistido. null exclusivamente para revisiones anteriores a V2 sin evidencia del estado resultante; nunca se deduce del estado actual.
+          description: Estado individual persistido al tomar la decisión.
         reason:
           type: string
           nullable: true
@@ -5533,6 +3958,20 @@ components:
         - data
         - pagination
       additionalProperties: false
+    DepartmentSummaryDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        code:
+          type: string
+      required:
+        - id
+        - name
+        - code
     HistoryPageDTO:
       type: object
       properties:
@@ -5559,11 +3998,33 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: 'Obligatoria. Versión de Incident observada por el cliente; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
+          description: 'Obligatoria. Versión del agregado indicado en el campo; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
+        expectedReportVersion:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 'Obligatoria. Versión del agregado indicado en el campo; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
       required:
+        - expectedIncidentVersion
         - decision
         - categoryId
-        - expectedIncidentVersion
+        - expectedReportVersion
+      additionalProperties: false
+    AdditionalValidateRequest:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum:
+            - VALIDATE
+        expectedReportVersion:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 'Obligatoria. Versión del agregado indicado en el campo; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
+      required:
+        - decision
+        - expectedReportVersion
       additionalProperties: false
     RejectReviewRequest:
       type: object
@@ -5577,15 +4038,15 @@ components:
           description: Obligatorio, no blanco; 3–2000 puntos Unicode después de trim Java. Se rechazan NUL y sustitutos aislados. Cuerpo bruto máximo 65536 bytes.
           x-normalized-minLength: 3
           x-normalized-maxLength: 2000
-        expectedIncidentVersion:
+        expectedReportVersion:
           type: integer
           format: int64
           minimum: 0
-          description: 'Obligatoria. Versión de Incident observada por el cliente; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
+          description: 'Obligatoria. Versión del agregado indicado en el campo; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
       required:
         - decision
         - reason
-        - expectedIncidentVersion
+        - expectedReportVersion
       additionalProperties: false
     RequestInformationReviewRequest:
       type: object
@@ -5599,15 +4060,15 @@ components:
           description: Obligatorio, no blanco; 3–2000 puntos Unicode después de trim Java. Se rechazan NUL y sustitutos aislados. Cuerpo bruto máximo 65536 bytes.
           x-normalized-minLength: 3
           x-normalized-maxLength: 2000
-        expectedIncidentVersion:
+        expectedReportVersion:
           type: integer
           format: int64
           minimum: 0
-          description: 'Obligatoria. Versión de Incident observada por el cliente; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
+          description: 'Obligatoria. Versión del agregado indicado en el campo; distinta del JWT. Obsoleta: 409 PROCESSING_VERSION_MISMATCH.'
       required:
         - decision
         - reason
-        - expectedIncidentVersion
+        - expectedReportVersion
       additionalProperties: false
     MapCoordinatesDTO:
       type: object
@@ -5648,7 +4109,7 @@ components:
           format: uuid
         title:
           type: string
-          description: Etiqueta segura «Incidencia UUID». No publica Incident.title; pendiente integrar título aprobado de Tramitación.
+          description: Etiqueta segura «Incidencia UUID». Los textos de los reportes son privados.
         category:
           type: object
           additionalProperties: false
@@ -5676,10 +4137,10 @@ components:
           enum:
             - EXACT
             - APPROXIMATE
-          description: EXACT solo para autor y OPERATOR/ADMIN global; APPROXIMATE usa una cuadrícula métrica fija de unos 100 m.
+          description: EXACT para personal global, coordinador vigente del departamento activo o titular de un reporte validado; APPROXIMATE usa una cuadrícula métrica fija de unos 100 m.
         canAccessPrivateDetail:
           type: boolean
-          description: Autor o rol global OPERATOR/ADMIN vigente. No concede acceso nuevo al endpoint privado.
+          description: Indica acceso al expediente completo. En esta etapa corresponde al personal global OPERATOR/ADMIN y al coordinador vigente del departamento responsable, con independencia de la precisión cartográfica.
     MapClusterFeatureDTO:
       type: object
       additionalProperties: false
@@ -5704,6 +4165,202 @@ components:
           format: int64
           minimum: 2
           description: Incidencias autorizadas de esta celda dentro del viewport y filtros; nunca número de grupos.
+    DuplicateCandidateDTO:
+      type: object
+      additionalProperties: false
+      properties:
+        candidateIncidentId:
+          type: string
+          format: uuid
+        score:
+          type: number
+          minimum: 0
+          maximum: 1
+        distanceMeters:
+          type: number
+          minimum: 0
+          maximum: 250
+        differenceHours:
+          type: number
+          minimum: 0
+        nonRejectedCount:
+          type: integer
+          format: int64
+          minimum: 0
+        reasons:
+          type: array
+          items:
+            type: string
+            enum:
+              - NEARBY_LOCATION
+              - CLOSE_IN_TIME
+              - SAME_CATEGORY
+              - REPORT_SUPPORT
+      required:
+        - candidateIncidentId
+        - score
+        - distanceMeters
+        - differenceHours
+        - nonRejectedCount
+        - reasons
+    ReassociationRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          properties:
+            sourceIncidentId:
+              type: string
+              format: uuid
+            incidentId:
+              type: string
+              format: uuid
+            expectedReportVersion:
+              type: integer
+              format: int64
+              minimum: 0
+            expectedSourceIncidentVersion:
+              type: integer
+              format: int64
+              minimum: 0
+            expectedTargetIncidentVersion:
+              type: integer
+              format: int64
+              minimum: 0
+          required:
+            - sourceIncidentId
+            - incidentId
+            - expectedReportVersion
+            - expectedSourceIncidentVersion
+            - expectedTargetIncidentVersion
+        - type: object
+          additionalProperties: false
+          properties:
+            sourceIncidentId:
+              type: string
+              format: uuid
+            incidentId:
+              type: string
+              format: uuid
+            expectedReportVersion:
+              type: integer
+              format: int64
+              minimum: 0
+            expectedSourceIncidentVersion:
+              type: integer
+              format: int64
+              minimum: 0
+            expectedTargetIncidentVersion:
+              type: integer
+              format: int64
+              minimum: 0
+            categoryId:
+              type: string
+              format: uuid
+          required:
+            - sourceIncidentId
+            - incidentId
+            - expectedReportVersion
+            - expectedSourceIncidentVersion
+            - expectedTargetIncidentVersion
+            - categoryId
+      description: categoryId obligatorio solo al mover el primer VALIDATED a PENDING sin clasificación activa. En las demás situaciones debe omitirse.
+    ReferralRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          properties:
+            departmentId:
+              type: string
+              format: uuid
+            reason:
+              type: string
+              description: Entre 3 y 2000 puntos de código tras normalizar los extremos.
+            expectedIncidentVersion:
+              type: integer
+              format: int64
+              minimum: 0
+          required:
+            - departmentId
+            - reason
+            - expectedIncidentVersion
+        - type: object
+          additionalProperties: false
+          properties:
+            departmentId:
+              type: string
+              format: uuid
+            reason:
+              type: string
+              description: Entre 3 y 2000 puntos de código tras normalizar los extremos.
+            expectedIncidentVersion:
+              type: integer
+              format: int64
+              minimum: 0
+            categoryId:
+              type: string
+              format: uuid
+          required:
+            - departmentId
+            - reason
+            - expectedIncidentVersion
+            - categoryId
+      description: En la derivación inicial puede elegirse una categoría activa. Es obligatoria si falta una categoría activa y está prohibida al transferir.
+    DepartmentReferralDTO:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+        fromDepartment:
+          oneOf:
+            - $ref: '#/components/schemas/DepartmentSummaryDTO'
+            - type: object
+              nullable: true
+              enum:
+                - null
+        toDepartment:
+          $ref: '#/components/schemas/DepartmentSummaryDTO'
+        referredBy:
+          $ref: '#/components/schemas/UserSummaryDTO'
+        reason:
+          type: string
+        referredAt:
+          type: string
+          format: date-time
+        previousCategoryId:
+          type: string
+          format: uuid
+          nullable: true
+        categoryId:
+          type: string
+          format: uuid
+      required:
+        - id
+        - incidentId
+        - fromDepartment
+        - toDepartment
+        - referredBy
+        - reason
+        - referredAt
+        - previousCategoryId
+        - categoryId
+    DepartmentReferralPageDTO:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DepartmentReferralDTO'
+        pagination:
+          $ref: '#/components/schemas/PageMetadata'
+      required:
+        - data
+        - pagination
   parameters:
     IncidentId:
       name: incidentId
@@ -5745,51 +4402,11 @@ components:
       schema:
         type: string
         format: uuid
-    AssetId:
-      name: assetId
-      in: path
-      required: true
-      description: UUID del activo conceptual en la futura ruta de detalle. El catálogo de colección devuelve un ID numérico local.
-      schema:
-        type: string
-        format: uuid
     ReportId:
       name: reportId
       in: path
       required: true
       description: 'Identificador público opaco: reportId.'
-      schema:
-        type: string
-        minLength: 1
-    AssessmentId:
-      name: assessmentId
-      in: path
-      required: true
-      description: 'Identificador público opaco: assessmentId.'
-      schema:
-        type: string
-        minLength: 1
-    TrainingId:
-      name: trainingId
-      in: path
-      required: true
-      description: 'Identificador público opaco: trainingId.'
-      schema:
-        type: string
-        minLength: 1
-    DocumentId:
-      name: documentId
-      in: path
-      required: true
-      description: 'Identificador público opaco: documentId.'
-      schema:
-        type: string
-        minLength: 1
-    SourceId:
-      name: sourceId
-      in: path
-      required: true
-      description: 'Identificador de entidad en formato UUID (generación UUIDv7 prevista): sourceId.'
       schema:
         type: string
         format: uuid
@@ -5801,14 +4418,6 @@ components:
       schema:
         type: string
         format: uuid
-    ZoneId:
-      name: zoneId
-      in: path
-      required: true
-      description: 'Identificador público opaco: zoneId.'
-      schema:
-        type: string
-        minLength: 1
     Page:
       name: page
       in: query
@@ -5826,29 +4435,7 @@ components:
         minimum: 1
         maximum: 100
         default: 20
-    FromDate:
-      name: from
-      in: query
-      description: Fecha inicial inclusive.
-      schema:
-        type: string
-        format: date
-    ToDate:
-      name: to
-      in: query
-      description: Fecha final inclusive.
-      schema:
-        type: string
-        format: date
-    AssignmentId:
-      name: assignmentId
-      in: path
-      required: true
-      description: Identificador UUID de una asignación de trabajo.
-      schema:
-        type: string
-        format: uuid
-    IncidentIfMatch:
+    ReportIfMatch:
       name: If-Match
       in: header
       required: true
@@ -5931,7 +4518,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetail'
     PreconditionFailed:
-      description: Versión obsoleta o conflicto optimista detectado durante el flush (INCIDENT_VERSION_MISMATCH). La modificación y su auditoría se revierten.
+      description: Versión obsoleta o conflicto optimista detectado durante el flush (REPORT_VERSION_MISMATCH). La modificación y su auditoría se revierten.
       content:
         application/problem+json:
           schema:
@@ -5948,7 +4535,7 @@ components:
       schema:
         type: string
         example: no-store
-    IncidentETag:
+    ReportETag:
       description: ETag fuerte opaca SHA-256 del JSON de detalle completo, incluida version y sus recursos proyectados. Enviar sin alterar en If-Match; no derivar de version.
       schema:
         type: string

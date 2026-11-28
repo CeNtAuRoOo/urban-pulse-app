@@ -80,8 +80,8 @@ class CategoryPostgresIT {
                 String.class)).containsExactlyInAnyOrder("geography_columns", "geometry_columns", "spatial_ref_sys",
                         "flyway_schema_history", "users", "roles", "user_roles", "email_verifications", "departments",
                         "department_memberships", "staff_invitations", "audit_events", "categories", "incidents",
-                        "status_changes", "incident_reviews", "priority_decisions", "incident_information_responses",
-                        "attachments", "duplicate_links");
+                        "report_status_changes", "report_reviews", "priority_decisions", "report_information_responses",
+                        "department_referrals", "incident_status_changes", "attachments", "reports");
         assertThat(jdbc.queryForObject("select count(*) from categories", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from departments", Integer.class)).isZero();
         assertThat(jdbc.queryForList("select code from roles", String.class)).containsExactlyInAnyOrder("CITIZEN",

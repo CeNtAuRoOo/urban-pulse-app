@@ -1,4 +1,4 @@
-IncidentETag:
+ReportETag:
   description: ETag fuerte opaca SHA-256 del JSON de detalle completo, incluida version y sus recursos proyectados. Enviar sin alterar en If-Match; no derivar de version.
   schema:
     type: string

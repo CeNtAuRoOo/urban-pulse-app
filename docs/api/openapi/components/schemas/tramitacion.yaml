@@ -1,6 +1,7 @@
 ReviewRequest:
   oneOf:
     - $ref: ./tramitacion.yaml#/ValidateReviewRequest
+    - $ref: ./tramitacion.yaml#/AdditionalValidateRequest
     - $ref: ./tramitacion.yaml#/RejectReviewRequest
     - $ref: ./tramitacion.yaml#/RequestInformationReviewRequest
 ReviewDTO:
@@ -9,7 +10,7 @@ ReviewDTO:
     id:
       type: string
       format: uuid
-    incidentId:
+    reportId:
       type: string
       format: uuid
     decision:
@@ -21,7 +22,7 @@ ReviewDTO:
     reason:
       type: string
       nullable: true
-      description: null en VALIDATE nuevo. Los motivos históricos anteriores a V2 se conservan solo en esta vista interna.
+      description: Null en VALIDATE. El rechazo y la solicitud de información conservan su motivo.
     reviewedBy:
       $ref: ./usuarios.yaml#/UserSummaryDTO
     reviewedAt:
@@ -29,18 +30,14 @@ ReviewDTO:
       format: date-time
     resultingStatus: &a5
       type: string
-      nullable: true
       enum:
         - VALIDATED
         - REJECTED
         - AWAITING_INFORMATION
-        - null
-      description:
-        Snapshot persistido. null exclusivamente para revisiones anteriores a V2 sin evidencia del estado
-        resultante; nunca se deduce del estado actual.
+      description: Estado individual persistido al tomar la decisión.
   required:
     - id
-    - incidentId
+    - reportId
     - decision
     - reviewedBy
     - reviewedAt
@@ -64,7 +61,7 @@ PriorityRequest:
       format: int64
       minimum: 0
       description:
-        "Obligatoria. Versión de Incident observada por el cliente; distinta del JWT. Obsoleta: 409
+        "Obligatoria. Versión del agregado indicado en el campo; distinta del JWT. Obsoleta: 409
         PROCESSING_VERSION_MISMATCH."
   required:
     - priority
@@ -80,6 +77,11 @@ PriorityDecisionDTO:
     incidentId:
       type: string
       format: uuid
+    departmentId:
+      type: string
+      format: uuid
+      nullable: true
+      description: Departamento al decidir. Las decisiones centrales tienen valor null.
     priority:
       $ref: ./incidencias.yaml#/IncidentPriority
     source:
@@ -98,6 +100,7 @@ PriorityDecisionDTO:
   required:
     - id
     - incidentId
+    - departmentId
     - priority
     - source
     - justification
@@ -254,19 +257,6 @@ CommentDTO:
     - visibility
     - author
     - createdAt
-DepartmentReferralRequest:
-  type: object
-  properties:
-    departmentId:
-      type: string
-      format: uuid
-    reason:
-      type: string
-      description: Justificación opcional de la derivación o transferencia. El evento queda auditado.
-  required:
-    - departmentId
-  additionalProperties: false
-  description: El OPERATOR deriva una incidencia validada al departamento, sin crear Assignment de trabajo.
 TeamWorkAssignmentRequest:
   type: object
   properties:
@@ -302,10 +292,12 @@ ValidateReviewRequest:
       type: string
       format: uuid
     expectedIncidentVersion: *a1
+    expectedReportVersion: *a1
   required:
+    - expectedIncidentVersion
     - decision
     - categoryId
-    - expectedIncidentVersion
+    - expectedReportVersion
   additionalProperties: false
 RejectReviewRequest:
   type: object
@@ -315,11 +307,11 @@ RejectReviewRequest:
       enum:
         - REJECT
     reason: *a2
-    expectedIncidentVersion: *a1
+    expectedReportVersion: *a1
   required:
     - decision
     - reason
-    - expectedIncidentVersion
+    - expectedReportVersion
   additionalProperties: false
 RequestInformationReviewRequest:
   type: object
@@ -329,37 +321,40 @@ RequestInformationReviewRequest:
       enum:
         - REQUEST_INFORMATION
     reason: *a2
-    expectedIncidentVersion: *a1
+    expectedReportVersion: *a1
   required:
     - decision
     - reason
-    - expectedIncidentVersion
+    - expectedReportVersion
   additionalProperties: false
 InformationResponseRequest:
   type: object
   properties:
     message: *a2
-    expectedIncidentVersion: *a1
+    expectedReportVersion: *a1
   required:
     - message
-    - expectedIncidentVersion
+    - expectedReportVersion
   additionalProperties: false
 InformationResponseDTO:
   type: object
   properties:
     id: *a3
-    incidentId: *a3
+    reportId: *a3
     reviewId: *a3
     message:
       type: string
     respondedBy:
-      $ref: ./usuarios.yaml#/UserSummaryDTO
+      description: Identidad visible al titular y al personal global. Null en lectura departamental ajena.
+      oneOf:
+        - $ref: ./usuarios.yaml#/UserSummaryDTO
+        - {type: object, nullable: true, enum: [null]}
     respondedAt: &a4
       type: string
       format: date-time
   required:
     - id
-    - incidentId
+    - reportId
     - reviewId
     - message
     - respondedBy
@@ -394,9 +389,9 @@ PublicReviewDTO:
 ReviewOutcomeDTO:
   type: object
   properties:
-    incidentId: *a3
+    reportId: *a3
     status:
-      $ref: ./incidencias.yaml#/IncidentStatus
+      $ref: ./incidencias.yaml#/ReportStatus
     informationPending:
       type: boolean
       description: Solo true mientras el estado actual es AWAITING_INFORMATION.
@@ -408,7 +403,7 @@ ReviewOutcomeDTO:
           enum: [null]
       description: null antes de la primera revisión; no identifica al empleado.
   required:
-    - incidentId
+    - reportId
     - status
     - informationPending
     - latestReview
@@ -451,4 +446,13 @@ InformationResponsePageDTO:
   required:
     - data
     - pagination
+  additionalProperties: false
+AdditionalValidateRequest:
+  type: object
+  properties:
+    decision:
+      type: string
+      enum: [VALIDATE]
+    expectedReportVersion: *a1
+  required: [decision, expectedReportVersion]
   additionalProperties: false

@@ -9,32 +9,32 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import es.grupo18.urbanpulse.attachment.model.Attachment;
 
 /**
- * Consultas privadas acotadas por incidencia; el servicio comprueba visibilidad.
+ * Consultas privadas acotadas por reporte; el servicio comprueba visibilidad.
  */
 public interface AttachmentRepository extends JpaRepository<Attachment, UUID> {
 
     /**
      * Recupera la colección activa del padre, con desempate por identidad.
      *
-     * @param incidentId padre autorizado
+     * @param reportId padre autorizado
      * @return activas en orden estable
      */
-    List<Attachment> findByIncident_IdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(UUID incidentId);
+    List<Attachment> findByReport_IdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(UUID reportId);
 
     /**
      * Cuenta las plazas ocupadas, independientemente del autor.
      *
-     * @param incidentId padre bloqueado al reservar plaza
+     * @param reportId padre bloqueado al reservar plaza
      * @return total activo de todos los autores
      */
-    long countByIncident_IdAndDeletedAtIsNull(UUID incidentId);
+    long countByReport_IdAndDeletedAtIsNull(UUID reportId);
 
     /**
      * Busca por identidad, pertenencia y ausencia de baja lógica.
      *
-     * @param id         evidencia
-     * @param incidentId padre autorizado
+     * @param id       evidencia
+     * @param reportId padre autorizado
      * @return activa solo si coincide la pareja
      */
-    Optional<Attachment> findByIdAndIncident_IdAndDeletedAtIsNull(UUID id, UUID incidentId);
+    Optional<Attachment> findByIdAndReport_IdAndDeletedAtIsNull(UUID id, UUID reportId);
 }

@@ -1,0 +1,198 @@
+/reports/{reportId}/duplicate-candidates:
+  get:
+    tags: ["Tramitación"]
+    summary: "Consultar posibles duplicados"
+    description: "Solo origen PENDING con un reporte no rechazado. Devuelve 409 si perdió elegibilidad. Hasta 20 destinos por puntuación descendente y UUID ascendente. Radio inclusivo de 250 m, sin límite de antigüedad. Score heurístico, razones y medidas de la misma pareja. Timeout SQL de 5 s con 503."
+    operationId: "getDuplicateCandidates"
+    x-implementation: "implemented"
+    x-roles: ["OPERATOR", "ADMIN"]
+    parameters: [{"$ref": "../components/parameters.yaml#/ReportId"}]
+    responses:
+      "200":
+        description: "Consultar posibles duplicados."
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              type: "array"
+              maxItems: 20
+              items:
+                $ref: "../components/schemas/derivacion.yaml#/DuplicateCandidateDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/reports/{reportId}/incident:
+  put:
+    tags: ["Tramitación"]
+    summary: "Asociar reporte a otra incidencia"
+    description: "Admite reportes propios. Versiones bajo bloqueo. Destino inexistente o absorbido 404. Mismo destino o cambio de estado, padre o versión 409. Una categoría inválida o prohibida produce 422. Se conserva el origen vacío cuando tiene historial o referencias."
+    operationId: "reassociateReport"
+    x-implementation: "implemented"
+    x-roles: ["OPERATOR", "ADMIN"]
+    parameters: [{"$ref": "../components/parameters.yaml#/ReportId"}]
+    requestBody:
+      required: true
+      description: "Máximo 65536 bytes de JSON bruto."
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/derivacion.yaml#/ReassociationRequest"
+          example:
+            sourceIncidentId: "019b30b2-1234-7000-8000-000000000001"
+            incidentId: "019b30b2-1234-7000-8000-000000000002"
+            expectedReportVersion: 0
+            expectedSourceIncidentVersion: 0
+            expectedTargetIncidentVersion: 2
+    responses:
+      "200":
+        description: "Asociar reporte a otra incidencia."
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+          ETag:
+            $ref: "../components/headers.yaml#/ReportETag"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/incidencias.yaml#/ReportDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/incidents/{incidentId}/department:
+  put:
+    tags: ["Tramitación"]
+    summary: "Derivar o transferir una incidencia"
+    description: "PENDING exige prioridad, al menos un validado y revisión completada. La transferencia desde ASSIGNED_TO_DEPARTMENT admite pendientes tardíos y conserva categoría y prioridad. Un destino idéntico con versión vigente conserva fecha e historial. Departamento inactivo o inexistente devuelve 422. Se prohíben decisiones sobre reportes propios no rechazados."
+    operationId: "referIncident"
+    x-implementation: "implemented"
+    x-roles: ["OPERATOR", "ADMIN"]
+    parameters: [{"$ref": "../components/parameters.yaml#/IncidentId"}]
+    requestBody:
+      required: true
+      description: "Máximo 65536 bytes de JSON bruto."
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/derivacion.yaml#/ReferralRequest"
+          example:
+            departmentId: "019b30b2-1234-7000-8000-000000000002"
+            reason: "Corresponde al mantenimiento de la vía pública."
+            expectedIncidentVersion: 4
+    responses:
+      "200":
+        description: "Derivar o transferir una incidencia."
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/incidencias.yaml#/IncidentDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/incidents/{incidentId}/department-referrals:
+  get:
+    tags: ["Tramitación"]
+    summary: "Consultar historial departamental"
+    description: "Lectura interna global. Comprueba expediente y recurso. Orden descendente por fecha y UUID."
+    operationId: "getDepartmentReferrals"
+    x-implementation: "implemented"
+    x-roles: ["OPERATOR", "ADMIN"]
+    parameters: [{"$ref": "../components/parameters.yaml#/IncidentId"}, {"$ref": "../components/parameters.yaml#/Page"}, {"$ref": "../components/parameters.yaml#/PageSize"}]
+    responses:
+      "200":
+        description: "Consultar historial departamental."
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/derivacion.yaml#/DepartmentReferralPageDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/incidents/{incidentId}/department-referrals/{referralId}:
+  get:
+    tags: ["Tramitación"]
+    summary: "Consultar una derivación"
+    description: "Lectura interna global. Comprueba expediente y recurso. Orden descendente por fecha y UUID."
+    operationId: "getDepartmentReferral"
+    x-implementation: "implemented"
+    x-roles: ["OPERATOR", "ADMIN"]
+    parameters: [{"$ref": "../components/parameters.yaml#/IncidentId"}, {"name": "referralId", "required": true, "in": "path", "schema": {"type": "string", "format": "uuid"}}]
+    responses:
+      "200":
+        description: "Consultar una derivación."
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/derivacion.yaml#/DepartmentReferralDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"

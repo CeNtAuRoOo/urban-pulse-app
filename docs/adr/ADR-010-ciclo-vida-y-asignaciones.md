@@ -4,7 +4,7 @@ ADR-010: Ciclo de vida de incidencias y separación de asignaciones
 
 ## Estado
 
-Aceptado; revisión e información implementadas, ejecución futura
+Aceptado. Revisión, información, prioridad y derivación implementadas. La distribución y ejecución del trabajo corresponden a fases posteriores.
 
 ## Fecha
 
@@ -26,22 +26,19 @@ El enunciado utiliza `ASSIGNED` e introduce `Assignment` como vínculo temporal 
 
 ## Decisión
 
-El enum compartido de estados incluye el ciclo objetivo. En el backend están implementadas las transiciones de revisión y respuesta. La derivación, el trabajo, la resolución y el cierre siguientes son decisiones de diseño. El enum contiene:
+ReportStatus distingue REPORTED, AWAITING_INFORMATION, VALIDATED y REJECTED. La revisión de un reporte conserva el estado operativo del expediente. IncidentStatus comienza en PENDING y pasa a ASSIGNED_TO_DEPARTMENT en la primera derivación. Reserva WORK_ASSIGNED, IN_PROGRESS, RESOLVED y CLOSED para el trabajo posterior.
 
-`REPORTED`, `AWAITING_INFORMATION`, `VALIDATED`, `REJECTED`, `ASSIGNED_TO_DEPARTMENT`, `WORK_ASSIGNED`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`.
-
-- El operador municipal puede validar un reporte y **dejarlo en `VALIDATED`** hasta determinar un departamento. El departamento responsable actual se referencia mediante `Incident.assignedDepartment` (nullable antes de la derivación).
-- Al derivarlo al departamento se registra el cambio hacia `ASSIGNED_TO_DEPARTMENT`. La información anterior/nueva de departamento debe auditarse incluso si una transferencia posterior no cambia el estado.
-- Un coordinador autorizado designa un **equipo o técnico individual**. Se crea una `Assignment` y la incidencia pasa a `WORK_ASSIGNED`. En una asignación de trabajo válida hay **exactamente uno** de `team` o `technician`; equipo y técnico deben corresponder al departamento responsable.
+- La derivación inicial requiere prioridad, algún reporte validado y ningún reporte pendiente de decisión. Cada derivación o transferencia efectiva se registra en DepartmentReferral. La integración con el futuro servicio de auditoría está pendiente.
+- En el diseño de trabajo posterior, un coordinador autorizado designará un **equipo o técnico individual**. Se creará una `Assignment` y la incidencia pasará a `WORK_ASSIGNED`. En una asignación de trabajo válida hay **exactamente uno** de `team` o `technician`; equipo y técnico deben corresponder al departamento responsable.
 - `Assignment` guarda actor, motivo, asignación, aceptación (`acceptedBy`, `acceptedAt`) y fin (`endedAt`). Se conserva el historial; solo puede existir **una asignación activa por incidencia**. La aceptación no equivale automáticamente a `IN_PROGRESS`.
-- `StatusChange` registra transiciones del ciclo de vida; `Assignment` cambios de destinatario de trabajo; `AuditEvent` registra acciones importantes adicionales, como transferencias y cambios de permisos.
-- Reasignar el equipo/técnico puede conservar `WORK_ASSIGNED` o `IN_PROGRESS`: finalizar la anterior y crear la siguiente **sin inventar una transición de estado**. Un cambio de departamento con asignación activa requiere una regla explícita de finalización del trabajo y nueva distribución; inicialmente se contempla volver a `ASSIGNED_TO_DEPARTMENT`.
-- `DuplicateSuggestionDTO` ofrece candidatos automáticos sin tomar decisiones. Solo una confirmación humana crea `DuplicateLink`; ambos reportes conservan identidad, evidencias e historial.
-- `PriorityDecision` registra `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` y su justificación; `IncidentReview` registra las decisiones de validación, rechazo o solicitud de información.
+- `ReportStatusChange` conserva cada transición de revisión. El historial operativo de derivaciones y el de asignaciones de trabajo pertenecen a la incidencia.
+- La transferencia de departamento exige ASSIGNED_TO_DEPARTMENT. Conserva estado, prioridad y categoría y registra el cambio en DepartmentReferral. La distribución del trabajo cierra la posibilidad de transferir y repriorizar.
+- La confirmación humana reasocia el reporte al expediente elegido y conserva su identidad, evidencias e historial. Está aprobada y pendiente la auditoría general de reasociación, derivación y transferencia.
+- `PriorityDecision` registra `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` y su justificación; `ReportReview` registra las decisiones de validación, rechazo o solicitud de información.
 
 ## Consecuencias
 
-**Ventajas:** se pueden medir tiempos entre derivación y distribución mediante `StatusChange`, y tiempos de atención/aceptación mediante `Assignment`; se conserva auditoría de reasignaciones sin confundir estado y personal responsable.
+La primera derivación queda fechada en el historial operativo. Las transferencias conservan origen, destino, actor y motivo en su decisión departamental. En la fase de trabajo, Assignment permitirá medir distribución, aceptación y fin.
 
 **Costes:** se necesita lógica transaccional para la consistencia entre `Incident.status`, `StatusChange` y `Assignment`; restricciones sobre asignaciones simultáneas y comprobaciones de permisos por departamento.
 

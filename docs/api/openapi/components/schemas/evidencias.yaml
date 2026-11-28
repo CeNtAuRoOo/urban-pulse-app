@@ -1,13 +1,13 @@
 AttachmentDTO:
   type: object
   additionalProperties: false
-  required: [id, incidentId, originalFilename, contentType, sizeBytes, uploadedBy, createdAt, description]
+  required: [id, reportId, originalFilename, contentType, sizeBytes, uploadedBy, createdAt, description]
   properties:
     id:
       type: string
       format: uuid
       description: Identificador UUIDv7 público; independiente de la clave privada S3.
-    incidentId:
+    reportId:
       type: string
       format: uuid
     originalFilename:
@@ -29,7 +29,7 @@ AttachmentDTO:
       type: string
       format: uuid
       nullable: true
-      description: UUID del informante original si subió la fotografía; null para cualquier otro autor,
+      description: UUID del informante original si subió la fotografía; null en la lectura departamental ajena y para cualquier otro autor,
         con independencia de sus roles actuales. La autoría real se conserva internamente.
     createdAt:
       type: string
@@ -41,7 +41,7 @@ AttachmentDTO:
       description: Hasta 300 puntos Unicode; siempre se incluye, con null si no se aportó.
   example:
     id: 019a6fb0-1234-7000-8000-000000000002
-    incidentId: 019a6fb0-1234-7000-8000-000000000001
+    reportId: 019a6fb0-1234-7000-8000-000000000001
     originalFilename: bache.jpg
     contentType: image/jpeg
     sizeBytes: 24576
