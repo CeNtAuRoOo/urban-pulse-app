@@ -76,4 +76,13 @@ public interface DepartmentRepository extends JpaRepository<Department, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from Department d where d.id = :id")
     Optional<Department> findForInvitation(@Param("id") UUID id);
+
+    /**
+     * Se consulta bajo bloqueo de departamento sin bloquear las incidencias en orden inverso.
+     *
+     * @param id unidad que se intenta desactivar
+     * @return true si tiene trabajo asignado distinto de CLOSED
+     */
+    @Query(value = "select exists(select from incidents where assigned_department_id=:id and status<>'CLOSED' and merged_into_id is null)", nativeQuery = true)
+    boolean hasOpenIncidents(UUID id);
 }

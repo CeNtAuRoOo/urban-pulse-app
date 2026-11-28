@@ -37,13 +37,14 @@ public class EmailVerificationCleanup {
             and not exists (select 1 from staff_invitations i where i.created_by_user_id = u.id
                 or i.redeemed_by_user_id = u.id or i.revoked_by_user_id = u.id)
             and not exists (select 1 from audit_events a where a.actor_user_id = u.id)
-            and not exists (select 1 from incidents i where i.reporter_user_id = u.id)
+            and not exists (select 1 from reports i where i.reporter_user_id = u.id)
             and not exists (select 1 from attachments a where a.uploaded_by = u.id)
-            and not exists (select 1 from status_changes s where s.changed_by_user_id = u.id)
-            and not exists (select 1 from incident_reviews r where r.reviewed_by_user_id = u.id)
+            and not exists (select 1 from report_status_changes s where s.changed_by_user_id = u.id)
+            and not exists (select 1 from report_reviews r where r.reviewed_by_user_id = u.id)
+            and not exists (select 1 from department_referrals d where d.referred_by_user_id = u.id)
+            and not exists (select 1 from incident_status_changes c where c.changed_by_user_id = u.id)
             and not exists (select 1 from priority_decisions p where p.decided_by_user_id = u.id)
-            and not exists (select 1 from incident_information_responses r where r.responded_by_user_id = u.id)
-            and not exists (select 1 from duplicate_links d where d.linked_by_user_id = u.id)
+            and not exists (select 1 from report_information_responses r where r.responded_by_user_id = u.id)
             """;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;

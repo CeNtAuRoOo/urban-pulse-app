@@ -24,6 +24,8 @@ import org.hibernate.annotations.UuidGenerator;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
+import es.grupo18.urbanpulse.organization.model.Department;
+import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 
 /**
@@ -45,6 +47,10 @@ public class PriorityDecision {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(nullable = false)
     private Incident incident;
+
+    /** Departamento responsable al decidir. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    private Department department;
 
     /** Responsable interno de la decisión. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -83,11 +89,12 @@ public class PriorityDecision {
      */
     public PriorityDecision(Incident incident, User decidedBy, IncidentPriority priority, PrioritySource source,
             String justification, Instant decidedAt) {
+        this.department = incident.getAssignedDepartment();
         this.incident = Objects.requireNonNull(incident);
         this.decidedBy = Objects.requireNonNull(decidedBy);
         this.priority = Objects.requireNonNull(priority);
         this.source = Objects.requireNonNull(source);
-        this.justification = Incident.normalizeText(justification, 3, 2000);
+        this.justification = Report.normalizeText(justification, 3, 2000);
         this.decidedAt = Objects.requireNonNull(decidedAt);
     }
 }

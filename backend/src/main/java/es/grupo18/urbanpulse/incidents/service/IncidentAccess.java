@@ -15,8 +15,8 @@ import es.grupo18.urbanpulse.incidents.repository.IncidentRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 
 /**
- * Política común de cuenta y visibilidad para incidencias y sus evidencias. Los llamadores deben mantener una
- * transacción durante el uso de las entidades.
+ * Revalida la cuenta en la base de datos y autoriza el acceso al expediente operativo dentro de una transacción durante
+ * el uso de las entidades.
  */
 @Component
 @RequiredArgsConstructor
@@ -49,22 +49,43 @@ public class IncidentAccess {
     }
 
     /**
-     * Oculta por igual inexistencia y falta de visibilidad, sin restricción de estado.
+     * Recupera el expediente dentro del ámbito global o de la coordinación vigente.
      *
      * @param actor cuenta revalidada
-     * @param id    incidencia solicitada
-     * @param lock  bloqueo para coordinar recuento/alta/baja de evidencias
-     * @return incidencia visible
-     * @throws ApiException 404 indistinguible para incidencia ajena o inexistente
+     * @param id    expediente
+     * @param lock  escritura dentro de la transacción
+     * @return expediente autorizado
      */
-    public Incident visible(User actor, UUID id, boolean lock) {
-        if (id == null)
-            throw notFound();
-        Incident incident = (lock ? incidents.findForAttachments(id) : incidents.findById(id))
-                .orElseThrow(IncidentAccess::notFound);
-        if (!actor.getId().equals(incident.getReporter().getId()) && !isStaff(actor))
-            throw notFound();
-        return incident;
+    public Incident operational(User actor, UUID id, boolean lock) {
+        if (lock) {
+            incidents.lockParentKey(id).orElseThrow(IncidentAccess::missing);
+        }
+        var incident = incidents.findById(id).orElseThrow(IncidentAccess::missing);
+        if (incident.getMergedInto() == null && (isStaff(actor) || coordinates(actor, incident))) {
+            return incident;
+        }
+        throw missing();
+    }
+
+    /**
+     * Comprueba la pertenencia frente al departamento que actualmente responde del expediente.
+     *
+     * @param actor    cuenta revalidada
+     * @param incident expediente consultado
+     * @return true para la coordinación vigente del departamento responsable
+     */
+    public boolean coordinates(User actor, Incident incident) {
+        return incident.getAssignedDepartment() != null
+                && incidents.coordinates(actor.getId(), incident.getAssignedDepartment().getId());
+    }
+
+    /**
+     * Oculta la existencia de expedientes absorbidos o ajenos al ámbito de lectura.
+     *
+     * @return error 404 común para recursos ausentes y no visibles
+     */
+    private static ApiException missing() {
+        return new ApiException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incidencia no encontrada.");
     }
 
     /**
@@ -78,12 +99,4 @@ public class IncidentAccess {
         return roles.contains(RoleCode.ADMIN) || roles.contains(RoleCode.OPERATOR);
     }
 
-    /**
-     * Oculta existencia y falta de permisos mediante el mismo error.
-     *
-     * @return error público sin revelar la existencia del recurso
-     */
-    private static ApiException notFound() {
-        return new ApiException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incidencia no encontrada.");
-    }
 }

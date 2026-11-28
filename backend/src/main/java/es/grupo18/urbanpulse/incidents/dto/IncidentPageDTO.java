@@ -10,5 +10,5 @@ import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
  * @param data       página filtrada en SQL
  * @param pagination totales reales y página basada en 1
  */
-public record IncidentPageDTO(List<IncidentSummaryDTO> data, PageMetadata pagination) {
+public record IncidentPageDTO(List<IncidentDTO> data, PageMetadata pagination) {
 }

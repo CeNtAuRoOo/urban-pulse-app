@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
+import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 
@@ -14,41 +14,80 @@ import org.springframework.stereotype.Component;
 @Component
 public class DuplicateScorer {
 
+    /** Radio inclusivo aplicado a cada pareja de observaciones. */
     public static final double MAX_DISTANCE_METERS = 250.0;
+    /** Ventana que aporta puntuación temporal. */
     public static final Duration MAX_TIME_DIFFERENCE = Duration.ofHours(72);
     private static final double EARTH_RADIUS_METERS = 6_371_000.0;
 
+    /**
+     * Resultado de la heurística para una pareja elegible.
+     *
+     * @param score   similitud normalizada
+     * @param reasons factores explicables
+     */
     public record Score(double score, List<String> reasons) {
     }
 
     /**
-     * Calcula similitud espacial/temporal y añade categoría cuando ambas están disponibles.
+     * Calcula la similitud de una pareja de observaciones usando la misma fórmula que la consulta SQL.
+     *
+     * @param latA      latitud del origen
+     * @param lonA      longitud del origen
+     * @param timeA     instante del origen
+     * @param categoryA categoría del origen, si existe
+     * @param latB      latitud del destino
+     * @param lonB      longitud del destino
+     * @param timeB     instante del destino
+     * @param categoryB categoría del destino, si existe
+     * @param count     reportes no rechazados del destino
+     * @return puntuación y razones de la pareja
      */
-    public Score score(double latA, double lonA, Instant timeA, String categoryA, double latB, double lonB,
-            Instant timeB, String categoryB) {
+    public Score score(double latA, double lonA, Instant timeA, UUID categoryA, double latB, double lonB, Instant timeB,
+            UUID categoryB, long count) {
         double distance = distanceMeters(latA, lonA, latB, lonB);
-        Duration difference = Duration.between(timeA, timeB).abs();
-        if (distance > MAX_DISTANCE_METERS || difference.compareTo(MAX_TIME_DIFFERENCE) > 0) {
-            return new Score(0.0, List.of());
-        }
-        double spatial = 1.0 - distance / MAX_DISTANCE_METERS;
-        double temporal = 1.0 - (double) difference.toMillis() / MAX_TIME_DIFFERENCE.toMillis();
-        List<String> reasons = new ArrayList<>();
-        reasons.add("NEARBY_LOCATION");
-        reasons.add("CLOSE_IN_TIME");
-        double value;
-        if (categoryA != null && categoryB != null) {
-            boolean sameCategory = Objects.equals(categoryA, categoryB);
-            value = spatial * 0.6 + temporal * 0.3 + (sameCategory ? 0.1 : 0.0);
-            if (sameCategory)
-                reasons.add("SAME_CATEGORY");
-        } else {
-            value = spatial * (2.0 / 3.0) + temporal * (1.0 / 3.0);
-        }
-        return new Score(Math.max(0, Math.min(1, value)), List.copyOf(reasons));
+        if (distance > MAX_DISTANCE_METERS)
+            return new Score(0, List.of());
+        Duration elapsed = Duration.between(timeA, timeB).abs();
+        double hours = (elapsed.getSeconds() + elapsed.getNano() / 1_000_000_000d) / 3600d;
+        boolean known = categoryA != null && categoryB != null;
+        boolean same = categoryA != null && categoryA.equals(categoryB);
+        double d = 1 - distance / MAX_DISTANCE_METERS;
+        double t = Math.max(0, 1 - hours / MAX_TIME_DIFFERENCE.toHours());
+        double r = Math.min(count / 10.0, 1);
+        return new Score((known ? .54 * d + .27 * t : .60 * d + .30 * t) + (same ? .09 : 0) + .10 * r,
+                reasons(hours, same, count));
     }
 
-    /** Distancia geodésica Haversine en metros. */
+    /**
+     * Razones públicas correspondientes a la misma pareja que determinó la puntuación.
+     *
+     * @param hours diferencia temporal absoluta en horas
+     * @param same  coincidencia de categorías conocidas
+     * @param count número de reportes no rechazados
+     * @return factores presentes en la puntuación
+     */
+    public static List<String> reasons(double hours, boolean same, long count) {
+        List<String> reasons = new ArrayList<>();
+        reasons.add("NEARBY_LOCATION");
+        if (hours < MAX_TIME_DIFFERENCE.toHours())
+            reasons.add("CLOSE_IN_TIME");
+        if (same)
+            reasons.add("SAME_CATEGORY");
+        if (count > 0)
+            reasons.add("REPORT_SUPPORT");
+        return List.copyOf(reasons);
+    }
+
+    /**
+     * Distancia geodésica Haversine en metros.
+     *
+     * @param latA latitud del origen
+     * @param lonA longitud del origen
+     * @param latB latitud del destino
+     * @param lonB longitud del destino
+     * @return distancia en metros calculada sobre una esfera de radio medio
+     */
     static double distanceMeters(double latA, double lonA, double latB, double lonB) {
         double p1 = Math.toRadians(latA), p2 = Math.toRadians(latB);
         double dp = Math.toRadians(latB - latA), dl = Math.toRadians(lonB - lonA);

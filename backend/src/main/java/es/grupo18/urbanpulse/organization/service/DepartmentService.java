@@ -99,6 +99,10 @@ public class DepartmentService {
             department.setDescription(request.description());
         }
         if (request.active() != null) {
+            if (!request.active() && department.isActive() && departmentRepository.hasOpenIncidents(id)) {
+                throw new es.grupo18.urbanpulse.shared.error.ApiException(org.springframework.http.HttpStatus.CONFLICT,
+                        "DEPARTMENT_HAS_OPEN_INCIDENTS", "El departamento tiene incidencias abiertas.");
+            }
             department.setActive(request.active());
         }
         return persist(department);

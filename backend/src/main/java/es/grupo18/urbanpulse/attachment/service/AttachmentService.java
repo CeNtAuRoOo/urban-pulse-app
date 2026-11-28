@@ -10,6 +10,8 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -24,10 +26,13 @@ import es.grupo18.urbanpulse.audit.model.AuditEvent;
 import es.grupo18.urbanpulse.audit.repository.AuditEventRepository;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.incidents.service.IncidentAccess;
+import es.grupo18.urbanpulse.reports.model.Report;
+import es.grupo18.urbanpulse.reports.model.ReportStatus;
+import es.grupo18.urbanpulse.reports.service.ReportAccess;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 
 /**
- * Evidencias privadas: autorización por incidencia, límite coordinado en SQL y compensación S3.
+ * Evidencias privadas: autorización por reporte, límite coordinado en SQL y compensación S3.
  */
 @Service
 @RequiredArgsConstructor
@@ -35,7 +40,8 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 public class AttachmentService {
 
     private final AttachmentRepository attachments;
-    private final IncidentAccess access;
+    private final ReportAccess access;
+    private final IncidentAccess incidentAccess;
     private final ObjectStorageService storage;
     private final ImageSanitizer imageSanitizer;
     private final AttachmentMapper mapper;
@@ -43,12 +49,12 @@ public class AttachmentService {
     private final AuditEventRepository audit;
 
     /**
-     * Sanea y sube fuera de SQL; revalida y bloquea usuario → incidencia para confirmar. Suspende cualquier transacción
+     * Sanea y sube fuera de SQL; revalida y bloquea usuario → reporte para confirmar. Suspende cualquier transacción
      * del llamador para capturar también fallos de commit.
      *
      * @param actor       sujeto JWT
      * @param version     versión JWT
-     * @param incidentId  incidencia visible, solo REPORTED/AWAITING_INFORMATION para escritura
+     * @param reportId    reporte visible, solo REPORTED/AWAITING_INFORMATION para escritura
      * @param file        fotografía obligatoria, máximo 10 MiB
      * @param description texto nullable, máximo 300 puntos Unicode
      * @return metadatos confirmados, sin clave S3
@@ -56,10 +62,15 @@ public class AttachmentService {
      *                      imagen/texto inválido o 503 por almacenamiento no disponible
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public AttachmentDTO attachPhoto(UUID actor, long version, UUID incidentId, MultipartFile file,
-            String description) {
-        transactionTemplate.executeWithoutResult(
-                tx -> writable(access.visible(access.account(actor, version, false), incidentId, false)));
+    public AttachmentDTO attachPhoto(UUID actor, long version, UUID reportId, MultipartFile file, String description) {
+        readSnapshot().executeWithoutResult(tx -> {
+            User user = incidentAccess.account(actor, version, false);
+            Report report = access.visible(user, reportId, false);
+            if (!ReportAccess.canIdentifyReporter(user, report)) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "El permiso departamental es de lectura.");
+            }
+            writable(report);
+        });
         if (file == null)
             throw new ApiException(HttpStatus.BAD_REQUEST, "MISSING_ATTACHMENT", "Debe proporcionar una fotografía.");
         if (file.getSize() > ImageSanitizer.MAX_BYTES)
@@ -88,17 +99,17 @@ public class AttachmentService {
         }
         try {
             return transactionTemplate.execute(tx -> {
-                User user = access.account(actor, version, true);
-                var incident = access.visible(user, incidentId, true);
-                writable(incident);
-                if (attachments.countByIncident_IdAndDeletedAtIsNull(incidentId) >= 5) {
+                User user = incidentAccess.account(actor, version, true);
+                var report = access.visible(user, reportId, true);
+                writable(report);
+                if (attachments.countByReport_IdAndDeletedAtIsNull(reportId) >= 5) {
                     throw new ApiException(HttpStatus.CONFLICT, "ATTACHMENT_LIMIT_REACHED",
-                            "La incidencia ya tiene cinco evidencias activas.");
+                            "El reporte ya tiene cinco evidencias activas.");
                 }
                 Attachment saved = attachments.saveAndFlush(
-                        Attachment.create(incident, user, filename, type, key, sanitized.length, description));
+                        Attachment.create(report, user, filename, type, key, sanitized.length, description));
                 record(user, saved, "ATTACHMENT_CREATED");
-                return mapper.toDTO(saved, incident.getReporter().getId());
+                return mapper.toDTO(saved, report.getReporter().getId());
             });
         } catch (RuntimeException failure) {
             try {
@@ -117,17 +128,16 @@ public class AttachmentService {
     /**
      * Lista solo evidencias activas después de revalidar acceso al padre.
      *
-     * @param actor      sujeto JWT
-     * @param version    versión JWT
-     * @param incidentId incidencia visible
+     * @param actor    sujeto JWT
+     * @param version  versión JWT
+     * @param reportId reporte visible
      * @return hasta cinco metadatos activos, createdAt DESC e id DESC
      * @throws ApiException 401/403/404 según cuenta y visibilidad
      */
-    @Transactional(readOnly = true)
-    public List<AttachmentDTO> getAttachments(UUID actor, long version, UUID incidentId) {
-        UUID reporterId = access.visible(access.account(actor, version, false), incidentId, false).getReporter()
-                .getId();
-        return attachments.findByIncident_IdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(incidentId).stream()
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<AttachmentDTO> getAttachments(UUID actor, long version, UUID reportId) {
+        UUID reporterId = access.visibleReporter(incidentAccess.account(actor, version, false), reportId);
+        return attachments.findByReport_IdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(reportId).stream()
                 .map(attachment -> mapper.toDTO(attachment, reporterId)).toList();
     }
 
@@ -136,16 +146,15 @@ public class AttachmentService {
      *
      * @param actor        sujeto JWT
      * @param version      versión JWT
-     * @param incidentId   incidencia visible
-     * @param attachmentId evidencia de esa incidencia
+     * @param reportId     reporte visible
+     * @param attachmentId evidencia de esa reporte
      * @return metadatos activos
      * @throws ApiException 401/403 por cuenta, 404 por acceso, pareja incorrecta o baja
      */
-    @Transactional(readOnly = true)
-    public AttachmentDTO getAttachment(UUID actor, long version, UUID incidentId, UUID attachmentId) {
-        UUID reporterId = access.visible(access.account(actor, version, false), incidentId, false).getReporter()
-                .getId();
-        return mapper.toDTO(findActive(incidentId, attachmentId), reporterId);
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AttachmentDTO getAttachment(UUID actor, long version, UUID reportId, UUID attachmentId) {
+        UUID reporterId = access.visibleReporter(incidentAccess.account(actor, version, false), reportId);
+        return mapper.toDTO(findActive(reportId, attachmentId), reporterId);
     }
 
     /**
@@ -153,17 +162,16 @@ public class AttachmentService {
      *
      * @param actor        sujeto JWT
      * @param version      versión JWT
-     * @param incidentId   incidencia visible
-     * @param attachmentId evidencia activa de esa incidencia
+     * @param reportId     reporte visible
+     * @param attachmentId evidencia activa de esa reporte
      * @return binario acotado y cabeceras confiables de metadatos
      * @throws ApiException 401/403/404 por acceso; 503 por fallo/inconsistencia de almacenamiento
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public AttachmentContent getAttachmentContent(UUID actor, long version, UUID incidentId, UUID attachmentId) {
-        var download = transactionTemplate.execute(tx -> {
-            UUID reporterId = access.visible(access.account(actor, version, false), incidentId, false).getReporter()
-                    .getId();
-            var attachment = findActive(incidentId, attachmentId);
+    public AttachmentContent getAttachmentContent(UUID actor, long version, UUID reportId, UUID attachmentId) {
+        var download = readSnapshot().execute(tx -> {
+            UUID reporterId = access.visibleReporter(incidentAccess.account(actor, version, false), reportId);
+            var attachment = findActive(reportId, attachmentId);
             return new Download(attachment.getStorageKey(), mapper.toDTO(attachment, reporterId));
         });
         try {
@@ -178,21 +186,29 @@ public class AttachmentService {
         }
     }
 
+    /** @return transacción de lectura coherente para autorizar y cargar los metadatos antes de contactar S3 */
+    private TransactionTemplate readSnapshot() {
+        var snapshot = new TransactionTemplate(transactionTemplate.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        return snapshot;
+    }
+
     /**
-     * Baja lógica y auditoría atómicas; conserva el objeto, las relaciones y el estado de incidencia.
+     * Baja lógica y auditoría atómicas; conserva el objeto, las relaciones y el estado de reporte.
      *
      * @param actor        sujeto JWT
      * @param version      versión JWT
-     * @param incidentId   incidencia visible
-     * @param attachmentId evidencia activa de esa incidencia
+     * @param reportId     reporte visible
+     * @param attachmentId evidencia activa de esa reporte
      * @throws ApiException 401/403/404 por acceso; 409 por estado congelado; repetir una baja devuelve 404
      */
     @Transactional
-    public void deleteAttachment(UUID actor, long version, UUID incidentId, UUID attachmentId) {
-        User user = access.account(actor, version, true);
-        var incident = access.visible(user, incidentId, true);
-        Attachment attachment = findActive(incidentId, attachmentId);
-        writable(incident);
+    public void deleteAttachment(UUID actor, long version, UUID reportId, UUID attachmentId) {
+        User user = incidentAccess.account(actor, version, true);
+        var report = access.visible(user, reportId, true);
+        Attachment attachment = findActive(reportId, attachmentId);
+        writable(report);
         attachment.markAsDeleted();
         attachments.flush();
         record(user, attachment, "ATTACHMENT_DELETED");
@@ -201,13 +217,12 @@ public class AttachmentService {
     /**
      * Congela las escrituras ordinarias después de revisión definitiva, sin excepción administrativa.
      *
-     * @param incident incidencia previamente autorizada y bloqueada al confirmar
+     * @param report reporte previamente autorizada y bloqueada al confirmar
      * @throws ApiException 409 si las evidencias están congeladas
      */
-    private static void writable(es.grupo18.urbanpulse.incidents.model.Incident incident) {
-        var status = incident.getStatus();
-        if (status != es.grupo18.urbanpulse.incidents.model.IncidentStatus.REPORTED
-                && status != es.grupo18.urbanpulse.incidents.model.IncidentStatus.AWAITING_INFORMATION) {
+    private static void writable(Report report) {
+        var status = report.getStatus();
+        if (status != ReportStatus.REPORTED && status != ReportStatus.AWAITING_INFORMATION) {
             throw new ApiException(HttpStatus.CONFLICT, "ATTACHMENTS_FROZEN", "Las evidencias están congeladas.");
         }
     }
@@ -215,12 +230,12 @@ public class AttachmentService {
     /**
      * Resuelve la pareja de identificadores y oculta evidencias eliminadas.
      *
-     * @param incidentId padre
-     * @param id         evidencia
+     * @param reportId padre
+     * @param id       evidencia
      * @return evidencia activa de ese padre
      */
-    private Attachment findActive(UUID incidentId, UUID id) {
-        return attachments.findByIdAndIncident_IdAndDeletedAtIsNull(id, incidentId).orElseThrow(
+    private Attachment findActive(UUID reportId, UUID id) {
+        return attachments.findByIdAndReport_IdAndDeletedAtIsNull(id, reportId).orElseThrow(
                 () -> new ApiException(HttpStatus.NOT_FOUND, "ATTACHMENT_NOT_FOUND", "Evidencia no encontrada."));
     }
 
@@ -234,7 +249,7 @@ public class AttachmentService {
     private void record(User actor, Attachment attachment, String action) {
 
         audit.saveAndFlush(new AuditEvent(actor, action, "ATTACHMENT", attachment.getId().toString(),
-                Map.of("incidentId", attachment.getIncidentId().toString()),
+                Map.of("reportId", attachment.getReportId().toString()),
                 attachment.getDeletedAt() == null ? attachment.getCreatedAt() : attachment.getDeletedAt()));
     }
 

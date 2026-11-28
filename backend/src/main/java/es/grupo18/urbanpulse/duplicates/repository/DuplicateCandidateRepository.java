@@ -1,79 +1,82 @@
 package es.grupo18.urbanpulse.duplicates.repository;
 
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
 
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import es.grupo18.urbanpulse.duplicates.dto.DuplicateCandidateDTO;
 import es.grupo18.urbanpulse.duplicates.service.DuplicateScorer;
-import es.grupo18.urbanpulse.incidents.model.Incident;
 
-/**
- * Selección completa en SQL; solo las veinte mejores proyecciones cruzan JDBC.
- */
+/** Ranking provincial o internacional sin límites temporales. Los índices geográficos preseleccionan pares. */
 @Repository
 public class DuplicateCandidateRepository {
 
-    private final NamedParameterJdbcTemplate jdbc;
+    private final JdbcTemplate jdbc;
 
+    /**
+     * Configura el plazo JDBC exclusivamente para el ranking.
+     *
+     * @param source conexiones al catálogo PostgreSQL/PostGIS
+     */
     public DuplicateCandidateRepository(DataSource source) {
-        var template = new JdbcTemplate(source);
-        template.setQueryTimeout(5);
-        jdbc = new NamedParameterJdbcTemplate(template);
+        jdbc = new JdbcTemplate(source);
+        jdbc.setQueryTimeout(5);
     }
 
     /**
-     * La banda de latitud es conservadora en toda la esfera, incluso polos y antimeridiano. Haversine decide la
-     * distancia final; ningún LIMIT precede al filtro y ranking. El índice temporal existente acota el intervalo
-     * inicial.
+     * Selecciona la mejor pareja de observaciones de cada destino dentro del radio Haversine.
+     *
+     * @param reportId origen ya autorizado
+     * @return destinos ordenados con el recuento real de reportes no rechazados
      */
-    public List<Candidate> bestCandidates(Incident source) {
-        var point = source.getLocation().getCoordinates();
-        var args = new MapSqlParameterSource().addValue("id", source.getId())
-                .addValue("time", Timestamp.from(source.getCreatedAt()))
-                .addValue("since", Timestamp.from(source.getCreatedAt().minus(DuplicateScorer.MAX_TIME_DIFFERENCE)))
-                .addValue("until", Timestamp.from(source.getCreatedAt().plus(DuplicateScorer.MAX_TIME_DIFFERENCE)))
-                .addValue("lat", point.getLatitude()).addValue("lon", point.getLongitude())
-                .addValue("band", Math.toDegrees(250.0 / 6_371_000.0) + 1e-10).addValue("category",
-                        source.getCategory() == null ? null : source.getCategory().getName(), java.sql.Types.VARCHAR);
-        return jdbc.query("""
-                WITH nearby AS MATERIALIZED (
-                    SELECT i.id, i.latitude, i.longitude, i.created_at, c.name AS category,
-                        least(1.0, greatest(0.0,
-                            power(sin(radians(i.latitude - :lat) / 2), 2)
-                            + cos(radians(:lat)) * cos(radians(i.latitude))
-                            * power(sin(radians(i.longitude - :lon) / 2), 2))) AS haversine,
-                        floor(abs(extract(epoch FROM (i.created_at - :time))) * 1000) / 259200000.0 AS age
-                    FROM incidents i LEFT JOIN categories c ON c.id = i.category_id
-                    WHERE i.id <> :id AND i.created_at BETWEEN :since AND :until
-                        AND i.latitude BETWEEN :lat - :band AND :lat + :band
-                        AND NOT EXISTS (SELECT 1 FROM duplicate_links d
-                            WHERE (d.incident_id = :id AND d.candidate_incident_id = i.id)
-                               OR (d.candidate_incident_id = :id AND d.incident_id = i.id))
-                ), measured AS MATERIALIZED (
-                    SELECT *, 12742000.0 * atan2(sqrt(haversine), sqrt(1 - haversine)) AS distance
-                    FROM nearby
-                ), scored AS (
-                    SELECT *, CASE WHEN category IS NOT NULL AND :category IS NOT NULL
-                        THEN (1 - distance / 250.0) * 0.6 + (1 - age) * 0.3
-                            + CASE WHEN category = :category THEN 0.1 ELSE 0 END
-                        ELSE (1 - distance / 250.0) * (2.0 / 3.0) + (1 - age) * (1.0 / 3.0)
-                        END AS score
-                    FROM measured WHERE distance <= 250.0
-                )
-                SELECT id, latitude, longitude, created_at, category FROM scored
-                ORDER BY score DESC, id ASC LIMIT 20
-                """, args, (rs, n) -> new Candidate(rs.getObject("id", UUID.class), rs.getDouble("latitude"),
-                rs.getDouble("longitude"), rs.getTimestamp("created_at").toInstant(), rs.getString("category")));
-    }
-
-    public record Candidate(UUID id, double latitude, double longitude, Instant createdAt, String category) {
+    public List<DuplicateCandidateDTO> find(UUID reportId) {
+        return jdbc.query(
+                """
+                        with origin as (
+                            select r.id,r.incident_id,r.latitude,r.longitude,r.created_at,i.category_id
+                            from reports r join incidents i on i.id=r.incident_id where r.id=?
+                        ), sources as (
+                            select latitude,longitude,created_at,incident_id,category_id from origin
+                            union select i.latitude,i.longitude,i.created_at,i.id,i.category_id from origin o join incidents i on i.id=o.incident_id
+                        ), pairs as (
+                            select d.*,s.category_id as source_category,
+                                abs(extract(epoch from d.observed_at-s.created_at))/3600.0 as hours,
+                                least(1.0,greatest(0.0,power(sin(radians(d.lat-s.latitude)/2),2)
+                                    +cos(radians(s.latitude))*cos(radians(d.lat))*power(sin(radians(d.lon-s.longitude)/2),2))) as a
+                            from sources s cross join lateral (
+                                select i.id,i.id as obs,i.category_id,i.latitude as lat,i.longitude as lon,i.created_at as observed_at
+                                from incidents i where i.id<>s.incident_id and i.merged_into_id is null and i.status not in ('RESOLVED','CLOSED')
+                                  and ST_DWithin(ST_SetSRID(ST_MakePoint(i.longitude,i.latitude),4326)::geography,
+                                      ST_SetSRID(ST_MakePoint(s.longitude,s.latitude),4326)::geography,251,false)
+                                union all
+                                select i.id,r.id,i.category_id,r.latitude,r.longitude,r.created_at from reports r join incidents i on i.id=r.incident_id
+                                where r.status<>'REJECTED' and i.id<>s.incident_id and i.merged_into_id is null and i.status not in ('RESOLVED','CLOSED')
+                                  and ST_DWithin(ST_SetSRID(ST_MakePoint(r.longitude,r.latitude),4326)::geography,
+                                      ST_SetSRID(ST_MakePoint(s.longitude,s.latitude),4326)::geography,251,false)
+                            ) d
+                        ), eligible as materialized (
+                            select p.*,m.distance from pairs p cross join lateral
+                            (select 12742000.0*atan2(sqrt(a),sqrt(1-a)) as distance) m where m.distance<=250
+                        ), support as (
+                            select k.id,count(r.id) as n from (select distinct id from eligible) k left join reports r
+                              on r.incident_id=k.id and r.status<>'REJECTED' group by k.id
+                        ), ranked as (
+                            select e.*,n,category_id=source_category as same,
+                              (case when category_id is null or source_category is null then .60 else .54 end)*(1-distance/250)
+                              +(case when category_id is null or source_category is null then .30 else .27 end)*greatest(0,1-hours/72)
+                              +(case when category_id=source_category then .09 else 0 end)+.10*least(n/10.0,1) as score
+                            from eligible e join support using(id)
+                        ), best as (
+                            select distinct on(id) * from ranked order by id,score desc,distance,hours,obs
+                        ) select * from best order by score desc,id limit 20
+                        """,
+                (rs, n) -> new DuplicateCandidateDTO(rs.getObject("id", UUID.class), rs.getDouble("score"),
+                        rs.getDouble("distance"), rs.getDouble("hours"), rs.getLong("n"),
+                        DuplicateScorer.reasons(rs.getDouble("hours"), rs.getBoolean("same"), rs.getLong("n"))),
+                reportId);
     }
 }

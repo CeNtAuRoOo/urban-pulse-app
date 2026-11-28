@@ -40,7 +40,7 @@ class MapQueryServiceTest {
         assertThat(publicItem.canAccessPrivateDetail()).isFalse();
         assertThat(publicItem.coordinatePrecision()).isEqualTo("APPROXIMATE");
         assertThat(publicItem.title()).isEqualTo("Incidencia " + publicItem.incidentId());
-        assertThat(((MapFeatureDTO.IncidentFeature) result.items().get(2)).canAccessPrivateDetail()).isTrue();
+        assertThat(((MapFeatureDTO.IncidentFeature) result.items().get(2)).canAccessPrivateDetail()).isFalse();
     }
 
     @Test
@@ -64,7 +64,7 @@ class MapQueryServiceTest {
     }
 
     private MapIncidentRepository.Row row(long count, boolean exact) {
-        return new MapIncidentRepository.Row("g1:8:0:0", count, UUID.randomUUID(), null, null, IncidentStatus.REPORTED,
-                null, Instant.parse("2026-11-10T10:00:00Z"), exact, 36.72, -4.42);
+        return new MapIncidentRepository.Row("g1:8:0:0", count, UUID.randomUUID(), null, null, IncidentStatus.PENDING,
+                null, Instant.parse("2026-11-10T10:00:00Z"), exact, access.global(), 36.72, -4.42);
     }
 }

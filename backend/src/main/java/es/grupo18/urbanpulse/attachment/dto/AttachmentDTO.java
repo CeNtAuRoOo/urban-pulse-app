@@ -10,7 +10,7 @@ import java.util.UUID;
  * No expone la clave interna de almacenamiento ni URLs del bucket privado.
  *
  * @param id               identificador único de la evidencia
- * @param incidentId       identificador de la incidencia asociada
+ * @param reportId         identificador del reporte asociado
  * @param originalFilename nombre original del archivo
  * @param contentType      tipo MIME de la fotografía
  * @param sizeBytes        tamaño del archivo en bytes
@@ -19,6 +19,6 @@ import java.util.UUID;
  * @param createdAt        fecha de creación de la evidencia
  * @param description      descripción opcional; se serializa null si está ausente
  */
-public record AttachmentDTO(UUID id, UUID incidentId, String originalFilename, String contentType, long sizeBytes,
+public record AttachmentDTO(UUID id, UUID reportId, String originalFilename, String contentType, long sizeBytes,
         UUID uploadedBy, Instant createdAt, String description) {
 }

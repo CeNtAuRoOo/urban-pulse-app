@@ -147,10 +147,12 @@ class StaffInvitationPostgresIT {
     void setup() {
         jdbc.execute("""
                 TRUNCATE TABLE
-                    duplicate_links,
-                    incident_information_responses,
-                    status_changes,
-                    incident_reviews,
+                    reports,
+                    report_information_responses,
+                    report_status_changes,
+                    report_reviews,
+                    department_referrals,
+                    incident_status_changes,
                     priority_decisions,
                     incidents,
                     attachments,

@@ -22,9 +22,24 @@ import es.grupo18.urbanpulse.maps.service.MapVisibilityPolicy.Access;
 @Repository
 public class MapIncidentRepository {
 
+    /** Mayor precisión autorizada por pertenencia vigente o titularidad validada. */
+    private static final String EXACT_SCOPE = """
+            (exists (select 1 from reports own where own.incident_id = i.id
+                      and own.reporter_user_id = :actor and own.status = 'VALIDATED')
+             or exists (select 1 from department_memberships m join departments d on d.id = m.department_id
+                        where m.department_id = i.assigned_department_id and d.active and m.left_at is null
+                          and m.user_id = :actor and m.role_code = 'DEPARTMENT_COORDINATOR'))
+            """;
+
+    /** Máximo de elementos gráficos por respuesta, sin contar el centinela. */
     public static final int MAX_FEATURES = 1000;
     private final NamedParameterJdbcTemplate jdbc;
 
+    /**
+     * Configura el límite de tiempo exclusivamente para las consultas de Mapas.
+     *
+     * @param dataSource origen PostgreSQL de la aplicación
+     */
     public MapIncidentRepository(DataSource dataSource) {
         // Dedicated template: never change timeout/maxRows for other modules.
         var template = new JdbcTemplate(dataSource);
@@ -32,10 +47,18 @@ public class MapIncidentRepository {
         jdbc = new NamedParameterJdbcTemplate(template);
     }
 
+    /**
+     * Agrupa por la posición autorizada tras aplicar límites, filtros y derechos vigentes.
+     *
+     * @param query  área, zoom y filtros de clasificación
+     * @param access identidad y facultad de acceso global comprobadas en la transacción
+     * @return una fila por marcador o grupo, con un posible elemento centinela
+     */
     public List<Row> find(MapQuery query, Access access) {
-        var args = new MapSqlParameterSource().addValue("actor", access.actor()).addValue("minLat", query.minLat())
-                .addValue("minLon", query.minLon()).addValue("maxLat", query.maxLat())
-                .addValue("maxLon", query.maxLon()).addValue("cell", query.cellMeters()).addValue("zoom", query.zoom());
+        var args = new MapSqlParameterSource().addValue("actor", access.actor()).addValue("global", access.global())
+                .addValue("minLat", query.minLat()).addValue("minLon", query.minLon())
+                .addValue("maxLat", query.maxLat()).addValue("maxLon", query.maxLon())
+                .addValue("cell", query.cellMeters()).addValue("zoom", query.zoom());
         String filters = "";
         if (query.status() != null) {
             filters += " AND i.status = :status";
@@ -45,8 +68,8 @@ public class MapIncidentRepository {
             filters += " AND i.category_id = :category";
             args.addValue("category", query.categoryId());
         }
-        String exactScope = access.global() ? "true" : "i.reporter_user_id = :actor";
-        String exact = branch("map_xy_v1(i.latitude, i.longitude)", exactScope, filters, true);
+        String exactScope = access.global() ? "true" : EXACT_SCOPE;
+        String exact = exactMarkers(exactScope, filters);
         String publicCtes = access.global() ? "" : publicCells(filters);
         String visible = access.global() ? exact : exact + """
                  UNION ALL
@@ -69,20 +92,24 @@ public class MapIncidentRepository {
                 )
                 SELECT g.bucket, g.incident_count, v.id, v.category_id, c.name AS category_name,
                     v.status, v.priority, v.created_at, v.exact,
+                    (:global or exists(select from incidents i join department_memberships m on m.department_id=i.assigned_department_id
+                          join departments d on d.id=m.department_id where i.id=v.id and d.active and m.left_at is null
+                          and m.user_id=:actor and m.role_code='DEPARTMENT_COORDINATOR')) as can_read,
                     CASE WHEN v.exact THEN v.latitude ELSE map_lat_v1(v.p) END AS latitude,
                     CASE WHEN v.exact THEN v.longitude ELSE map_lon_v1(v.p) END AS longitude
                 FROM groups g JOIN visible v ON v.id = g.representative
                 LEFT JOIN categories c ON c.id = v.category_id
                 ORDER BY g.bucket COLLATE "C"
                 LIMIT 1001
-                """.formatted(publicCtes, visible);
+                """
+                .formatted(publicCtes, visible);
         return jdbc.query(sql, args,
                 (rs, n) -> new Row(rs.getString("bucket"), rs.getLong("incident_count"), rs.getObject("id", UUID.class),
                         rs.getObject("category_id", UUID.class), rs.getString("category_name"),
                         IncidentStatus.valueOf(rs.getString("status")),
                         rs.getString("priority") == null ? null : IncidentPriority.valueOf(rs.getString("priority")),
-                        rs.getTimestamp("created_at").toInstant(), rs.getBoolean("exact"), rs.getDouble("latitude"),
-                        rs.getDouble("longitude")));
+                        rs.getTimestamp("created_at").toInstant(), rs.getBoolean("exact"), rs.getBoolean("can_read"),
+                        rs.getDouble("latitude"), rs.getDouble("longitude")));
     }
 
     /**
@@ -103,9 +130,9 @@ public class MapIncidentRepository {
                         floor((map_xy_v1(i.latitude, i.longitude))[0] / 100)::bigint AS privacy_x,
                         floor((map_xy_v1(i.latitude, i.longitude))[1] / 100)::bigint AS privacy_y
                     FROM incidents i
-                    WHERE i.reporter_user_id <> :actor
-                        AND EXISTS (SELECT 1 FROM incident_reviews r
-                            WHERE r.incident_id = i.id AND r.decision = 'VALIDATE')
+                    WHERE i.merged_into_id IS NULL AND NOT %s
+                        AND EXISTS (SELECT 1 FROM reports r
+                            WHERE r.incident_id = i.id AND r.status = 'VALIDATED')
                         AND map_in_malaga_v1(i.latitude, i.longitude)
                         AND map_xy_v1(i.latitude, i.longitude) <@ box(
                             map_xy_v1(:minLat, :minLon) - point(150, 150),
@@ -120,24 +147,46 @@ public class MapIncidentRepository {
                     SELECT privacy_x, privacy_y, map_public_point_v1(latitude, longitude) AS p
                     FROM public_representatives
                 ),
-                """.formatted(filters);
-    }
-
-    private static String branch(String point, String scope, String filters, boolean exact) {
-        // These strings are internal constants. All user input is bound through named
-        // parameters.
-        return "SELECT i.id, i.category_id, i.status, i.priority, i.created_at, " + exact + " AS exact, "
-                + (exact ? "i.latitude, i.longitude, " : "NULL::float8 AS latitude, NULL::float8 AS longitude, ")
-                + point + " AS p FROM incidents i WHERE (" + scope + ") "
-                + "AND map_in_malaga_v1(i.latitude, i.longitude) AND " + point
-                + " <@ box(map_xy_v1(:minLat, :minLon), map_xy_v1(:maxLat, :maxLon))" + filters;
+                """.formatted(EXACT_SCOPE, filters);
     }
 
     /**
-     * Coordinates in this projection are already authorized; no original title or personal fields.
+     * Selecciona las ubicaciones operativas autorizadas dentro del viewport.
+     *
+     * @param scope   predicado interno de acceso global, coordinación o titularidad validada
+     * @param filters filtros internos de clasificación con valores enlazados
+     * @return consulta de marcadores exactos, uno por expediente operativo
+     */
+    private static String exactMarkers(String scope, String filters) {
+        return """
+                SELECT i.id, i.category_id, i.status, i.priority, i.created_at, true AS exact,
+                       i.latitude, i.longitude, map_xy_v1(i.latitude, i.longitude) AS p
+                FROM incidents i
+                WHERE i.merged_into_id IS NULL AND (%s)
+                  AND map_in_malaga_v1(i.latitude, i.longitude)
+                  AND map_xy_v1(i.latitude, i.longitude) <@ box(map_xy_v1(:minLat, :minLon), map_xy_v1(:maxLat, :maxLon))
+                """
+                .formatted(scope) + filters;
+    }
+
+    /**
+     * Fila espacial que contiene exclusivamente las coordenadas autorizadas del representante.
+     *
+     * @param bucket        clave de agrupación
+     * @param incidentCount expedientes visibles del grupo
+     * @param id            UUID del representante
+     * @param categoryId    categoría del representante
+     * @param categoryName  nombre visible de la categoría
+     * @param status        estado operativo
+     * @param priority      prioridad vigente
+     * @param createdAt     fecha de alta del expediente
+     * @param canRead       acceso al expediente por ámbito global o coordinación vigente
+     * @param exact         permiso para ver la posición operativa exacta
+     * @param latitude      latitud visible
+     * @param longitude     longitud visible
      */
     public record Row(String bucket, long incidentCount, UUID id, UUID categoryId, String categoryName,
-            IncidentStatus status, IncidentPriority priority, Instant createdAt, boolean exact, double latitude,
-            double longitude) {
+            IncidentStatus status, IncidentPriority priority, Instant createdAt, boolean exact, boolean canRead,
+            double latitude, double longitude) {
     }
 }

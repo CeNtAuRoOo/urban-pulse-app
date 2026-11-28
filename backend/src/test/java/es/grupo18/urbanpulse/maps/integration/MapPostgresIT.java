@@ -5,9 +5,11 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -77,7 +79,7 @@ class MapPostgresIT {
     ProcessingService processing;
     @Autowired
     JsonMapper json;
-    @org.springframework.beans.factory.annotation.Value("${local.server.port}")
+    @Value("${local.server.port}")
     int port;
     @MockitoBean
     EmailSender emailSender;
@@ -88,7 +90,7 @@ class MapPostgresIT {
     @BeforeEach
     void cleanIncidents() {
         jdbc.execute(
-                "truncate duplicate_links, incident_information_responses, attachments, status_changes, incident_reviews, priority_decisions, incidents, audit_events");
+                "truncate department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
     }
 
     @Test
@@ -124,19 +126,23 @@ class MapPostgresIT {
     }
 
     @Test
-    void publicationRequiresActualValidateHistoryAndSurvivesLaterStatuses() {
+    void publicationNeedsAValidatedMemberEvenInLaterOperationalStates() {
         UUID author = account(null), reader = account(null), operator = account("OPERATOR");
-        UUID own = incident(reader, 36.7213, -4.4214, "REPORTED", null);
+        incident(reader, 36.7213, -4.4214, "REPORTED", null);
         incident(author, 36.7213, -4.4214, "REPORTED", null);
         incident(author, 36.7213, -4.4214, "REJECTED", null);
-        incident(author, 36.7213, -4.4214, "RESOLVED", null); // state alone is not evidence
-        UUID published = incident(author, 36.7213, -4.4214, "CLOSED", null);
+        UUID resolved = incident(author, 36.7213, -4.4214, "REPORTED", null);
+        setOperationalStatus(resolved, IncidentStatus.RESOLVED);
+        UUID published = incident(author, 36.7213, -4.4214, "REPORTED", null);
+        setOperationalStatus(published, IncidentStatus.CLOSED);
         validate(published, operator);
-        validate(published, operator); // EXISTS must not double-count reviews
+        addReport(published, reader, "REPORTED");
         var result = maps.find(reader, 0, CLOSE);
-        assertThat(result.totalIncidents()).isEqualTo(2);
+        assertThat(result.totalIncidents()).isEqualTo(1);
         assertThat(result.items()).extracting(i -> ((MapFeatureDTO.IncidentFeature) i).incidentId())
-                .containsExactlyInAnyOrder(own, published);
+                .containsExactly(published);
+        assertThat(((MapFeatureDTO.IncidentFeature) result.items().getFirst()).coordinatePrecision())
+                .isEqualTo("APPROXIMATE");
         assertThat(maps.find(operator, 0, CLOSE).totalIncidents()).isEqualTo(5);
     }
 
@@ -153,37 +159,37 @@ class MapPostgresIT {
             var request = new ReviewRequest();
             request.setDecision(ReviewDecision.REQUEST_INFORMATION);
             request.setReason("Motivo interno de integración");
-            request.setExpectedIncidentVersion(cycle * 2);
-            processing.review(operator, 0, id, request);
+            request.setExpectedReportVersion(cycle * 2);
+            processing.review(operator, 0, member(id), request);
             var awaiting = new MapQuery(CLOSE.minLat(), CLOSE.minLon(), CLOSE.maxLat(), CLOSE.maxLon(), CLOSE.zoom(),
-                    IncidentStatus.AWAITING_INFORMATION, null);
+                    IncidentStatus.PENDING, null);
             assertThat(maps.find(reader, 0, CLOSE).totalIncidents()).isZero();
-            for (UUID privileged : List.of(author, operator, admin)) {
+            for (UUID privileged : List.of(operator, admin)) {
                 var marker = (MapFeatureDTO.IncidentFeature) maps.find(privileged, 0, awaiting).items().getFirst();
                 assertThat(marker.coordinates()).isEqualTo(exact);
                 assertThat(marker.coordinatePrecision()).isEqualTo("EXACT");
                 assertThat(marker.canAccessPrivateDetail()).isTrue();
             }
-            mvc.perform(request(CLOSE).param("status", "AWAITING_INFORMATION").header("Authorization", bearer(author)))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalIncidents").value(1));
-            processing.respond(author, 0, id,
+            mvc.perform(request(CLOSE).param("status", "PENDING").header("Authorization", bearer(author)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalIncidents").value(0));
+            processing.respond(author, 0, member(id),
                     new InformationResponseRequest("Respuesta privada de integración", cycle * 2 + 1));
             assertThat(maps.find(reader, 0, CLOSE).totalIncidents()).isZero();
-            assertThat(((MapFeatureDTO.IncidentFeature) maps.find(author, 0, CLOSE).items().getFirst()).status())
-                    .isEqualTo(IncidentStatus.REPORTED);
+            assertThat(maps.find(author, 0, CLOSE).items()).isEmpty();
         }
         var finalReview = new ReviewRequest();
         finalReview.setDecision(ReviewDecision.valueOf(decision));
-        finalReview.setExpectedIncidentVersion(4L);
-        if (decision.equals("VALIDATE"))
+        finalReview.setExpectedReportVersion(4L);
+        if (decision.equals("VALIDATE")) {
             finalReview.setCategoryId(category);
-        else
+            finalReview.setExpectedIncidentVersion(4L);
+        } else
             finalReview.setReason("Motivo interno de rechazo");
-        processing.review(operator, 0, id, finalReview);
-        assertThat(jdbc.queryForObject("select count(*) from incident_reviews where incident_id=?", Long.class, id))
+        processing.review(operator, 0, member(id), finalReview);
+        assertThat(jdbc.queryForObject("select count(*) from report_reviews where report_id=?", Long.class, member(id)))
                 .isEqualTo(3);
-        assertThat(jdbc.queryForObject("select count(*) from incident_information_responses where incident_id=?",
-                Long.class, id)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from report_information_responses where report_id=?",
+                Long.class, member(id))).isEqualTo(2);
         var publicResult = maps.find(reader, 0, CLOSE);
         assertThat(publicResult.totalIncidents()).isEqualTo(decision.equals("VALIDATE") ? 1 : 0);
         if (decision.equals("VALIDATE")) {
@@ -194,12 +200,20 @@ class MapPostgresIT {
             assertThat(maps.find(reader, 0, PROVINCE).items()).containsExactly(marker);
             assertThat(json.writeValueAsString(publicResult)).doesNotContain("Título privado", "Descripción privada",
                     "Motivo interno", "Respuesta privada", "reviewedBy", "reporter");
+            mvc.perform(get("/api/v1/incidents/" + id).header("Authorization", bearer(reader)))
+                    .andExpect(status().isNotFound());
             for (String suffix : List.of("", "/attachments", "/review-outcome", "/information-responses")) {
-                mvc.perform(get("/api/v1/incidents/" + id + suffix).header("Authorization", bearer(reader)))
+                mvc.perform(get("/api/v1/reports/" + member(id) + suffix).header("Authorization", bearer(reader)))
                         .andExpect(status().isNotFound());
             }
         }
-        assertThat(maps.find(author, 0, CLOSE).items().getFirst().coordinates()).isEqualTo(exact);
+        if (decision.equals("VALIDATE")) {
+            var own = (MapFeatureDTO.IncidentFeature) maps.find(author, 0, CLOSE).items().getFirst();
+            assertThat(own.coordinates()).isEqualTo(exact);
+            assertThat(own.canAccessPrivateDetail()).isFalse();
+        } else {
+            assertThat(maps.find(author, 0, CLOSE).items()).isEmpty();
+        }
     }
 
     @ParameterizedTest
@@ -233,13 +247,22 @@ class MapPostgresIT {
         incident(author, 36.7213, -4.4214, "REPORTED", null);
         UUID published = incident(author, 36.7214, -4.4213, "VALIDATED", null);
         validate(published, operator);
-        UUID own = incident(staff, 36.7213, -4.4214, "REJECTED", null);
+        incident(staff, 36.7213, -4.4214, "REJECTED", null);
+        UUID category = jdbc.queryForObject("insert into categories(name) values(?) returning id", UUID.class,
+                "Coord " + department);
+        jdbc.update("update incidents set assigned_department_id=?,category_id=?,priority='HIGH',"
+                + "status='ASSIGNED_TO_DEPARTMENT' where id=?", department, category, published);
         var items = maps.find(staff, 0, CLOSE).items();
-        assertThat(items).hasSize(2);
+        assertThat(items).hasSize(1);
         for (var item : items) {
             var marker = (MapFeatureDTO.IncidentFeature) item;
-            assertThat(marker.canAccessPrivateDetail()).isEqualTo(marker.incidentId().equals(own));
+            assertThat(marker.canAccessPrivateDetail()).isEqualTo(role.equals("DEPARTMENT_COORDINATOR"));
+            assertThat(marker.coordinatePrecision())
+                    .isEqualTo(role.equals("DEPARTMENT_COORDINATOR") ? "EXACT" : "APPROXIMATE");
         }
+        jdbc.update("update departments set active=false where id=?", department);
+        var after = (MapFeatureDTO.IncidentFeature) maps.find(staff, 0, CLOSE).items().getFirst();
+        assertThat(after.coordinatePrecision()).isEqualTo("APPROXIMATE");
     }
 
     @Test
@@ -256,6 +279,38 @@ class MapPostgresIT {
         assertThat(maps.find(reader, 0, PROVINCE).items()).containsExactly(approximate);
         mvc.perform(get("/api/v1/incidents/" + id).header("Authorization", bearer(reader)))
                 .andExpect(status().isNotFound());
+    }
+
+    /** Se evalúan todos los miembros sin multiplicar puntos ni divulgar las coordenadas del reporte. */
+    @Test
+    void mapUsesOperationalCoordinatesAndDeduplicatesValidatedMembersAndScopes() {
+        UUID owner = account(null), other = account(null), operator = account("OPERATOR");
+        UUID id = incident(other, 36.7213, -4.4214, "VALIDATED", null);
+        UUID individual = addReport(id, owner, "REPORTED");
+        jdbc.update("update reports set latitude=38,longitude=-3 where id=?", individual);
+        for (String state : List.of("REPORTED", "AWAITING_INFORMATION", "REJECTED", "VALIDATED")) {
+            jdbc.update("update reports set status=? where id=?", state, individual);
+            var features = maps.find(owner, 0, CLOSE).items();
+            assertThat(features).hasSize(1);
+            var marker = (MapFeatureDTO.IncidentFeature) features.getFirst();
+            assertThat(marker.coordinatePrecision()).isEqualTo(state.equals("VALIDATED") ? "EXACT" : "APPROXIMATE");
+            assertThat(marker.canAccessPrivateDetail()).isFalse();
+            if (state.equals("VALIDATED")) {
+                assertThat(marker.coordinates()).isEqualTo(new MapFeatureDTO.Coordinates(36.7213, -4.4214));
+            }
+        }
+        addReport(id, owner, "VALIDATED");
+        addReport(id, operator, "VALIDATED");
+        jdbc.update("""
+                insert into incidents(id,latitude,longitude,status,created_at,updated_at,merged_into_id)
+                select uuidv7(),latitude,longitude,'PENDING',now(),now(),id from incidents where id=?
+                """, id);
+        for (UUID actor : List.of(owner, operator)) {
+            var result = maps.find(actor, 0, CLOSE);
+            assertThat(result.totalIncidents()).isOne();
+            assertThat(result.items()).singleElement().satisfies(
+                    feature -> assertThat(((MapFeatureDTO.IncidentFeature) feature).incidentId()).isEqualTo(id));
+        }
     }
 
     @Test
@@ -277,7 +332,7 @@ class MapPostgresIT {
 
     @Test
     void provinceIncludesOtherMunicipalitiesButExcludesNeighboursAndSea() {
-        UUID author = account(null);
+        UUID author = account("OPERATOR");
         for (double[] p : new double[][] { { 36.7213, -4.4214 }, { 36.51, -4.885 }, { 36.742, -5.165 },
                 { 37.019, -4.561 }, { 36.427, -5.146 }, { 36.779, -4.103 } }) {
             assertThat(inside(p[0], p[1])).as("inside %s,%s", p[0], p[1]).isTrue();
@@ -327,7 +382,8 @@ class MapPostgresIT {
             UUID id = incident(author, 36.7213 + n * 0.0001, -4.4214, "VALIDATED", category);
             validate(id, operator);
         }
-        UUID closed = incident(author, 36.7213, -4.4214, "CLOSED", null);
+        UUID closed = incident(author, 36.7213, -4.4214, "REPORTED", null);
+        setOperationalStatus(closed, IncidentStatus.CLOSED);
         validate(closed, operator);
         incident(author, 36.7213, -4.4214, "REJECTED", null);
         var low = maps.find(reader, 0, PROVINCE);
@@ -346,8 +402,7 @@ class MapPostgresIT {
             assertThat(step.count()).isGreaterThanOrEqualTo(previousCount);
             previousCount = step.count();
         }
-        var filtered = maps.find(reader, 0, new MapQuery(36, -6, 38, -3, 8,
-                es.grupo18.urbanpulse.incidents.model.IncidentStatus.VALIDATED, category));
+        var filtered = maps.find(reader, 0, new MapQuery(36, -6, 38, -3, 8, IncidentStatus.PENDING, category));
         assertThat(filtered.totalIncidents()).isEqualTo(3);
         assertThat(maps.find(reader, 0, new MapQuery(36, -6, 38, -3, 8, null, UUID.randomUUID())).totalIncidents())
                 .isZero();
@@ -372,14 +427,17 @@ class MapPostgresIT {
 
     @Test
     void tooManyIndividualFeaturesFailsWithoutPartialTotalsButLowZoomCountsAll() throws Exception {
-        UUID author = account(null);
-        jdbc.update(
-                """
-                        insert into incidents(id,reporter_user_id,title,description,latitude,longitude,status,created_at,updated_at)
-                        select gen_random_uuid(),?,'Título privado','Descripción privada',36.7213,-4.4214,'REPORTED',now(),now()
-                        from generate_series(1,1001)
-                        """,
-                author);
+        UUID author = account("OPERATOR");
+        jdbc.update("""
+                with parents as (
+                  insert into incidents(id,latitude,longitude,status,created_at,updated_at)
+                  select gen_random_uuid(),36.7213,-4.4214,'PENDING',now(),now() from generate_series(1,1001)
+                  returning id,latitude,longitude)
+                insert into reports(id,incident_id,reporter_user_id,title,description,latitude,longitude,status,
+                                    created_at,associated_at,updated_at)
+                select gen_random_uuid(),id,?,'Título privado','Descripción privada',latitude,longitude,'REPORTED',
+                       now(),now(),now() from parents
+                """, author);
         mvc.perform(request(CLOSE).header("Authorization", bearer(author))).andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("MAP_RESULT_LIMIT")).andExpect(jsonPath("$.items").doesNotExist());
         assertThat(maps.find(author, 0, PROVINCE).totalIncidents()).isEqualTo(1001);
@@ -415,7 +473,8 @@ class MapPostgresIT {
         // recapturing.
         var clusterHttp = http(reader, PROVINCE);
         assertThat(json.readTree(clusterHttp)).isEqualTo(json.readTree(cluster));
-        jdbc.update("delete from incident_reviews where incident_id=?", second);
+        jdbc.update("delete from report_reviews where report_id=?", member(second));
+        jdbc.update("delete from reports where incident_id=?", second);
         jdbc.update("delete from incidents where id=?", second);
         var markerHttp = http(reader, CLOSE);
         assertThat(json.readTree(markerHttp)).isEqualTo(json.readTree(marker));
@@ -426,8 +485,7 @@ class MapPostgresIT {
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history " + "where success and version='1'",
                 Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForList("select indexname from pg_indexes where indexname like 'maps_%'", String.class))
-                .containsExactlyInAnyOrder("maps_exact_location_idx", "maps_public_location_idx",
-                        "maps_validated_review_idx");
+                .containsExactlyInAnyOrder("maps_exact_location_idx", "maps_public_location_idx");
     }
 
     @Test
@@ -436,8 +494,8 @@ class MapPostgresIT {
         // fijo.
         jdbc.execute("create database maps_schema_regression");
         String url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/maps_schema_regression");
-        var isolated = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(url,
-                POSTGRES.getUsername(), POSTGRES.getPassword()));
+        var isolated = new JdbcTemplate(
+                new DriverManagerDataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()));
         try {
             var migration = org.flywaydb.core.Flyway.configure()
                     .dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()).schemas("map_upgrade")
@@ -448,10 +506,8 @@ class MapPostgresIT {
                     "insert into map_upgrade.users(id,display_name,email,password_hash,created_at,updated_at) "
                             + "values (?,'Usuario sintético','map-schema@example.test',repeat('x',60),now(),now())",
                     author);
-            isolated.update(
-                    "insert into map_upgrade.incidents(id,reporter_user_id,title,description,latitude,longitude,status,created_at,updated_at) "
-                            + "values (?,?,'Aviso sintético','Descripción suficiente',36.7213,-4.4214,'REPORTED',now(),now())",
-                    id, author);
+            isolated.update("insert into map_upgrade.incidents(id,latitude,longitude,status,created_at,updated_at) "
+                    + "values (?,36.7213,-4.4214,'PENDING',now(),now())", id);
             assertThat(migration.migrate().migrationsExecuted).isZero();
             migration.validate();
             isolated.execute("reindex index map_upgrade.maps_exact_location_idx");
@@ -492,7 +548,7 @@ class MapPostgresIT {
 
     @Test
     void optionalCategoryAndPriorityAreMinimalAndRateLimitHasRetryAfter() throws Exception {
-        UUID actor = account(null), category = UUID.randomUUID();
+        UUID actor = account("ADMIN"), category = UUID.randomUUID();
         jdbc.update("insert into categories(id,name) values(?,?)", category, "Map " + category);
         UUID id = incident(actor, 36.7213, -4.4214, "REPORTED", category);
         jdbc.update("update incidents set priority='HIGH' where id=?", id);
@@ -531,20 +587,44 @@ class MapPostgresIT {
 
     private UUID incident(UUID owner, double lat, double lon, String state, UUID category) {
         UUID id = UUID.randomUUID();
-        jdbc.update(
-                """
-                        insert into incidents(id,reporter_user_id,title,description,latitude,longitude,status,category_id,created_at,updated_at)
-                        values(?,?,'Título privado','Descripción privada',?,?,?,?,now(),now())
-                        """,
-                id, owner, lat, lon, state, category);
+        jdbc.update("insert into incidents(id,latitude,longitude,status,category_id,created_at,updated_at) "
+                + "values(?,?,?,'PENDING',?,now(),now())", id, lat, lon, category);
+        addReport(id, owner, state);
         return id;
     }
 
+    /** Construye un expediente histórico con departamento, categoría y fechas coherentes. */
+    private void setOperationalStatus(UUID id, IncidentStatus status) {
+        UUID department = jdbc.queryForObject("insert into departments(name,code) values(?,?) returning id", UUID.class,
+                "Unidad " + id, "M" + id.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT));
+        UUID category = jdbc.queryForObject("insert into categories(name) values(?) returning id", UUID.class,
+                "Categoría " + id);
+        jdbc.update("""
+                update incidents set category_id=?, assigned_department_id=?, priority='HIGH', status=?,
+                       resolved_at=now(), closed_at=case when ? then now() end where id=?
+                """, category, department, status.name(), status == IncidentStatus.CLOSED, id);
+    }
+
+    private UUID addReport(UUID id, UUID owner, String status) {
+        return jdbc.queryForObject("""
+                insert into reports(id,incident_id,reporter_user_id,title,description,latitude,longitude,status,
+                                    created_at,associated_at,updated_at)
+                select gen_random_uuid(),id,?,'Título privado','Descripción privada',latitude,longitude,?,
+                       now(),now(),now() from incidents where id=? returning id
+                """, UUID.class, owner, status, id);
+    }
+
+    private UUID member(UUID id) {
+        return jdbc.queryForObject("select id from reports where incident_id=?", UUID.class, id);
+    }
+
     private void validate(UUID id, UUID operator) {
+        UUID report = member(id);
+        jdbc.update("update reports set status='VALIDATED' where id=?", report);
         jdbc.update(
-                "insert into incident_reviews(id,incident_id,reviewed_by_user_id,decision,reviewed_at,resulting_status) "
-                        + "values(?,?,?,'VALIDATE',now(),'VALIDATED')",
-                UUID.randomUUID(), id, operator);
+                "insert into report_reviews(id,report_id,reviewed_by_user_id,decision,reviewed_at,resulting_status) "
+                        + "values(gen_random_uuid(),?,?,'VALIDATE',now(),'VALIDATED')",
+                report, operator);
     }
 
     private String bearer(UUID id) {
