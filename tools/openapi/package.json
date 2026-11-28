@@ -13,7 +13,7 @@
     "check": "node run.mjs check"
   },
   "devDependencies": {
-    "@redocly/cli": "2.16.0"
+    "@redocly/cli": "2.84.0"
   },
   "overrides": {
     "styled-components": "6.6.0"
