@@ -36,6 +36,8 @@ El enunciado diferencia ciudadanía, operadores municipales, técnicos y adminis
 - La autorización **implementada lee cuenta activa, versión del JWT y permisos globales actuales desde PostgreSQL en cada acceso protegido**, sin confiar en roles embebidos en el JWT. El canje comprueba titularidad de la invitación y ausencia de permisos duplicados; la autorización por pertenencia y estado de incidencias se concretará al implementar esos casos de uso. La excepción funcional es la emisión de JWT en registro/login y rutas expresamente públicas.
 - No se incluye `ANALYST` por estar aplazada la parte analítica avanzada del enunciado.
 
+La coordinación vigente permite leer los expedientes del departamento activo y sus reportes validados con la identidad del informante redactada. La titularidad ofrece acceso separado al reporte propio en cualquier estado. La competencia para repriorizar termina cuando el expediente cambia de departamento. El rol técnico por sí solo carece de acceso al expediente.
+
 ## Consecuencias
 
 **Revisión del 25/10/2026:** se elimina la duplicación de ámbito en `Role.scope`/`RoleScope`: el catálogo fijo de códigos es la única fuente de verdad. Los checks de ámbito siguen siendo invariantes obligatorias del dominio.

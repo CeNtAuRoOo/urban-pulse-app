@@ -35,7 +35,7 @@ PreconditionRequired:
       schema:
         $ref: './schemas/comunes.yaml#/ProblemDetail'
 PreconditionFailed:
-  description: Versión obsoleta o conflicto optimista detectado durante el flush (INCIDENT_VERSION_MISMATCH). La modificación y su auditoría se revierten.
+  description: Versión obsoleta o conflicto optimista detectado durante el flush (REPORT_VERSION_MISMATCH). La modificación y su auditoría se revierten.
   content:
     application/problem+json:
       schema:

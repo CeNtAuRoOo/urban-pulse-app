@@ -1,18 +1,18 @@
-/incidents/{incidentId}/attachments:
+/reports/{reportId}/attachments:
   post:
     tags:
       - Evidencias
     summary: Adjuntar fotografía
-    description: "Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia
+    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia
       TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Solo REPORTED y AWAITING_INFORMATION permiten
       escritura. Otros estados: 409 ATTACHMENTS_FROZEN, sin excepción para ADMIN. Se revalida bajo bloqueo al confirmar;
-      una subida S3 intermedia se compensa si la incidencia quedó congelada. Las lecturas siguen permitidas con la
-      autorización habitual. Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o
+      una subida S3 intermedia se compensa si el reporte quedó congelado. Las lecturas siguen permitidas con la
+      autorización habitual. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o
       pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Máximo cinco
-      evidencias activas en total por incidencia, resistente a concurrencia; la sexta devuelve 409
+      evidencias activas en total por reporte, resistente a concurrencia; la sexta devuelve 409
       ATTACHMENT_LIMIT_REACHED. Firma y decodificación determinan el formato, no la extensión ni el MIME declarado.
       Recodifica sin EXIF/GPS antes de S3; compensa el objeto si falla la confirmación SQL."
-    operationId: postIncidentsIncidentIdAttachments
+    operationId: postReportsReportIdAttachments
     x-implementation: implemented
     x-roles:
       - CITIZEN
@@ -21,7 +21,7 @@
     security:
       - BearerAuth: []
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
     requestBody:
       required: true
       content:
@@ -53,7 +53,7 @@
             description: Ruta relativa del recurso creado.
             schema:
               type: string
-              example: /api/v1/incidents/019a6fb0-1234-7000-8000-000000000001/attachments/019a6fb0-1234-7000-8000-000000000002
+              example: /api/v1/reports/019a6fb0-1234-7000-8000-000000000001/attachments/019a6fb0-1234-7000-8000-000000000002
         content:
           application/json:
             schema:
@@ -90,21 +90,18 @@
     tags:
       - Evidencias
     summary: Listar fotografías de una incidencia
-    description: Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia
-      TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo.
-      Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta
-      también devuelve 404. Respuestas privadas con Cache-Control no-store. Colección sin paginación de hasta cinco
-      activas, orden createdAt DESC e id DESC; no existe listado global.
-    operationId: getIncidentsIncidentIdAttachments
+    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Colección sin paginación de hasta cinco activas, orden createdAt DESC e id DESC; no existe listado global. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    operationId: getReportsReportIdAttachments
     x-implementation: implemented
     x-roles:
       - CITIZEN
       - OPERATOR
       - ADMIN
+      - DEPARTMENT_COORDINATOR
     security:
       - BearerAuth: []
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
     responses:
       "200":
         description: Metadatos activos de la incidencia autorizada.
@@ -134,29 +131,27 @@
         $ref: ../components/responses.yaml#/InternalError
       "503":
         $ref: ../components/responses.yaml#/ServiceUnavailable
-/incidents/{incidentId}/attachments/{attachmentId}:
+/reports/{reportId}/attachments/{attachmentId}:
   get:
     tags:
       - Evidencias
     summary: Consultar metadatos de fotografía
-    description: Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia
-      TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo.
-      Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta
-      también devuelve 404. Respuestas privadas con Cache-Control no-store.
-    operationId: getIncidentsIncidentIdAttachmentsAttachmentId
+    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    operationId: getReportsReportIdAttachmentsAttachmentId
     x-implementation: implemented
     x-roles:
       - CITIZEN
       - OPERATOR
       - ADMIN
+      - DEPARTMENT_COORDINATOR
     security:
       - BearerAuth: []
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
       - $ref: ../components/parameters.yaml#/AttachmentId
     responses:
       "200":
-        description: Evidencia activa de esa incidencia.
+        description: Evidencia activa de ese reporte.
         headers:
           Cache-Control:
             schema:
@@ -184,15 +179,15 @@
     tags:
       - Evidencias
     summary: Eliminar lógicamente fotografía
-    description: "Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia
+    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia
       TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Solo REPORTED y AWAITING_INFORMATION permiten
       escritura. Otros estados: 409 ATTACHMENTS_FROZEN, sin excepción para ADMIN. Se revalida bajo bloqueo al confirmar;
-      una subida S3 intermedia se compensa si la incidencia quedó congelada. Las lecturas siguen permitidas con la
-      autorización habitual. Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o
+      una subida S3 intermedia se compensa si el reporte quedó congelado. Las lecturas siguen permitidas con la
+      autorización habitual. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o
       pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Establece deletedAt
       una sola vez, conserva fila y objeto privado S3 y libera una plaza. Repetir devuelve 404; no hay restauración
-      HTTP. Registra auditoría interna atómica, sin ampliar el historial público de incidencias."
-    operationId: deleteIncidentsIncidentIdAttachmentsAttachmentId
+      HTTP. Registra auditoría interna atómica, sin ampliar el historial comunicable del reporte."
+    operationId: deleteReportsReportIdAttachmentsAttachmentId
     x-implementation: implemented
     x-roles:
       - CITIZEN
@@ -201,7 +196,7 @@
     security:
       - BearerAuth: []
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
       - $ref: ../components/parameters.yaml#/AttachmentId
     responses:
       "204":
@@ -227,26 +222,23 @@
         $ref: ../components/responses.yaml#/InternalError
       "503":
         $ref: ../components/responses.yaml#/ServiceUnavailable
-/incidents/{incidentId}/attachments/{attachmentId}/content:
+/reports/{reportId}/attachments/{attachmentId}/content:
   get:
     tags:
       - Evidencias
     summary: Descargar fotografía privada
-    description: Cuenta activa y correo verificado. Informante de la incidencia u OPERATOR/ADMIN global; una pertenencia
-      TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo.
-      Incidencia ajena o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta
-      también devuelve 404. Respuestas privadas con Cache-Control no-store. Entrega el binario saneado desde el backend,
-      sin URLs S3 públicas ni claves de almacenamiento. Descarga acotada a 10 MiB en memoria.
-    operationId: getIncidentsIncidentIdAttachmentsAttachmentIdContent
+    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Entrega el binario saneado desde el backend, sin URLs S3 públicas ni claves de almacenamiento. Descarga acotada a 10 MiB en memoria. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    operationId: getReportsReportIdAttachmentsAttachmentIdContent
     x-implementation: implemented
     x-roles:
       - CITIZEN
       - OPERATOR
       - ADMIN
+      - DEPARTMENT_COORDINATOR
     security:
       - BearerAuth: []
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: ../components/parameters.yaml#/ReportId
       - $ref: ../components/parameters.yaml#/AttachmentId
     responses:
       "200":

@@ -1,10 +1,10 @@
 # Modelo de dominio UrbanPulse: diseño v1 y módulos implementados
 
-> **Estado a 17/11/2026:** V1 inicial consolidada con 16 tablas, respuestas de información y duplicate_links, más funciones/índices nativos de Mapas; la propia V1 añade PostGIS y el catálogo `cartografia.contexto_urbano`. Tramitación fase 1, Duplicados y Mapas tienen backend; derivación/asignación, visor/capas y semántica textual siguen pendientes. El [roadmap](incidents-implementation-roadmap.md) conserva RF01–RF26.
+> La V1 consolidada separa reportes e incidencias y mantiene el catálogo PostGIS y las funciones del mapa provincial. La reasociación agrupa reportes en una incidencia y la derivación asigna el departamento responsable. El [roadmap](incidents-implementation-roadmap.md) recoge los requisitos RF01–RF26.
 
 ## 1. Fuentes y criterio de interpretación
 
-El dominio de UrbanPulse parte del [enunciado](../README.md), los [ADR](adr/README.md), el [diseño OpenAPI modular](api/README.md), las entidades JPA realmente presentes y sus migraciones SQL. El contrato actual de la API es `0.8.0`; `0.2.0` fue una versión inicial de diseño, no la versión vigente. Los modelos se mantienen de forma incremental, con un alcance deliberadamente reducido en cada tag.
+El dominio de UrbanPulse parte del [enunciado](../README.md), los [ADR](adr/README.md), el [diseño OpenAPI modular](api/README.md), las entidades JPA realmente presentes y sus migraciones SQL. El contrato actual de la API es `0.9.0`; `0.2.0` fue una versión inicial de diseño, no la versión vigente. Los modelos se mantienen de forma incremental, con un alcance deliberadamente reducido en cada tag.
 
 Una **entidad de dominio** expresa identidad y reglas de negocio; una **entidad JPA** representa persistencia efectivamente implementada y un **DTO** representa datos intercambiables de la API. No se deben confundir. Una clase puede figurar en el diagrama sin código Java ni tabla; el YAML puede definir rutas de diseño que todavía no responden en la aplicación.
 
@@ -14,17 +14,17 @@ Una **entidad de dominio** expresa identidad y reglas de negocio; una **entidad 
 - [Catálogo de clases simplificadas](diagrams/clases-simplificado.drawio): una página de clases, enums, embebidos y DTO, **sin líneas de relación UML por decisión de diseño**. Relaciones y claves se estudian en el ER; [SVG exportado](diagrams/images/clases-simplificado.svg).
 - [C4 contexto y contenedores](diagrams/README.md): arquitectura exterior y almacenamiento. Reflejan correo SMTP/Mailpit y solo fotografías en el alcance inicial.
 
-Las fuentes editables distinguen V1 inicial consolidada, el núcleo de Incidencias y las entidades conceptuales. El [inventario](diagrams/README.md) identifica las exportaciones históricas pendientes de regeneración manual tras esta integración y la validación de fuentes. [Seguimiento gráfico O04](pending.md#o04).
+Las fuentes editables distinguen V1 inicial consolidada, el núcleo de Incidencias y las entidades conceptuales. El [inventario](diagrams/README.md) relaciona cada página editable con su exportación manual y describe la comprobación visual. [Seguimiento gráfico O04](pending.md#o04).
 
 ## 3. Conceptos principales y estado
 
-### 3.1. Incidencias y ubicación — núcleo implementado
+### 3.1. Reporte ciudadano e incidencia operativa
 
-`Incident` es el reporte central. V1 implementa informante, texto, coordenadas, categoría, estado REPORTED, fechas y versión; prioridad y departamento quedan opcionales para tramitación. El objetivo completo conserva: informante, título y descripción, categoría opcional, coordenadas, dirección/barrio/distrito cuando se conozcan, estado, prioridad, departamento responsable e historial. Los datos geográficos/contextuales enriquecen el reporte sin impedir su creación si un proveedor falla. `Attachment` representa metadatos de fotografías, con binario fuera de PostgreSQL en un bucket S3 privado. Sus cinco rutas implementan autorización compartida con Incidencias, subida JPEG/PNG saneada, listado privado, detalle, descarga y baja lógica. Admite cinco activas por incidencia y 10 MiB por imagen; conserva objetos tras la baja.
+Cada alta crea `Report` e `Incident` con UUIDv7 distintos. El reporte pertenece a un único expediente y conserva su informante, texto, coordenadas, revisión y fotografías. `associatedAt` identifica el comienzo de su asociación vigente. El expediente conserva la posición operativa tomada en el alta, la categoría común, la prioridad y el departamento responsable. La corrección de coordenadas individuales mantiene la posición del expediente.
 
-Detección de duplicados (RF16). El módulo `duplicates`, separado de `incidents`, calcula sugerencias de posibles incidencias duplicadas a partir de proximidad geográfica, diferencia temporal y categoría. Utiliza la fórmula Haversine para la distancia y una puntuación heurística entre 0 y 1: 60 % ubicación, 30 % tiempo y 10 % categoría. Cuando no se dispone de categoría en ambas incidencias, la ponderación se redistribuye entre ubicación y tiempo. La búsqueda aplica límites inclusivos de 250 metros y ±72 horas, examina todas las candidatas válidas, excluye la propia incidencia y las relaciones ya existentes, ordena por puntuación y UUID y devuelve como máximo 20 sugerencias. Un timeout SQL de 5 segundos devuelve 503 explícito sin resultados parciales. Cada sugerencia incluye el identificador de la candidata, la puntuación y los motivos de coincidencia.
+Un expediente operativo tiene al menos un reporte. Puede continuar en `PENDING` con todos rechazados. La fila reservada para un origen absorbido estará vacía, con `mergedInto` apuntando al destino. Los listados y mapas excluyen esas filas.
 
-La detección no fusiona, elimina ni rechaza reportes y no confirma relaciones automáticamente. `DuplicateLink` representa exclusivamente una relación confirmada manualmente por un usuario autorizado con rol `OPERATOR` o `ADMIN`. La relación conserva las incidencias vinculadas, el usuario confirmador, la fecha y el motivo cuando se proporciona. Se impiden las autorrelaciones y la duplicación de relaciones, manteniendo intactos los reportes originales. Las prioridades propuestas son `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`, con una `PriorityDecision` justificable y auditable. Los identificadores del proveedor externo de un activo urbano (`externalId`) no equivalen a las claves UUID internas.
+Report e Incident conservan sus propias fechas y versiones. Una corrección individual efectiva avanza Report.updatedAt y Report.version. Una reclasificación aislada avanza únicamente Incident, aunque modifica la proyección y la ETag del reporte. La reasociación fija associatedAt, que las correcciones posteriores conservan.
 
 #### Catálogo Category
 
@@ -49,13 +49,15 @@ La relación implementada es **Category 0..N Incident; cada Incident tiene 0..1 
 | `Team`/`TeamMembership`        | Equipos estables e historial de pertenencias/adscripciones                                                                                | Solo diseño, sin tabla                                         |
 | `AuditEvent`                   | Evento administrativo con actor, recurso, instante, detalles y correlación opcional                                                       | JPA y V1, sin endpoint público                                 |
 
-**Ámbitos y autorización:** `OPERATOR` actúa transversalmente en operaciones globales de revisión y prioridad; `ADMIN` es global. Técnicos y coordinadores solo dispondrán de permisos en departamentos con pertenencia activa. Un usuario puede conservar `CITIZEN` y sumar permisos. Los roles globales vigentes se leen desde PostgreSQL en cada petición con JWT, que por sí solo **no** incorpora los permisos como fuente de verdad.
+**Ámbitos y autorización:** `OPERATOR` actúa transversalmente en operaciones globales de revisión y prioridad; `ADMIN` es global. La coordinación vigente de un departamento activo permite leer sus expedientes y reportes validados. Una pertenencia técnica por sí sola no concede estas operaciones. Un usuario puede conservar `CITIZEN` y sumar permisos. Los roles globales vigentes se leen desde PostgreSQL en cada petición con JWT, que por sí solo **no** incorpora los permisos como fuente de verdad.
 
 ### 3.3. Tramitación — primera fase operativa y evolución futura
 
-El ciclo de vida propuesto es `REPORTED → VALIDATED → ASSIGNED_TO_DEPARTMENT → WORK_ASSIGNED → IN_PROGRESS → RESOLVED → CLOSED`, con rechazo justificado y reapertura directa desde RESOLVED a ASSIGNED_TO_DEPARTMENT o WORK_ASSIGNED con trabajo válido. CLOSED es terminal. La matriz de revisión e información está implementada; la de ejecución, resolución y cierre sigue futura. Se puede pasar a `VALIDATED` sin tener departamento. Derivar a un departamento modifica `Incident.assignedDepartment` y puede producir auditoría sin generar una `Assignment`.
+`ReportStatus` admite `REPORTED`, `AWAITING_INFORMATION`, `VALIDATED` y `REJECTED`. El personal global puede revisar reportes ajenos. Cada solicitud solo admite una respuesta de su informante. La primera validación confirma una categoría activa. Las siguientes conservan la clasificación histórica.
 
-Una `Assignment` representa **trabajo** concedido temporalmente a un equipo **o** técnico (exclusión XOR), con aceptación `acceptedBy`/`acceptedAt`, histórico y como máximo una asignación vigente. Reasignar cierra el vínculo activo anterior y crea otro; aceptar no implica comenzar automáticamente en `IN_PROGRESS`. `StatusChange` registra transiciones; `AuditEvent` registra decisiones relevantes también sin cambio de estado. Tramitación implementa revisión, respuestas y prioridad manual con StatusChange, IncidentReview, IncidentInformationResponse y PriorityDecision. Alta y corrección siguen creando solo sus respectivos AuditEvent. El historial público es una proyección, no una tabla.
+`IncidentStatus` comienza en `PENDING`. La derivación inicial lo cambia a `ASSIGNED_TO_DEPARTMENT`. Las fases siguientes reservan `WORK_ASSIGNED`, `IN_PROGRESS`, `RESOLVED` y `CLOSED`. La prioridad manual exige algún reporte validado. El interés propio se determina sobre todos los reportes del expediente, excluidos los rechazados. Cada decisión guarda nivel, justificación, fecha, actor y departamento responsable en ese instante.
+
+La derivación y la transferencia conservan su historial en `DepartmentReferral`. La posterior `Assignment` representa trabajo de un equipo o técnico. La autorización para consultar coordenadas cartográficas es independiente del acceso al expediente completo.
 
 ### 3.4. Territorio y contexto urbano — persistencia parcial
 
@@ -83,7 +85,7 @@ La política general es **UUIDv7** generados en Hibernate para identidades de en
 
 Los cinco códigos de rol son `CITIZEN`, `OPERATOR`, `ADMIN`, `TECHNICIAN` y `DEPARTMENT_COORDINATOR`. `RoleCode` determina ámbito global/departamental; no existe `RoleScope` persistido. Los permisos departamentales se consultarán siempre en el contexto del recurso. Un estado dibujado de incidencia **no** es una transición programada ni autoriza acciones por sí mismo.
 
-`DuplicateLink` utiliza identificadores UUID para las incidencias relacionadas y el usuario que confirma la relación. La base de datos impide la autorrelación y la repetición del mismo par mediante restricciones e índice único sobre el par canónico. La relación es una asociación entre reportes existentes: no sustituye la identidad de `Incident`, no altera sus datos originales y no representa una fusión. La detección de candidatas es una operación de consulta; la persistencia solo ocurre tras la confirmación autorizada.
+La reasociación modifica la FK del reporte y su fecha de incorporación en una transacción. El catálogo de auditoría permanece congelado hasta la extracción aprobada.
 
 ## 6. Revisión obligatoria del dominio con cada tag OpenAPI
 

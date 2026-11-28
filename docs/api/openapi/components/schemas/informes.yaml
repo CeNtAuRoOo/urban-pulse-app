@@ -1,4 +1,4 @@
-ReportRequest:
+ExportRequest:
   type: object
   properties:
     from:
@@ -28,7 +28,7 @@ ReportRequest:
   - format
   additionalProperties: false
 
-ReportDTO:
+ExportDTO:
   type: object
   properties:
     id:
@@ -61,13 +61,13 @@ ReportDTO:
   - format
   - createdAt
 
-ReportsPageDTO:
+ExportsPageDTO:
   type: object
   properties:
     data:
       type: array
       items:
-        $ref: "./informes.yaml#/ReportDTO"
+        $ref: "./informes.yaml#/ExportDTO"
     pagination:
       $ref: "./comunes.yaml#/PageMetadata"
   required:

@@ -1,6 +1,6 @@
 # DD-004 — Privacidad del mapa provincial y consulta de activos
 
-Descripción retrospectiva de dos lecturas territoriales con contratos distintos. Mapas autoriza dentro de una transacción de solo lectura REPEATABLE READ. OPERATOR y ADMIN globales ven posiciones exactas. El informante ve exactas las propias. Para las ajenas se exige una revisión VALIDATE histórica, incluso si el estado cambió después. EXISTS evita multiplicarlas. El título público de sustitución es `Incidencia <UUID>`. Consultar el mapa no concede acceso al detalle. Una revocación confirmada se aplica en la siguiente instantánea.
+La consulta provincial lee cuenta, ámbito y posiciones en REPEATABLE READ. El personal global ve la posición operativa exacta. También la ven el coordinador vigente de su departamento activo y el informante de al menos un reporte validado del expediente. Para los demás, la presencia de algún reporte validado habilita la posición aproximada. Los expedientes absorbidos se excluyen antes del agrupamiento. Los predicados EXISTS conservan una sola posición por expediente y la precisión de ese punto no confiere acceso al detalle. El indicador canAccessPrivateDetail sigue al ámbito global o a la coordinación vigente del departamento responsable.
 
 ## Procedencia del contorno provincial
 
@@ -54,8 +54,7 @@ viewport, estado, categoría o zoom. Así no existe un oráculo de posición pri
 mediante rectángulos diminutos. La pertenencia a la provincia sigue siendo una
 condición administrativa sobre la ubicación original.
 
-Los originales permanecen en `incidents`; no se añade ni sobrescribe ninguna
-coordenada ni columna de título. La rama pública filtra por el punto aproximado
+La ubicación operativa de `incidents` permanece fija desde el alta. Las correcciones de coordenadas afectan únicamente al reporte. La rama pública filtra por el punto aproximado
 y solo transporta esa ubicación a la proyección JDBC. Los grupos se
 construyen después de ese filtrado. No se registran coordenadas ni cuerpos en logs.
 
@@ -69,8 +68,7 @@ marcadores públicos pueden coincidir y no deben desplazarse usando datos privad
 La consulta materializa candidatos autorizados y filtrados por estado/categoría,
 selecciona un representante por celda de privacidad de 100 m y materializa su punto
 público. Evalúa `map_public_point_v1` una sola vez por celda candidata y reutiliza
-el resultado para todas sus incidencias. La función permanece intacta; no se añaden tablas persistentes ni cachés entre peticiones. La rama
-exacta de autores y usuarios globales conserva su comportamiento.
+el resultado para todas sus incidencias. La función permanece intacta; no se añaden tablas persistentes ni cachés entre peticiones. La rama exacta aplica el ámbito global, la coordinación vigente o la titularidad de un reporte validado.
 
 Para acotar candidatos se usa el índice GiST de ubicación exacta con el bbox
 ampliado 150 m por eje en la proyección local. Es una preselección conservadora:
@@ -116,8 +114,7 @@ La base de datos del proyecto incorpora PostGIS por una decisión separada del m
 `urban_context`, mediante `V1__initial_schema.sql` para el catálogo
 `cartografia.contexto_urbano`. Esa extensión no se usa en el endpoint `/map/incidents`;
 véase el apartado de catálogo espacial de este documento. Los índices parciales
-solo incluyen ubicaciones dentro de Málaga. Un índice parcial de incident_reviews
-acelera EXISTS VALIDATE. Las funciones son IMMUTABLE y versionadas porque su contorno
+solo incluyen ubicaciones dentro de Málaga. Los índices de reportes permiten comprobar si el expediente tiene algún miembro validado y si pertenece al solicitante. Las funciones son IMMUTABLE y versionadas porque su contorno
 y proyección son constantes. No acceden a tablas externas ni redes.
 Las funciones compuestas fijan el search_path del esquema de instalación; funcionan
 también al construir índices sobre datos existentes, cuando PostgreSQL restringe

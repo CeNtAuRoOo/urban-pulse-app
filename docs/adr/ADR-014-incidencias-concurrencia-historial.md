@@ -4,7 +4,7 @@ ADR-014: Corrección de incidencias, concurrencia e historial público
 
 ## Estado
 
-Aceptado e implementado en el núcleo de Incidencias
+Aceptado. Actualizado al separar Report e Incident.
 
 ## Fecha
 
@@ -12,32 +12,26 @@ Aceptado e implementado en el núcleo de Incidencias
 
 ## Ámbito
 
-API `/api/v1/incidents`, persistencia V1 y auditoría compartida
+API `/api/v1/reports` y `/api/v1/incidents`, persistencia V1 y auditoría compartida
 
 ## Contexto
 
-Una corrección puede partir de un detalle desactualizado mientras otro usuario modifica el mismo aviso. Es necesario impedir actualizaciones perdidas, mantener trazabilidad atómica y no revelar la existencia de incidencias ajenas. El diseño general incluye tramitación futura, pero el núcleo solo registra y corrige reportes iniciales.
+Una corrección puede partir de un detalle desactualizado mientras otro usuario modifica el mismo aviso. Es necesario impedir actualizaciones perdidas, mantener trazabilidad atómica y proteger la existencia de reportes ajenos. El diseño general incluye tramitación futura, pero el núcleo solo registra y corrige reportes iniciales.
 
 ## Opciones consideradas
 
 Se descarta aceptar PATCH sin precondición: @Version por sí sola detectaría algunas carreras durante la transacción, pero no un cliente que corrigiese un detalle antiguo después de otro commit. Serializar la fila con bloqueo pesimista tampoco identifica ese caso. Se adopta precondición HTTP junto a bloqueo optimista JPA.
 
-## Decisión
+## Decisión vigente
 
-Incident tiene `@Version long`. POST, GET de detalle y PATCH devuelven una ETag fuerte opaca `"sha256-<64 hexadecimales minúsculos>"`: SHA-256 de los bytes JSON de IncidentDTO serializados con el mismo JsonMapper de MVC. Incluye version, reporter.displayName, todos los campos de categoría y, cuando exista, assignedDepartment. Un cambio relacionado relevante modifica el validador sin incrementar artificialmente la versión de todas las incidencias. Una representación idéntica conserva su etiqueta. Las fechas del núcleo se truncan a microsegundos para conservar igualdad entre escritura y lectura PostgreSQL.
+Report e Incident tienen versiones JPA independientes. El alta, el detalle y la corrección de Report devuelven una ETag fuerte con el SHA-256 del JSON efectivo del titular o del personal. Incluye las relaciones visibles y la versión del padre cuando el formulario admite una modificación de la categoría común. El cliente conserva la etiqueta, incluidos los delimitadores. Las fechas se truncan a microsegundos al persistirlas.
 
-PATCH exige una única If-Match de ese formato: ausencia 428, detalle obsoleto o carrera al flush 412; formato no admitido 400. No se admiten wildcard, listas ni etiquetas débiles. La sustitución del formato decimal anterior fue aprobada expresamente en la revisión correctiva: los clientes deben guardar y reenviar la ETag recibida, nunca construirla desde version; una etiqueta decimal antigua produce 400. Se conserva el DTO y @Version. CORS permite If-Match y expone ETag.
+PATCH exige una única `If-Match`. La ausencia produce 428, el formato inválido 400 y la obsolescencia 412. Las decisiones de revisión y prioridad usan las versiones numéricas de los agregados que modifican. Un cambio de revisión incrementa también la versión del expediente. Las evidencias conservan su propia política de concurrencia. [Precondiciones HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#name-etag).
 
-Una ETag fuerte debe variar cuando cambia la representación; If-Match usa comparación fuerte ([RFC 9110, §§8.8.3 y 13.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#name-etag)). `Cache-Control: no-store` sigue siendo la política privada de caché, pero no exime de esa regla. Se descartaron congelar datos relacionados y propagar versiones a todas las incidencias por su impacto transversal; no se usa ETag débil.
+La reasociación contrasta la FK actual con el origen observado. Bloquea ambos expedientes en orden UUID, después el reporte, y comprueba las tres versiones. El archivo conserva las decisiones del origen. Las transferencias y derivaciones se registran en DepartmentReferral y el seguimiento del Report aplica el límite inclusivo associatedAt.
 
-El servicio revalida la cuenta y la titularidad/rol global; después comprueba precondición y estado REPORTED dentro de la transacción. La comparación usa el detalle cargado antes de modificar; cambios independientes de relaciones posteriores a esa evaluación tendrán una nueva representación al consultar. No se pretende serializar globalmente las escrituras de varios recursos. JPA detecta además la carrera sobre Incident después de superar la precondición. Para ciudadanos sin acceso, inexistencia y recurso ajeno comparten 404, sin versión ni información del estado. OPERATOR/ADMIN pueden corregir terceros provisionalmente solo en REPORTED; esta amplitud requiere revisión de negocio/seguridad por ámbito y campos. Los roles departamentales no conceden acceso global.
-
-Alta y AuditEvent INCIDENT_CREATED son atómicos; no existe StatusChange inicial. Una corrección efectiva incrementa versión, cambia updatedAt y registra INCIDENT_UPDATED en la misma transacción. Los flush detectan fallos antes de devolver; no-op conserva fecha, versión e historial. La auditoría no contiene texto completo, correo ni datos de seguridad; guarda solo versión.
-
-HistoryEventDTO es una proyección de los eventos permitidos, paginada en SQL por recurso/acción exactos y ordenada por occurredAt ASC,id ASC. Devuelve identidad mínima del actor, resumen estable y detalles permitidos, nunca el JSONB interno completo. La integración de revisión y respuesta publica un solo hecho de AuditEvent; no concatena StatusChange.
+Para ordenar dos escrituras con el reloj detenido o atrasado se usa precisión PostgreSQL de microsegundos y las fechas de los agregados bloqueados. El hecho se registra al mismo instante que la modificación efectiva. La categoría común pertenece a Incident: cambiar únicamente la categoría actualiza su versión y la ETag de la proyección del reporte. Report conserva su versión individual, su fecha de modificación y su fecha de asociación.
 
 ## Consecuencias
 
-El cliente debe conservar ETag y volver a consultar tras 412. Los cambios futuros de estado/asignación deberán participar del mismo control de versión; no se permiten actualizaciones SQL operativas que lo omitan. El bloqueo del actor reutiliza la coordinación de identidad, y el bloqueo de categoría coordina su desactivación; la incidencia añade bloqueo pesimista coordinado y conserva @Version. Las relaciones se preservan con FK RESTRICT y la limpieza de cuentas excluye referencias nuevas.
-
-[Referencia relacionada](../design-docs/DD-002-expediente.md).
+La transacción bloquea la cuenta, el expediente y el reporte antes de comprobar la precondición. Una corrección efectiva registra `REPORT_UPDATED` y el alta registra `REPORT_CREATED`. Una petición sin cambios conserva fecha, versión e historial. El seguimiento ciudadano incluye solo hechos autorizados del reporte y, tras la validación, del expediente actual desde su incorporación. [Protocolo de concurrencia y auditoría](../design-docs/DD-002-expediente.md).

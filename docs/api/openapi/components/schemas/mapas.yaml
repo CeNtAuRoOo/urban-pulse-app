@@ -38,7 +38,7 @@ MapIncidentFeatureDTO:
       format: uuid
     title:
       type: string
-      description: Etiqueta segura «Incidencia UUID». No publica Incident.title; pendiente integrar título aprobado de Tramitación.
+      description: Etiqueta segura «Incidencia UUID». Los textos de los reportes son privados.
     category:
       type: object
       additionalProperties: false
@@ -62,10 +62,10 @@ MapIncidentFeatureDTO:
     coordinatePrecision:
       type: string
       enum: [EXACT, APPROXIMATE]
-      description: EXACT solo para autor y OPERATOR/ADMIN global; APPROXIMATE usa una cuadrícula métrica fija de unos 100 m.
+      description: EXACT para personal global, coordinador vigente del departamento activo o titular de un reporte validado; APPROXIMATE usa una cuadrícula métrica fija de unos 100 m.
     canAccessPrivateDetail:
       type: boolean
-      description: Autor o rol global OPERATOR/ADMIN vigente. No concede acceso nuevo al endpoint privado.
+      description: Indica acceso al expediente completo. En esta etapa corresponde al personal global OPERATOR/ADMIN y al coordinador vigente del departamento responsable, con independencia de la precisión cartográfica.
 
 MapClusterFeatureDTO:
   type: object

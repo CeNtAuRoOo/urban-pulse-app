@@ -1,10 +1,10 @@
-/reports:
+/exports:
   post:
     tags:
       - Informes
     summary: 'Diseño futuro: Solicitar generación de informe'
     description: Crea trabajo asíncrono de exportación; devuelve identificador para consultar su estado.
-    operationId: postReports
+    operationId: postExports
     x-implementation: future
     x-roles:
       - OPERATOR
@@ -14,14 +14,14 @@
       content:
         application/json:
           schema:
-            $ref: "../components/schemas/informes.yaml#/ReportRequest"
+            $ref: "../components/schemas/informes.yaml#/ExportRequest"
     responses:
       "202":
         description: Solicitud aceptada para procesamiento asíncrono.
         content:
           application/json:
             schema:
-              $ref: "../components/schemas/informes.yaml#/ReportDTO"
+              $ref: "../components/schemas/informes.yaml#/ExportDTO"
       "400":
         $ref: "../components/responses.yaml#/BadRequest"
       "401":
@@ -42,7 +42,7 @@
       - Informes
     summary: 'Diseño futuro: Listar informes'
     description: Informes solicitados por usuarios autorizados.
-    operationId: getReports
+    operationId: getExports
     x-implementation: future
     x-roles:
       - OPERATOR
@@ -56,7 +56,7 @@
         content:
           application/json:
             schema:
-              $ref: "../components/schemas/informes.yaml#/ReportsPageDTO"
+              $ref: "../components/schemas/informes.yaml#/ExportsPageDTO"
       "400":
         $ref: "../components/responses.yaml#/BadRequest"
       "401":
@@ -70,26 +70,26 @@
       "500":
         $ref: "../components/responses.yaml#/InternalError"
 
-/reports/{reportId}:
+/exports/{exportId}:
   get:
     tags:
       - Informes
     summary: 'Diseño futuro: Consultar estado del informe'
     description: Estado de creación, fechas y error de generación si procede.
-    operationId: getReportsReportId
+    operationId: getExportsExportId
     x-implementation: future
     x-roles:
       - OPERATOR
       - ADMIN
     parameters:
-      - $ref: "../components/parameters.yaml#/ReportId"
+      - $ref: "../components/parameters.yaml#/ExportId"
     responses:
       "200":
         description: Operación correcta.
         content:
           application/json:
             schema:
-              $ref: "../components/schemas/informes.yaml#/ReportDTO"
+              $ref: "../components/schemas/informes.yaml#/ExportDTO"
       "400":
         $ref: "../components/responses.yaml#/BadRequest"
       "401":
@@ -103,19 +103,19 @@
       "500":
         $ref: "../components/responses.yaml#/InternalError"
 
-/reports/{reportId}/file:
+/exports/{exportId}/file:
   get:
     tags:
       - Informes
     summary: 'Diseño futuro: Descargar informe terminado'
     description: Solo cuando status=COMPLETED; CSV/PDF con autorización y sin URL pública persistente.
-    operationId: getReportsReportIdFile
+    operationId: getExportsExportIdFile
     x-implementation: future
     x-roles:
       - OPERATOR
       - ADMIN
     parameters:
-      - $ref: "../components/parameters.yaml#/ReportId"
+      - $ref: "../components/parameters.yaml#/ExportId"
     responses:
       "200":
         description: Informe exportado.

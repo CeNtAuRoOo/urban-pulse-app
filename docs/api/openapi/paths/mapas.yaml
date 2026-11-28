@@ -7,18 +7,19 @@
     x-roles: [AUTHENTICATED]
     description: |
       Requiere JWT válido, cuenta activa, rol base CITIZEN y correo verificado. Permisos
-      vigentes desde PostgreSQL. OPERATOR/ADMIN global ve todas las incidencias provinciales
-      con posición exacta. El resto (incluidos TECHNICIAN y DEPARTMENT_COORDINATOR) ve
-      las propias exactas y las ajenas solo si existe incident_reviews.decision=VALIDATE,
-      independientemente del estado posterior. Un estado por sí solo no demuestra validación.
+      vigentes desde PostgreSQL. OPERATOR/ADMIN ve todas las incidencias operativas exactas.
+      El coordinador vigente de un departamento activo y el titular de algún reporte validado
+      del expediente ven también su posición operativa exacta. Para el resto, se muestra una
+      posición aproximada si existe algún reporte validado. Cada expediente aparece una vez.
+      Las incidencias absorbidas quedan excluidas.
 
       El ámbito es toda la provincia según contorno oficial IGN incorporado al backend,
       incluidas costa y fronteras, sin llamadas externas por petición. La ubicación pública
       ajena usa una cuadrícula métrica fija de unos 100 m; se filtra el viewport y se agrupa
       por esa posición, nunca por la original. No depende del zoom. Reducir precisión no
-      garantiza anonimato. Se usan etiquetas genéricas hasta integrar títulos aprobados
-      de Tramitación. No se devuelven descripciones ni datos personales y la presencia
-      en Mapas no concede acceso al detalle privado de Incidencias.
+      garantiza anonimato. Se usa una etiqueta genérica por expediente. No se devuelven descripciones ni datos personales y la presencia
+      en Mapas no concede acceso al detalle privado de Incidencias. canAccessPrivateDetail solo refleja la lectura global
+      o la coordinación vigente del departamento responsable. El titular consulta los datos individuales en su Report.
 
       Límites WGS84 finitos, inclusivos y estrictamente ordenados; sin cruce de antimeridiano.
       Cada amplitud en grados no puede superar min(360,1440/2^zoom). Zoom 8 permite toda
@@ -62,7 +63,7 @@
       schema: {type: integer, minimum: 0, maximum: 22}
     - name: status
       in: query
-      description: Estado actual opcional; no sustituye la validación histórica.
+      description: Estado operativo de Incident. La publicación aproximada exige un reporte actualmente VALIDATED asociado al expediente.
       schema:
         $ref: '../components/schemas/incidencias.yaml#/IncidentStatus'
     - name: categoryId
@@ -83,8 +84,11 @@
               empty:
                 value: {items: [], count: 0, totalIncidents: 0}
               publicIncident:
-                summary: Respuesta HTTP capturada en PostgreSQL aislado con datos sintéticos.
-                value: {"items":[{"type":"INCIDENT","incidentId":"42126143-821b-4dce-81ce-636b9752678e","title":"Incidencia 42126143-821b-4dce-81ce-636b9752678e","status":"VALIDATED","createdAt":"2026-11-10T19:10:40.166261Z","coordinates":{"latitude":36.721671408542676,"longitude":-4.4208714084871055},"coordinatePrecision":"APPROXIMATE","canAccessPrivateDetail":false}],"count":1,"totalIncidents":1}
+                summary: Ejemplo sintético de expediente visible con precisión aproximada.
+                value: {"items":[{"type":"INCIDENT","incidentId":"42126143-821b-4dce-81ce-636b9752678e","title":"Incidencia 42126143-821b-4dce-81ce-636b9752678e","status":"PENDING","createdAt":"2026-11-10T19:10:40.166261Z","coordinates":{"latitude":36.721671408542676,"longitude":-4.4208714084871055},"coordinatePrecision":"APPROXIMATE","canAccessPrivateDetail":false}],"count":1,"totalIncidents":1}
+              validatedOwner:
+                summary: El titular de un reporte validado ve la posición operativa y consulta su reporte.
+                value: {"items":[{"type":"INCIDENT","incidentId":"42126143-821b-4dce-81ce-636b9752678e","title":"Incidencia 42126143-821b-4dce-81ce-636b9752678e","status":"PENDING","createdAt":"2026-11-10T19:10:40.166261Z","coordinates":{"latitude":36.7215,"longitude":-4.4208},"coordinatePrecision":"EXACT","canAccessPrivateDetail":false}],"count":1,"totalIncidents":1}
               cluster:
                 summary: Agrupación real de dos incidencias autorizadas del mismo conjunto de pruebas.
                 value: {"items":[{"type":"CLUSTER","clusterId":"g1:8:0:-1","coordinates":{"latitude":36.721671408542676,"longitude":-4.4208714084871055},"incidentCount":2}],"count":1,"totalIncidents":2}

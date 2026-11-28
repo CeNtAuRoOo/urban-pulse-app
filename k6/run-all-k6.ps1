@@ -150,7 +150,7 @@ $($rows -join "`n")
 </tbody></table></body></html>
 "@
     Set-Content -LiteralPath (Join-Path $results 'index.html') -Value $index -Encoding utf8
-    $records | Export-Csv -LiteralPath (Join-Path $results 'index.csv') -NoTypeInformation -Encoding utf8
+    $records | Export-Csv -LiteralPath (Join-Path $results 'index.csv') -Encoding utf8
     Write-Host "`nÍndice: $(Join-Path $results 'index.html')" -ForegroundColor Green
 }
 

@@ -4,46 +4,25 @@ LocationDTO:
   properties:
     coordinates:
       $ref: ./comunes.yaml#/CoordinatesDTO
-    formattedAddress:
-      type: string
-      description: Futuro; dirección normalizada por un proveedor backend.
-      x-implementation: future
-    neighborhood:
-      type: string
-      description: Futuro; nombre del barrio, respaldado por Neighborhood.
-      x-implementation: future
-    districtId:
-      type: string
-      format: uuid
-      x-implementation: future
-    districtName:
-      type: string
-      x-implementation: future
-    geocodingStatus:
-      type: string
-      enum:
-        - PENDING
-        - AVAILABLE
-        - UNAVAILABLE
-      description: Futuro; solo se emitirá tras disponer de un proceso real.
-      x-implementation: future
   required:
     - coordinates
+DepartmentSummaryDTO:
+  type: object
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    code:
+      type: string
+  required: [id, name, code]
+ReportStatus:
+  type: string
+  enum: [REPORTED, AWAITING_INFORMATION, VALIDATED, REJECTED]
 IncidentStatus:
   type: string
-  enum:
-    - REPORTED
-    - AWAITING_INFORMATION
-    - VALIDATED
-    - REJECTED
-    - ASSIGNED_TO_DEPARTMENT
-    - WORK_ASSIGNED
-    - IN_PROGRESS
-    - RESOLVED
-    - CLOSED
-  description: "Primera fase: REPORTED → VALIDATED/REJECTED/AWAITING_INFORMATION; respuesta del informante
-    AWAITING_INFORMATION → REPORTED o rechazo municipal → REJECTED. VALIDATED y REJECTED no se rectifican. Derivación,
-    trabajo, resolución y cierre siguen futuros."
+  enum: [PENDING, ASSIGNED_TO_DEPARTMENT, WORK_ASSIGNED, IN_PROGRESS, RESOLVED, CLOSED]
 IncidentPriority:
   type: string
   enum:
@@ -51,8 +30,8 @@ IncidentPriority:
     - MEDIUM
     - HIGH
     - CRITICAL
-  description: Ausente hasta una decisión futura de prioridad justificada.
-CreateIncidentRequest:
+  description: Ausente hasta la primera decisión de prioridad.
+CreateReportRequest:
   type: object
   description: Cuenta activa y verificada como informante desde JWT. Textos con trim() antes de validar puntos Unicode,
     sin cambiar formato interior ni acentos; no blancos, sin NUL ni sustitutos aislados. No admite atributos calculados.
@@ -79,10 +58,10 @@ CreateIncidentRequest:
     - description
     - coordinates
   additionalProperties: false
-UpdateIncidentRequest:
+UpdateReportRequest:
   type: object
   description: Titular o, provisionalmente, OPERATOR/ADMIN; solo REPORTED. If-Match obligatorio. Omitir conserva;
-    categoryId:null desclasifica; null en title, description o coordinates produce 400. Coordenadas se sustituyen
+    categoryId:null desclasifica únicamente el expediente PENDING del reporte inicial único. Tras compartir o reasociar el reporte se rechaza cualquier categoryId, incluido null; null en title, description o coordinates produce 400. Coordenadas se sustituyen
     completas; precisión omitida/null se elimina. Objeto vacío produce 422. No-op conserva versión, fecha e historial.
     Normalización idéntica al alta.
   properties:
@@ -102,12 +81,15 @@ UpdateIncidentRequest:
       $ref: ./comunes.yaml#/CoordinatesDTO
   additionalProperties: false
   minProperties: 1
-IncidentSummaryDTO:
+ReportSummaryDTO:
   type: object
   description: Resumen implementado. Los opcionales sin valor se omiten, salvo la description nullable del catálogo
     CategoryDTO compartido.
   properties:
-    id:
+    reportId:
+      type: string
+      format: uuid
+    incidentId:
       type: string
       format: uuid
     title:
@@ -115,7 +97,7 @@ IncidentSummaryDTO:
     category:
       $ref: ./catalogos.yaml#/CategoryDTO
     status:
-      $ref: "#/IncidentStatus"
+      $ref: "#/ReportStatus"
     priority:
       $ref: "#/IncidentPriority"
     location:
@@ -130,26 +112,25 @@ IncidentSummaryDTO:
       type: integer
       format: int64
       minimum: 0
-    attachmentCount:
-      type: integer
-      minimum: 0
-      description: Futuro; no se devuelve un cero artificial sin módulo de evidencias.
-      x-implementation: future
   required:
-    - id
+    - reportId
+    - incidentId
     - title
     - status
     - location
     - createdAt
     - updatedAt
     - version
-IncidentDTO:
+ReportDTO:
   type: object
-  description: Detalle autorizado. Opcionales sin valor se omiten; no se simulan geocodificación, evidencias, contexto ni
-    asignaciones. CategoryDTO conserva description:null. assignedDepartment representa derivación; currentAssignment
-    será trabajo activo, nunca departamento.
+  description: Detalle individual. El titular recibe seguimiento operativo únicamente al validar su reporte.
+    La lectura departamental de reportes validados ajenos omite reporter. La categoría común se muestra en el formulario. El personal global recibe la versión de la incidencia;
+    el titular también cuando puede corregir la sugerencia de categoría.
   properties:
-    id:
+    reportId:
+      type: string
+      format: uuid
+    incidentId:
       type: string
       format: uuid
     title:
@@ -161,13 +142,87 @@ IncidentDTO:
     category:
       $ref: ./catalogos.yaml#/CategoryDTO
     status:
+      $ref: "#/ReportStatus"
+    priority:
+      $ref: "#/IncidentPriority"
+    location:
+      $ref: "#/LocationDTO"
+    assignedDepartment:
+      $ref: "#/DepartmentSummaryDTO"
+    createdAt:
+      type: string
+      format: date-time
+    updatedAt:
+      type: string
+      format: date-time
+    incidentStatus:
+      $ref: "#/IncidentStatus"
+    validatedReportCount:
+      type: integer
+      minimum: 0
+    incidentVersion:
+      type: integer
+      format: int64
+      minimum: 0
+    associatedAt:
+      type: string
+      format: date-time
+    version:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Versión optimista JPA, distinta del JWT. Participa en la ETag junto al detalle completo; no permite
+        reconstruir la etiqueta.
+  required:
+    - associatedAt
+    - reportId
+    - incidentId
+    - title
+    - description
+    - status
+    - location
+    - createdAt
+    - updatedAt
+    - version
+ReportPageDTO:
+  type: object
+  properties:
+    data:
+      type: array
+      items:
+        $ref: "#/ReportSummaryDTO"
+    pagination:
+      $ref: ./comunes.yaml#/PageMetadata
+  required:
+    - data
+    - pagination
+IncidentDTO:
+  type: object
+  description: Expediente operativo con los recuentos autorizados y la identificación del departamento responsable.
+  properties:
+    incidentId:
+      type: string
+      format: uuid
+    title:
+      type: string
+      description: Etiqueta operativa generada con el identificador de expediente.
+    reportCount:
+      description: Total exclusivo del ámbito global.
+      type: integer
+      minimum: 0
+    validatedReportCount:
+      type: integer
+      minimum: 0
+    category:
+      $ref: ./catalogos.yaml#/CategoryDTO
+    status:
       $ref: "#/IncidentStatus"
     priority:
       $ref: "#/IncidentPriority"
     location:
       $ref: "#/LocationDTO"
     assignedDepartment:
-      $ref: ./catalogos.yaml#/DepartmentDTO
+      $ref: "#/DepartmentSummaryDTO"
     createdAt:
       type: string
       format: date-time
@@ -184,35 +239,11 @@ IncidentDTO:
       type: integer
       format: int64
       minimum: 0
-      description: Versión optimista JPA, distinta del JWT. Participa en la ETag junto al detalle completo; no permite
-        reconstruir la etiqueta.
-    urbanAsset:
-      description: Futuro; asociación autorizada con activo urbano.
-      x-implementation: future
-      allOf:
-        - $ref: ./contexto-urbano.yaml#/UrbanAssetAssociationDTO
-    currentAssignment:
-      description: Futuro; asignación activa a equipo o técnico.
-      x-implementation: future
-      allOf:
-        - $ref: ./tramitacion.yaml#/AssignmentDTO
-    contextStatus:
-      type: string
-      enum:
-        - PENDING
-        - AVAILABLE
-        - PARTIAL
-        - UNAVAILABLE
-      x-implementation: future
-    attachmentCount:
-      type: integer
-      minimum: 0
-      x-implementation: future
+      description: Versión optimista del expediente para decisiones operativas.
   required:
-    - id
+    - incidentId
     - title
-    - description
-    - reporter
+    - validatedReportCount
     - status
     - location
     - createdAt
@@ -224,7 +255,7 @@ IncidentPageDTO:
     data:
       type: array
       items:
-        $ref: "#/IncidentSummaryDTO"
+        $ref: "#/IncidentDTO"
     pagination:
       $ref: ./comunes.yaml#/PageMetadata
   required:
@@ -232,7 +263,7 @@ IncidentPageDTO:
     - pagination
 HistoryEventDTO:
   type: object
-  description: Proyección autorizada de AuditEvent. Implementados CREATED, UPDATED, REVIEWED, INFORMATION_RESPONDED y
+  description: Seguimiento del reporte. Las derivaciones del expediente se proyectan desde DepartmentReferral a partir de associatedAt, sin actor ni motivo. La lectura departamental omite todas las identidades del informante. Implementados CREATED, UPDATED, REVIEWED, INFORMATION_RESPONDED y
     PRIORITY_CHANGED. Un evento por hecho. actor solo aparece para el informante original en CREATED, UPDATED o
     INFORMATION_RESPONDED, con independencia de roles, nombre o actividad posteriores. Se omite para otros autores y
     para REVIEWED/PRIORITY_CHANGED. Excluye datos internos y eventos de Evidencias.
@@ -247,6 +278,8 @@ HistoryEventDTO:
         - UPDATED
         - REVIEWED
         - INFORMATION_RESPONDED
+        - DEPARTMENT_REFERRED
+        - DEPARTMENT_TRANSFERRED
         - PRIORITY_CHANGED
     occurredAt:
       type: string
@@ -260,6 +293,8 @@ HistoryEventDTO:
       type: object
       additionalProperties: false
       properties:
+        departmentId: {type: string, format: uuid}
+        departmentName: {type: string}
         version:
           type: string
           pattern: ^[0-9]{1,19}$

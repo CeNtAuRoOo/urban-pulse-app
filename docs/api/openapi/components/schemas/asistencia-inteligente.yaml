@@ -1,5 +1,6 @@
 AIAssessmentRequest:
   type: object
+  description: Diseño de evaluación del expediente operativo. La revisión de un reporte individual pertenece a Tramitación.
   properties:
     incidentId:
       type: string

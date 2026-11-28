@@ -1,10 +1,18 @@
 # Documentación de la API REST UrbanPulse
 
-> **Contrato vigente: OpenAPI `0.8.0`**. Los tags **Autenticación**, **Usuarios**, **Invitaciones**, **Catálogos** (Departamentos y Categorías), **Incidencias**, **Evidencias**, **Mapas**, **Duplicados**, **Tramitación** (primera fase) y la búsqueda de activos de **Contexto urbano** (`GET /urban-assets`) tienen endpoints backend implementados; las demás operaciones de Contexto urbano, las operaciones de los restantes tags y las fases posteriores de Tramitación describen el **diseño futuro** y no deben ofrecerse como rutas ejecutables. El backend tiene una arquitectura modular, pero el prefijo público sigue siendo `/api/v1`. Ni el contrato ni las pruebas aisladas implican una aplicación de la V1 consolidada en Neon.
+> El contrato OpenAPI publica las operaciones disponibles bajo `/api/v1`. Los fragmentos de diseño de asignación, informes y contexto agregado se conservan en el repositorio para las etapas posteriores.
+
+## Duplicados y derivación
+
+La versión 0.9.0 publica las sugerencias de duplicados, el traslado de un reporte, la bandeja departamental, la asignación de departamento y las dos lecturas de su historial. El PUT de reasociación incluye el UUID del origen observado y las versiones del reporte, del origen y del destino. Las escrituras rechazan JSON mal formado con 400 y propiedades desconocidas con 422 UNKNOWN_PROPERTY. En la derivación inicial puede elegirse una categoría activa. La transferencia conserva la categoría y la prioridad existentes.
+
+Los clientes que actúan por coordinación deben admitir la ausencia de reportCount y reporter, y el valor null en uploadedBy y respondedBy de reportes validados ajenos. Los estados y totales departamentales se filtran en el servidor. [Operaciones y ejemplos](openapi/paths/derivacion.yaml) · [Decisiones del dominio](../design-docs/DD-002-expediente.md).
+
+El bundle contiene 55 operaciones implementadas en nueve tags bajo /api/v1. Los fragmentos modulares conservan 36 operaciones futuras fuera del bundle: administración (4), analítica (4), asistencia (4), conocimiento (3), contexto urbano (5), informes (4), notificaciones (4) y tramitación (8).
 
 ## Fuente de verdad y artefactos derivados
 
-La [batería k6](../../k6/README.md) ejercita un subconjunto de operaciones implementadas.
+La [batería k6](../../k6/README.md) incluye escenarios del contrato anterior a la separación entre Report e Incident.
 
 | Ruta                                                                     | Función                                                                                                                                                   | Edición                        |
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
@@ -58,6 +66,8 @@ Canje: cuotas locales independientes **10/900 s por usuario** y **30/900 s por I
 
 ### Departamentos implementados (Catálogos)
 
+La desactivación devuelve 409 `DEPARTMENT_HAS_OPEN_INCIDENTS` si el departamento conserva expedientes operativos asignados en un estado distinto de CLOSED.
+
 | Método | Ruta bajo `/api/v1`           | Autorización              | Respuesta                                   |
 | ------ | ----------------------------- | ------------------------- | ------------------------------------------- |
 | GET    | `/departments`                | Correo verificado         | 200, activos/inactivos ordenados por nombre |
@@ -85,16 +95,16 @@ Creación: descripción omitida/null → null, active omitido/null → true; `fa
 
 Los errores usan `application/problem+json` y el contrato común `ProblemDetail` (`code`, `title`, `status`, `detail`, `instance`):
 
-| Estado | Código y condición                                                                                                                                        |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `INVALID_JSON`: JSON ilegible, tipos incorrectos, claves duplicadas, contenido sobrante o null explícito en PATCH; `INVALID_PARAMETER`: UUID mal formado. |
-| 401    | `UNAUTHORIZED`: JWT ausente, inválido, caducado o revocado; incluye `WWW-Authenticate: Bearer`.                                                           |
-| 403    | `EMAIL_NOT_VERIFIED` o `FORBIDDEN`, según verificación y permisos.                                                                                        |
-| 404    | `CATEGORY_NOT_FOUND` o `DEPARTMENT_NOT_FOUND`, según recurso.                                                                                             |
-| 409    | `CATEGORY_DUPLICATE`: nombre reservado por otra categoría; `DEPARTMENT_DUPLICATE`: nombre o código de otro departamento.                                  |
-| 422    | `VALIDATION_ERROR` o `UNKNOWN_PROPERTY`.                                                                                                                  |
-| 500    | `INTERNAL_ERROR`.                                                                                                                                         |
-| 503    | `SERVICE_UNAVAILABLE`: indisponibilidad tipada de PostgreSQL.                                                                                             |
+| Estado | Código y condición                                                                                                                                                                                                   |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `INVALID_JSON`: JSON ilegible, tipos incorrectos, claves duplicadas, contenido sobrante o null explícito en PATCH; `INVALID_PARAMETER`: UUID mal formado.                                                            |
+| 401    | `UNAUTHORIZED`: JWT ausente, inválido, caducado o revocado; incluye `WWW-Authenticate: Bearer`.                                                                                                                      |
+| 403    | `EMAIL_NOT_VERIFIED` o `FORBIDDEN`, según verificación y permisos.                                                                                                                                                   |
+| 404    | `CATEGORY_NOT_FOUND` o `DEPARTMENT_NOT_FOUND`, según recurso.                                                                                                                                                        |
+| 409    | `CATEGORY_DUPLICATE`: nombre reservado por otra categoría; `DEPARTMENT_DUPLICATE`: nombre o código de otro departamento. `DEPARTMENT_HAS_OPEN_INCIDENTS`: desactivación impedida por expedientes abiertos asignados. |
+| 422    | `VALIDATION_ERROR` o `UNKNOWN_PROPERTY`.                                                                                                                                                                             |
+| 500    | `INTERNAL_ERROR`.                                                                                                                                                                                                    |
+| 503    | `SERVICE_UNAVAILABLE`: indisponibilidad tipada de PostgreSQL.                                                                                                                                                        |
 
 Los manejadores comunes no exponen SQL, restricciones internas, tokens ni secretos en las respuestas. La [arquitectura](../architecture.md#persistencia-y-operación) documenta la traducción selectiva de conflictos y la auditoría RF18 pendiente; la [guía de desarrollo](../development.md#verificación-del-backend), sus pruebas.
 
@@ -142,117 +152,20 @@ instalación flotante de `npx`: fijar solo la versión de la CLI no fija sus dep
 
 CI comprueba que ambos derivados coinciden con la fuente y la plantilla. Redocly comprueba estructura y referencias. Se retiran las comprobaciones particulares de inventario y casos negativos, y el cotejo automático de capturas HTTP con esquemas de Mapas y Activos. Las suites Java conservan aserciones de autorización, nulabilidad, serialización y privacidad. La validación de Docker Compose sigue ejecutándose después de las comprobaciones OpenAPI.
 
-## Incidencias implementadas (desde 0.6.0)
+## Reportes e incidencias operativas
 
-Seis operaciones: POST/GET `/incidents`, GET `/incidents/mine`, GET/PATCH `/incidents/{incidentId}` y GET `/incidents/{incidentId}/history`. Listado general solo OPERATOR/ADMIN globales; propios por sujeto JWT en SQL; detalle, corrección e historial por titular o esos roles. Todos requieren cuenta activa/verificada. Los roles departamentales no amplían acceso. Recurso ajeno sin permiso e inexistente producen el mismo 404.
+| Recurso                                  | Lectura                                                                                                                             | Escritura                                                                                                                                |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| /reports y /reports/mine                 | Bandeja global y reportes propios, respectivamente                                                                                  | Alta por cualquier cuenta verificada                                                                                                     |
+| Detalle e historial del Report           | Titular, personal global o coordinador vigente para validados                                                                       | Corrección con If-Match por titular o personal global en REPORTED                                                                        |
+| Revisiones, resultado y respuestas       | Revisiones internas para personal global. Resultado y respuestas con el ámbito del detalle del reporte                              | Revisa personal global ajeno al reporte. Responde su titular                                                                             |
+| Fotografías del Report                   | Listado, metadatos y contenido en el ámbito del reporte. Autoría redactada para coordinación ajena                                  | Titular o personal global en REPORTED o AWAITING_INFORMATION. Hasta cinco activas por reporte                                            |
+| Candidatos y reasociación del Report     | Candidatos para personal global                                                                                                     | Asociación por personal global, incluso si es titular                                                                                    |
+| /incidents y /incidents/departmental     | Bandeja global y bandeja por coordinación vigente. En detalle y miembros, el coordinador solo recibe recuentos y reportes validados | El expediente se abre en el alta de Report                                                                                               |
+| Prioridad de Incident                    | Personal global y coordinador vigente del departamento responsable                                                                  | En PENDING, personal global. En ASSIGNED_TO_DEPARTMENT, ADMIN o coordinador vigente. Se excluye al actor con reporte propio no rechazado |
+| Departamento e historial de derivaciones | Historial interno para personal global. El seguimiento comunicable solo expone destino y fecha                                      | Derivación y transferencia por personal global sin reporte propio no rechazado                                                           |
+| /map/incidents                           | Un punto por expediente operativo visible. El titular con un validado propio ve su ubicación operativa exacta                       | Consulta                                                                                                                                 |
 
-Alta REPORTED, prioridad no asignada, sin StatusChange inicial; creación y corrección efectiva registran AuditEvent en la misma transacción. PATCH solo título, descripción, categoría y coordenadas mientras REPORTED. Omisión conserva, categoryId:null desclasifica, null en los otros campos devuelve 400; objeto vacío 422. Textos con trim y límites de 5–150/10–5000 puntos Unicode; posición WGS84 finita. Categoría aportada activa y existente; las asociaciones históricas sobreviven a su desactivación.
+El reporte en REPORTED admite corrección de contenido. `If-Match` contiene la ETag fuerte del detalle autorizado (428 si falta, 412 si está obsoleta). Revisiones y respuestas utilizan `expectedReportVersion`. La primera validación además exige la categoría y `expectedIncidentVersion`. Priorizar utiliza la versión de la incidencia. `GET /reports/{reportId}/review-outcome` incluye `latestReview: null` hasta la primera revisión.
 
-POST/GET detalle/PATCH devuelven ETag fuerte opaca del JSON completo. PATCH exige If-Match: 428 si falta, 412 si es obsoleta o hay carrera optimista; formato no admitido 400. El formato y el límite de cuerpo se detallan al final de esta sección. Un no-op conserva versión, fecha y auditoría. CORS permite If-Match y expone ETag; respuestas privadas con no-store. El permiso de OPERATOR/ADMIN sobre terceros es provisional y requiere revisión futura por ámbito/campo.
-
-Paginación compartida page=1/pageSize=20 (máximo 100), offset máximo 2147483647. Listados createdAt DESC,id DESC; filtros administrativos status/categoryId/createdFrom/createdTo, fechas inclusivas. Historial occurredAt ASC,id ASC, con CREATED/UPDATED y los hechos de revisión/respuesta/prioridad; datos y totales filtrados antes de paginar. No se acepta userId en mine; el listado administrativo admite prioridad y los dos órdenes de prioridad definidos. Los opcionales sin valor se omiten, salvo description:null del CategoryDTO existente. No se emiten geocodificación, contexto o contadores ficticios.
-
-El [roadmap técnico](../incidents-implementation-roadmap.md) detalla columnas, errores, DTO, modelo futuro, dependencias y trazabilidad RF. Las rutas de otros tags identificadas como «Diseño futuro» no están implementadas.
-
-### Precondiciones y tamaño del núcleo de Incidencias
-
-POST/GET detalle/PATCH devuelven `ETag: "sha256-<64 hexadecimales minúsculos>"`. El digest incluye todo el JSON de detalle, version y las proyecciones actuales de informante/categoría/departamento. PATCH exige reenviar esa etiqueta en If-Match; el antiguo formato decimal no es válido. Cambios de datos relacionados pueden causar 412 aunque version no haya cambiado. Un no-op con representación idéntica conserva la etiqueta. Véase [ADR-014](../adr/ADR-014-incidencias-concurrencia-historial.md).
-
-El cuerpo bruto de POST/PATCH no puede exceder 65536 bytes, incluidos espacios/escapes JSON; exceso 413 PAYLOAD_TOO_LARGE antes de deserializar. Se admiten 5000 puntos Unicode de descripción incluso escapados. Autenticación/Invitaciones mantienen 16 KiB y sus errores previos. Las cuotas específicas de Incidencias continúan aplazadas.
-
-Todas las operaciones referenciadas tienen x-implementation explícito: 48 implemented y 29 future (77 operaciones). Los campos/esquemas futuros conservados no equivalen a operaciones habilitadas.
-
-## Evidencias implementadas
-
-El contrato implementa cinco operaciones sobre fotografías privadas. Todas exigen cuenta activa/verificada y visibilidad vigente de Incidencias: informante u OPERATOR/ADMIN global. Los roles departamentales solo permiten actuar como informante propio. Las lecturas se admiten en todos los estados; POST/DELETE solo en REPORTED y AWAITING_INFORMATION, sin cambiar estado ni versión.
-
-| Método | Ruta relativa a /api/v1                                    | Éxito                                   |
-| ------ | ---------------------------------------------------------- | --------------------------------------- |
-| POST   | /incidents/{incidentId}/attachments                        | 201, Location relativa y DTO            |
-| GET    | /incidents/{incidentId}/attachments                        | 200, hasta cinco activas sin paginación |
-| GET    | /incidents/{incidentId}/attachments/{attachmentId}         | 200, metadatos                          |
-| GET    | /incidents/{incidentId}/attachments/{attachmentId}/content | 200, binario privado                    |
-| DELETE | /incidents/{incidentId}/attachments/{attachmentId}         | 204, baja lógica                        |
-
-Solo JPEG (.jpg/.jpeg) y PNG, por firma y decodificación real; máximo 10 MiB de entrada/salida, 16 millones de píxeles y 8192 por lado. Multipart permite 11 MiB por petición. Recodifica sin EXIF/GPS conservando alfa PNG. Descripción nullable de 300 puntos Unicode y nombre saneado de 128.
-
-AttachmentDTO siempre devuelve id, incidentId, originalFilename, contentType (image/jpeg o image/png), sizeBytes, uploadedBy UUID propio o null si el autor no es el informante original, createdAt y description, incluso null. No expone claves S3. Lista en createdAt DESC/id DESC; todas las respuestas privadas incluyen no-store. Descarga con Content-Disposition attachment UTF-8, MIME y longitud reales.
-
-Máximo cinco activas en total por incidencia, protegido por bloqueo SQL. La sexta responde 409 ATTACHMENT_LIMIT_REACHED y compensa cualquier objeto subido. DELETE conserva fila y binario; repetir devuelve 404 y libera plaza solo la primera vez. No hay restauración. Los eventos internos no alteran el historial público de Incidencias.
-
-Errores: 400 por parámetros/multipart ausente, 401 por identidad inválida, 403 sin verificar, 404 indistinguible por incidencia ajena/inexistente o evidencia eliminada/pareja incorrecta, 409 por capacidad o ATTACHMENTS_FROZEN, 413 ATTACHMENT_TOO_LARGE incluso antes del controlador, 422 por contenido/descripción y 500/503 saneados. No existe API global de adjuntos. [Decisiones completas](../adr/ADR-015-almacenamiento-evidencias.md).
-
-## API de Tramitación implementada (0.8.0)
-
-Todas las rutas siguientes están bajo `/api/v1/incidents/{incidentId}`. Cuenta activa y verificada, con permisos vigentes en PostgreSQL. Las respuestas privadas usan `Cache-Control: no-store`.
-
-| Método     | Ruta                                  | Acceso                                          |
-| ---------- | ------------------------------------- | ----------------------------------------------- |
-| POST / GET | `/reviews`                            | OPERATOR/ADMIN; historial interno               |
-| GET        | `/reviews/{reviewId}`                 | OPERATOR/ADMIN                                  |
-| GET        | `/review-outcome`                     | Informante u OPERATOR/ADMIN; proyección saneada |
-| POST       | `/information-responses`              | Solo informante original                        |
-| GET        | `/information-responses`              | Informante u OPERATOR/ADMIN                     |
-| GET        | `/information-responses/{responseId}` | Informante u OPERATOR/ADMIN                     |
-| POST / GET | `/priority-decisions`                 | OPERATOR/ADMIN; justificaciones internas        |
-| GET        | `/priority-decisions/{decisionId}`    | OPERATOR/ADMIN                                  |
-
-Son diez operaciones. POST devuelve 201, DTO y Location relativa resoluble mediante el GET individual. Colecciones `{data, pagination}` con PageMetadata, page desde 1, pageSize 20 por defecto y máximo 100; orden fecha DESC, UUID DESC, filtro por padre y totales en SQL. Parejas anidadas ajenas y recursos no visibles: 404 indistinguible. Las colecciones rechazan parámetros desconocidos.
-
-```json
-{ "decision": "VALIDATE", "categoryId": "019a6fb0-1234-7000-8000-000000000001", "expectedIncidentVersion": 0 }
-```
-
-```json
-{
-  "decision": "REQUEST_INFORMATION",
-  "reason": "Indique el punto exacto junto al parque",
-  "expectedIncidentVersion": 0
-}
-```
-
-```json
-{ "message": "Está junto a la entrada norte", "expectedIncidentVersion": 1 }
-```
-
-```json
-{ "priority": "HIGH", "justification": "Riesgo de caída en zona de paso", "expectedIncidentVersion": 3 }
-```
-
-REJECT usa la misma estructura de motivo que REQUEST_INFORMATION. VALIDATE no admite reason, ni null; las otras decisiones no admiten categoryId, ni null. `source` no pertenece a PriorityRequest. JSON estricto y máximo bruto 65536 bytes en los tres POST, sin interceptar multipart. Errores compartidos: 400 JSON/UUID/parámetros mal formados, 401/403 identidad/permisos, 404 recurso oculto, 409 estado/nivel/versión, 413 cuerpo excesivo, 422 validación semántica/propiedades no admitidas, 500/503 saneados.
-
-GET review-outcome devuelve 200 con latestReview:null antes de cualquier revisión. Después incluye estado actual, informationPending y último resultado público: decisión, fecha, snapshot cuyo contrato conserva nullable por compatibilidad histórica; la V1 consolidada exige un valor en todas las revisiones persistidas, motivo exclusivamente de rechazo/solicitud e identificación institucional Ayuntamiento.
-
-GET `/api/v1/incidents` admite `priority=HIGH` y `sort=priority,asc` o `sort=priority,desc`. El rango es LOW < MEDIUM < HIGH < CRITICAL, null siempre al final; desempate createdAt DESC,id DESC. Sin sort se mantiene el orden anterior. No admite orden arbitrario. La prioridad/decisión cambia Incident.version y la ETag; PATCH sigue exigiendo If-Match y solo funciona en REPORTED.
-
-## Correcciones de privacidad y nulabilidad (15/11/2026)
-
-La proyección del historial identifica únicamente al informante original en CREATED, UPDATED e INFORMATION_RESPONDED. Cualquier otro actor se omite, también en correcciones municipales por PATCH; REVIEWED/PRIORITY_CHANGED siguen sin actor. Se compara la identidad con el informante inmutable obtenido al autorizar la incidencia, sin consultar roles por evento. Cambiar roles, nombre o actividad después del hecho no revela al empleado. AuditEvent conserva siempre al actor real y PATCH conserva su permiso provisional y If-Match/412.
-
-AttachmentDTO mantiene uploadedBy como propiedad requerida, pero nullable: identifica solo al informante original cuando es el autor. La corrección autorizada se aplica a todas sus representaciones públicas; el actor real queda en persistencia y auditoría.
-
-ReviewOutcomeDTO siempre serializa latestReview, incluso null. El contrato OAS 3.0.3 usa oneOf entre PublicReviewDTO y una rama limitada a null (type object, nullable true, enum [null]); evita allOf con un objeto no nullable, que seguiría rechazando null. La semántica está definida en [Schema Object de OAS 3.0.3](https://spec.openapis.org/oas/v3.0.3.html#schema-object). HistoryEventDTO usa NON_NULL: actor se omite cuando no corresponde, por lo que no es requerido ni se anuncia como null explícito.
-
-La especificación OpenAPI se valida mediante Redocly, siguiendo los comandos de la sección «Validación y visualización». Esta comprobación verifica la estructura y las referencias del contrato, pero no sustituye las pruebas de comportamiento del backend ni valida individualmente todos los casos de nulabilidad y serialización.
-
-## Mapas implementados (integración sobre 0.8.0)
-
-`GET /map/incidents` requiere cuatro límites WGS84 y zoom entero 0..22, con estado
-y categoría opcionales. Admite la provincia completa a zoom bajo. Aplica permisos
-actuales, publicación por revisión VALIDATE, privacidad aproximada de 100 m para
-ajenas públicas y agrupaciones SQL. Distingue INCIDENT/CLUSTER, count gráfico y
-totalIncidents. Máximo 1000 gráficos, sin truncamiento; errores 400/401/403/422/429/503.
-El contrato incluye ejemplos capturados con datos sintéticos en PostgreSQL aislado.
-[Guía completa](../design-docs/DD-004-territorio.md).
-
-## Duplicados y Mapas en la integración actual sobre 0.8.0
-
-El contrato contiene 57 rutas y 77 operaciones. Las extensiones de operación clasifican 48 como implementadas y 29 como futuras. [Registro de pendientes](../pending.md).
-
-| Método | Ruta                                           | Autorización                                            | Resultado                             |
-| ------ | ---------------------------------------------- | ------------------------------------------------------- | ------------------------------------- |
-| GET    | `/incidents/{incidentId}/duplicate-candidates` | OPERATOR/ADMIN global, activo y verificado              | 200, hasta veinte mejores sugerencias |
-| POST   | `/incidents/{incidentId}/duplicate-links`      | OPERATOR/ADMIN global, activo y verificado              | 201 DuplicateLinkDTO, sin Location    |
-| GET    | `/map/incidents`                               | CITIZEN activo/verificado; ámbito según titularidad/rol | 200 MapIncidentsDTO                   |
-
-Duplicados aplica ±72 h inclusivas, Haversine ≤250 m y categoría opcional, excluye pares ya vinculados y corta después del ranking. Desempate UUID ascendente sin signo, sin análisis semántico. Timeout SQL 5 s: 503 DUPLICATE_QUERY_TIMEOUT sin resultado parcial. Confirmación manual, única y simétrica, sin autoenlaces; 409 en reintento/carrera, 404 si falta incidencia, 422 en autoenlace/validación. Motivo opcional/null, trim Java y hasta 2000 puntos Unicode; vacío se persiste null, NUL/sustitutos aislados se rechazan. Vínculo y auditoría atómicos, sin modificar originales. No hay desvinculación, fusión ni prevención general de ciclos. Cache-Control no-store.
+Las rutas del cliente Expo y de los escenarios k6 de la versión anterior requieren adaptación independiente. El contrato de lectura y los estados de error se encuentran en las [operaciones de reportes e incidencias](openapi/paths/incidencias.yaml), [Evidencias](openapi/paths/evidencias.yaml), [Tramitación](openapi/paths/tramitacion.yaml) y [Mapas](openapi/paths/mapas.yaml).

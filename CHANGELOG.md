@@ -2,6 +2,15 @@
 
 Registro de cambios relevantes de UrbanPulse, inspirado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). La documentación diferencia el diseño, la implementación versionada, las pruebas ejecutadas y el despliegue real; **ningún cambio descrito aquí implica por sí mismo despliegue en Neon/producción**.
 
+## Sin publicar
+
+- Los avisos ciudadanos se registran y revisan en `/reports`. Cada alta abre una incidencia operativa con identidad, ubicación y versión propias. La prioridad y la clasificación común corresponden al expediente.
+- Las evidencias y el historial individual utilizan el ID del reporte. El mapa publica un único punto por expediente con la precisión autorizada. La confirmación de un duplicado traslada el reporte y conserva el origen si tiene historial operativo.
+- Las incidencias admiten derivación y transferencia antes de distribuir trabajo. La coordinación vigente permite consultar reportes validados y modificar la prioridad en el departamento responsable.
+- La API 0.9.0 publica 55 operaciones bajo /api/v1. El cambio de contrato requiere adaptar el cliente Expo y los escenarios en línea de k6. [API](docs/api/README.md) · [Modelo](docs/domain-model.md).
+- Corrección de la coherencia temporal de los agregados mediante BusinessTime, conservando las versiones independientes y las garantías de concurrencia.
+- Documentación, fuentes .drawio y exportaciones SVG sincronizadas con el nuevo modelo. Regresión completa del backend: 455 pruebas Java superadas y cuatro trabajos equivalentes a CI local completados correctamente.
+
 ## 2026-11-17 — Catálogo consultable de Contexto Urbano
 
 - V1 instala PostGIS y el catálogo vacío en `cartografia`. Compose y Testcontainers utilizan la misma imagen PostgreSQL 18/PostGIS 3.6.
@@ -12,7 +21,7 @@ Registro de cambios relevantes de UrbanPulse, inspirado en [Keep a Changelog](ht
 
 ### Desarrollo reproducible y documentación
 
-- Compose carga 10.000 incidencias en PostgreSQL desechable después de Flyway. Se conservan las cuentas de integración del cliente y los expedientes de k6. [Desarrollo](docs/development.md).
+- La carga inicial de Compose incorporó 10.000 avisos sintéticos en PostgreSQL desechable. Tras la separación de reporte y expediente, esos datos representan 10.000 reportes asociados a 9.999 incidencias operativas. [Desarrollo](docs/development.md).
 - La geografía provincial permanece fija al final de V1. El cambio de checksum requiere recrear las bases locales anteriores. [Procedencia y diseño](docs/design-docs/DD-004-territorio.md).
 - El lanzador local agrupa las pruebas offline, login, lecturas y escritura final. CI comprueba sintaxis y regresiones offline junto a las suites Java y Redocly. [Batería](k6/README.md).
 - La documentación reúne decisiones, diseños de subsistemas y un [registro de pendientes](docs/pending.md).

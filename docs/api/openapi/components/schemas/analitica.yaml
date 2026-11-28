@@ -1,5 +1,6 @@
 StatisticsDTO:
   type: object
+  description: Diseño de agregados por incidencia operativa. Cada expediente se cuenta una vez y se excluyen los absorbidos.
   properties:
     from:
       type: string

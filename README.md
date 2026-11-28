@@ -1,10 +1,10 @@
 # UrbanPulse
 
-UrbanPulse permite comunicar incidencias urbanas y seguir su tramitación municipal. El backend admite el registro y verificación de cuentas, la incorporación de personal por invitación, la gestión de usuarios y catálogos, las incidencias con evidencias privadas, las revisiones, las solicitudes de información y la prioridad manual. También ofrece un mapa provincial con posiciones públicas aproximadas, detección de posibles duplicados y consulta de activos urbanos.
+UrbanPulse permite comunicar problemas urbanos y seguir su tramitación municipal. Cada reporte ciudadano conserva sus datos, fotografías y revisiones. La incidencia agrupa los reportes del mismo problema y conserva la ubicación operativa y la prioridad. El backend ofrece también identidad, catálogos, Mapas y consulta de activos urbanos. El cliente Expo y los escenarios k6 requieren adaptación al contrato de reportes.
 
 ## Desarrollo local
 
-Desde la raíz, prepara las variables privadas del backend y el cliente según la [guía de desarrollo](docs/development.md). Arranca con `docker compose up --build`. El frontend queda en `http://localhost:8888`, la API en `http://127.0.0.1:8080/api/v1` y Mailpit en `http://localhost:9999`. La base de desarrollo contiene 10.000 incidencias sintéticas y acepta `demo.citizen@urbanpulse.test` con `demo-password`. Al detener el contenedor PostgreSQL se pierden sus datos.
+Desde la raíz, prepara las variables privadas del backend y el cliente según la [guía de desarrollo](docs/development.md). Arranca con `docker compose up --build`. El frontend queda en `http://localhost:8888`, la API en `http://127.0.0.1:8080/api/v1` y Mailpit en `http://localhost:9999`. La base de desarrollo contiene 10.000 reportes sintéticos agrupados en 9.999 incidencias y acepta `demo.citizen@urbanpulse.test` con `demo-password`. Al detener el contenedor PostgreSQL se pierden sus datos.
 
 ## Proyecto
 
