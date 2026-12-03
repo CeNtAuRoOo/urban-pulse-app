@@ -1,5 +1,7 @@
 # Arquitectura de UrbanPulse
 
+La primera entrega de [Audit Service](../audit-service/README.md) añade una aplicación independiente con PostgreSQL propio y RabbitMQ. Delega autenticación y contexto al backend por REST; Compose utiliza un doble HTTP; aún no sustituye al módulo audit ni al historial del backend. El [C4 complementario](diagrams/audit-service.md) distingue lo implementado de las conexiones futuras. Las [decisiones técnicas](../audit-service/docs/decisions.md) siguen sujetas a la validación del borrador DD-009.
+
 El cliente Expo/React Native Web consume la API REST de un monolito modular Java 25 y Spring Boot. El navegador conoce la URL pública de la API. Solo el backend accede a PostgreSQL, al bucket privado compatible con S3 y al transporte SMTP. Las imágenes C4 sitúan estos procesos y sus límites de confianza. [Diagramas](diagrams/README.md).
 
 | Módulos                                                     | Responsabilidad y relación                                                                                                                                                                                                                                                                                                                                                 |

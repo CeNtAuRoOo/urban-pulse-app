@@ -1,0 +1,12 @@
+{
+  "id": "019b0000-0000-7000-8000-000000000102",
+  "schemaVersion": 2,
+  "source": "urbanpulse-backend",
+  "action": "REPORT_CREATED",
+  "resourceType": "REPORT",
+  "resourceId": "019b0000-0000-7000-8000-000000000030",
+  "reportId": "019b0000-0000-7000-8000-000000000030",
+  "incidentId": "019b0000-0000-7000-8000-000000000020",
+  "occurredAt": "2026-11-30T10:00:00Z",
+  "details": {"version": "0"}
+}

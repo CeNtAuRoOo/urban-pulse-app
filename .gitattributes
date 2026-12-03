@@ -2,3 +2,5 @@ backend/src/main/resources/db/migration/*.sql text eol=lf
 docs/api/openapi.yaml text eol=lf
 docs/api/openapi.html text eol=lf
 docs/api/redoc-template.hbs text eol=lf
+audit-service/**/*.sh text eol=lf
+audit-service/**/*.sql text eol=lf

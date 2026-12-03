@@ -13,6 +13,19 @@ import es.grupo18.urbanpulse.processing.model.DepartmentReferral;
 /** Consulta paginada del historial interno del expediente. */
 public interface DepartmentReferralRepository extends JpaRepository<DepartmentReferral, UUID> {
 
+    /** Etiquetas mínimas actuales de los destinos comunicables, resueltas en una sola consulta. */
+    interface DepartmentLabel {
+        UUID getId();
+        String getName();
+    }
+
+    /** Contexto interno de auditoría: destinos históricos desde la asociación inclusiva. */
+    @org.springframework.data.jpa.repository.Query(value = """
+        select distinct d.id,d.name from department_referrals r join departments d on d.id=r.to_department_id
+        where r.incident_id=:incident and r.referred_at>=:since order by d.id limit 1001
+        """, nativeQuery = true)
+    java.util.List<DepartmentLabel> visibleLabels(UUID incident, java.time.Instant since);
+
     /**
      * Consulta las decisiones con las unidades y el actor del catálogo actual.
      *

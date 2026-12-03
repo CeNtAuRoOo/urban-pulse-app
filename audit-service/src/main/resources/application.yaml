@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: urban-pulse-audit
+  flyway:
+    url: ${AUDIT_DB_URL}
+    user: ${AUDIT_MIGRATOR_USER}
+    password: ${AUDIT_MIGRATOR_PASSWORD}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5673}
+    virtual-host: ${RABBITMQ_VHOST:urbanpulse}
+    username: ${RABBITMQ_CONSUMER_USER}
+    password: ${RABBITMQ_CONSUMER_PASSWORD}
+    connection-timeout: 5s
+    requested-heartbeat: 20s
+    dynamic: false
+server:
+  port: ${PORT:8081}
+  shutdown: graceful
+audit:
+  database:
+    jdbc-url: ${AUDIT_DB_URL}
+    username: ${AUDIT_DB_USER}
+    password: ${AUDIT_DB_PASSWORD}
+    maximum-pool-size: 8
+    connection-timeout: 3000
+    initialization-fail-timeout: -1
+    connection-init-sql: SET statement_timeout = '10s'
+  backend:
+    base-url: ${BACKEND_BASE_URL}
+    service-key: ${AUDIT_SERVICE_KEY}
+    connect-timeout: ${BACKEND_CONNECT_TIMEOUT:2s}
+    read-timeout: ${BACKEND_READ_TIMEOUT:3s}
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8888}
+  messaging:
+    auto-startup: ${AUDIT_CONSUMER_ENABLED:true}
+    retry-delay-ms: 1000
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        queries:
+          include: auditDatabase,backendIdentity
+        ingestion:
+          include: auditDatabase,rabbit,consumer
+  health:
+    db:
+      enabled: false

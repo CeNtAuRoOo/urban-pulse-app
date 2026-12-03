@@ -1,0 +1,16 @@
+{
+  "id": "019b0000-0000-7000-8000-000000000101",
+  "schemaVersion": 1,
+  "source": "urbanpulse-backend",
+  "action": "REPORT_REASSOCIATED",
+  "resourceType": "REPORT",
+  "resourceId": "019b0000-0000-7000-8000-000000000030",
+  "actorUserId": "019b0000-0000-7000-8000-000000000004",
+  "reportId": "019b0000-0000-7000-8000-000000000030",
+  "incidentId": "019b0000-0000-7000-8000-000000000020",
+  "occurredAt": "2026-11-30T10:01:00Z",
+  "details": {
+    "originIncidentId": "019b0000-0000-7000-8000-000000000021",
+    "destinationIncidentId": "019b0000-0000-7000-8000-000000000020"
+  }
+}

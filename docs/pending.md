@@ -41,6 +41,8 @@ Los identificadores permiten seguir una capacidad aunque cambie su ruta o su nom
 
 ## Adaptaciones aprobadas
 
+- **Primera entrega independiente de auditoría.** Implementada en `audit-service/` con mensajes sintéticos, PostgreSQL propio, RabbitMQ y autenticación/contexto delegados mediante REST (doble HTTP en Compose). DD-009 sigue siendo borrador; faltan Outbox, productor real, gestión AUDITOR del backend, coordinación del seed, retirada del módulo antiguo y adaptación de clientes. Véanse [alcance y decisiones](../audit-service/docs/decisions.md) y [verificación](../audit-service/docs/verification.md). Esto no cierra F10 ni acredita integración global.
+
 - **Clientes Expo y k6.** Migrar el alta, listado propio, revisión, evidencias y ETag a /reports. Consumir las bandejas de revisión y de incidencias preparadas para derivar, la bandeja departamental, las dos máquinas de estado y sus versiones. Usar la nueva confirmación de duplicados y el permiso de detalle del mapa. Verificar los recorridos de ciudadano, operador y coordinador contra la API adaptada.
 - **Auditoría.** Está aprobada la implementación del registro de la reasociación con actor, instante, reporte, origen y destino, incluso tras eliminar el origen. También se incorporarán los hechos de derivación, transferencia y otros cambios de negocio acordados. Hoy las decisiones departamentales se conservan en su historial de dominio. La extracción del servicio de Auditoría y el diseño de su base se estudiarán conforme a las indicaciones del profesor.
 

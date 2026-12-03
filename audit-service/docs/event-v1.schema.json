@@ -1,0 +1,1397 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:urbanpulse:audit:event:1",
+  "title": "UrbanPulse AuditMessage v1",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Las igualdades entre referencias, reglas condicionales de revisión/roles y límite de 32768 bytes se completan en event-contract.md y EventContract. Precisión máxima: microsegundos UTC.",
+  "required": [
+    "id",
+    "schemaVersion",
+    "source",
+    "action",
+    "resourceType",
+    "resourceId",
+    "occurredAt",
+    "details"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "format": "uuid"
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "source": {
+      "const": "urbanpulse-backend"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "REPORT_CREATED",
+        "REPORT_UPDATED",
+        "REPORT_REVIEWED",
+        "REPORT_INFORMATION_RESPONDED",
+        "INCIDENT_PRIORITY_CHANGED",
+        "ATTACHMENT_CREATED",
+        "ATTACHMENT_DELETED",
+        "STAFF_INVITATION_CREATED",
+        "STAFF_INVITATION_REDEEMED",
+        "STAFF_INVITATION_REVOKED",
+        "REPORT_REASSOCIATED",
+        "DEPARTMENT_REFERRED",
+        "DEPARTMENT_TRANSFERRED",
+        "INCIDENT_STATUS_CHANGED",
+        "USER_ACTIVATED",
+        "USER_DEACTIVATED",
+        "USER_ROLE_GRANTED",
+        "USER_ROLE_REVOKED",
+        "DEPARTMENT_MEMBERSHIP_STARTED",
+        "DEPARTMENT_MEMBERSHIP_ENDED",
+        "URBAN_ASSET_ASSOCIATED",
+        "URBAN_ASSET_DISSOCIATED",
+        "TECHNICAL_EVIDENCE_CREATED",
+        "TECHNICAL_EVIDENCE_DELETED"
+      ]
+    },
+    "resourceType": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "resourceId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "format": "uuid"
+    },
+    "actorUserId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reportId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "incidentId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+    },
+    "requestId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "details": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "REPORT_CREATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "REPORT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version"
+            ],
+            "properties": {
+              "version": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              }
+            }
+          },
+          "reportId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reportId",
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "REPORT_UPDATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "REPORT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version"
+            ],
+            "properties": {
+              "version": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              }
+            }
+          },
+          "reportId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reportId",
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "REPORT_REVIEWED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "REPORT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reviewId",
+              "decision",
+              "version",
+              "status"
+            ],
+            "properties": {
+              "reviewId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "VALIDATE",
+                  "REJECT",
+                  "REQUEST_INFORMATION"
+                ]
+              },
+              "version": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "REPORTED",
+                  "AWAITING_INFORMATION",
+                  "VALIDATED",
+                  "REJECTED"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
+              },
+              "previousCategoryId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "categoryId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              }
+            }
+          },
+          "reportId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reportId",
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "REPORT_INFORMATION_RESPONDED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "REPORT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reviewId",
+              "responseId",
+              "version",
+              "status"
+            ],
+            "properties": {
+              "reviewId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "responseId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "version": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "REPORTED",
+                  "AWAITING_INFORMATION",
+                  "VALIDATED",
+                  "REJECTED"
+                ]
+              }
+            }
+          },
+          "reportId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reportId",
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "INCIDENT_PRIORITY_CHANGED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "INCIDENT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "decisionId",
+              "priority",
+              "version"
+            ],
+            "properties": {
+              "decisionId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "LOW",
+                  "MEDIUM",
+                  "HIGH",
+                  "CRITICAL"
+                ]
+              },
+              "version": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              },
+              "previousPriority": {
+                "type": "string",
+                "enum": [
+                  "LOW",
+                  "MEDIUM",
+                  "HIGH",
+                  "CRITICAL"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
+              },
+              "departmentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              }
+            }
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "reportId": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "ATTACHMENT_CREATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "ATTACHMENT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          },
+          "reportId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reportId",
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "ATTACHMENT_DELETED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "ATTACHMENT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          },
+          "reportId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reportId",
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "STAFF_INVITATION_CREATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "StaffInvitation"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "scope"
+            ],
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "CITIZEN",
+                  "OPERATOR",
+                  "ADMIN",
+                  "AUDITOR",
+                  "TECHNICIAN",
+                  "DEPARTMENT_COORDINATOR"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "GLOBAL",
+                  "DEPARTMENT"
+                ]
+              },
+              "departmentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              }
+            }
+          },
+          "reportId": {
+            "type": "null"
+          },
+          "incidentId": {
+            "type": "null"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "STAFF_INVITATION_REDEEMED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "StaffInvitation"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "scope"
+            ],
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "CITIZEN",
+                  "OPERATOR",
+                  "ADMIN",
+                  "AUDITOR",
+                  "TECHNICIAN",
+                  "DEPARTMENT_COORDINATOR"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "GLOBAL",
+                  "DEPARTMENT"
+                ]
+              },
+              "departmentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              }
+            }
+          },
+          "reportId": {
+            "type": "null"
+          },
+          "incidentId": {
+            "type": "null"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "STAFF_INVITATION_REVOKED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "StaffInvitation"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "scope"
+            ],
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "CITIZEN",
+                  "OPERATOR",
+                  "ADMIN",
+                  "AUDITOR",
+                  "TECHNICIAN",
+                  "DEPARTMENT_COORDINATOR"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "GLOBAL",
+                  "DEPARTMENT"
+                ]
+              },
+              "departmentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              }
+            }
+          },
+          "reportId": {
+            "type": "null"
+          },
+          "incidentId": {
+            "type": "null"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "REPORT_REASSOCIATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "REPORT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "originIncidentId",
+              "destinationIncidentId"
+            ],
+            "properties": {
+              "originIncidentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "destinationIncidentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
+              }
+            }
+          },
+          "reportId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reportId",
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "DEPARTMENT_REFERRED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "INCIDENT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "toDepartmentId"
+            ],
+            "properties": {
+              "toDepartmentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
+              }
+            }
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "reportId": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "DEPARTMENT_TRANSFERRED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "INCIDENT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "fromDepartmentId",
+              "toDepartmentId"
+            ],
+            "properties": {
+              "fromDepartmentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "toDepartmentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
+              }
+            }
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "reportId": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "INCIDENT_STATUS_CHANGED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "INCIDENT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "fromStatus",
+              "toStatus"
+            ],
+            "properties": {
+              "fromStatus": {
+                "type": "string",
+                "enum": [
+                  "PENDING",
+                  "ASSIGNED_TO_DEPARTMENT",
+                  "WORK_ASSIGNED",
+                  "IN_PROGRESS",
+                  "RESOLVED",
+                  "CLOSED"
+                ]
+              },
+              "toStatus": {
+                "type": "string",
+                "enum": [
+                  "PENDING",
+                  "ASSIGNED_TO_DEPARTMENT",
+                  "WORK_ASSIGNED",
+                  "IN_PROGRESS",
+                  "RESOLVED",
+                  "CLOSED"
+                ]
+              },
+              "causeEventId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
+              }
+            }
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "reportId": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "USER_ACTIVATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "USER"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          },
+          "reportId": {
+            "type": "null"
+          },
+          "incidentId": {
+            "type": "null"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "USER_DEACTIVATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "USER"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
+              }
+            }
+          },
+          "reportId": {
+            "type": "null"
+          },
+          "incidentId": {
+            "type": "null"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "USER_ROLE_GRANTED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "USER"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "CITIZEN",
+                  "OPERATOR",
+                  "ADMIN",
+                  "AUDITOR",
+                  "TECHNICIAN",
+                  "DEPARTMENT_COORDINATOR"
+                ]
+              }
+            }
+          },
+          "reportId": {
+            "type": "null"
+          },
+          "incidentId": {
+            "type": "null"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "USER_ROLE_REVOKED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "USER"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "CITIZEN",
+                  "OPERATOR",
+                  "ADMIN",
+                  "AUDITOR",
+                  "TECHNICIAN",
+                  "DEPARTMENT_COORDINATOR"
+                ]
+              }
+            }
+          },
+          "reportId": {
+            "type": "null"
+          },
+          "incidentId": {
+            "type": "null"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "DEPARTMENT_MEMBERSHIP_STARTED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "DEPARTMENT_MEMBERSHIP"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "userId",
+              "departmentId",
+              "role"
+            ],
+            "properties": {
+              "userId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "departmentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "CITIZEN",
+                  "OPERATOR",
+                  "ADMIN",
+                  "AUDITOR",
+                  "TECHNICIAN",
+                  "DEPARTMENT_COORDINATOR"
+                ]
+              }
+            }
+          },
+          "reportId": {
+            "type": "null"
+          },
+          "incidentId": {
+            "type": "null"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "DEPARTMENT_MEMBERSHIP_ENDED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "DEPARTMENT_MEMBERSHIP"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "userId",
+              "departmentId",
+              "role"
+            ],
+            "properties": {
+              "userId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "departmentId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "format": "uuid"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "CITIZEN",
+                  "OPERATOR",
+                  "ADMIN",
+                  "AUDITOR",
+                  "TECHNICIAN",
+                  "DEPARTMENT_COORDINATOR"
+                ]
+              }
+            }
+          },
+          "reportId": {
+            "type": "null"
+          },
+          "incidentId": {
+            "type": "null"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "URBAN_ASSET_ASSOCIATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "INCIDENT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "assetId"
+            ],
+            "properties": {
+              "assetId": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              }
+            }
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "reportId": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "URBAN_ASSET_DISSOCIATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "INCIDENT"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "assetId"
+            ],
+            "properties": {
+              "assetId": {
+                "type": "string",
+                "pattern": "^[0-9]{1,19}$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
+              }
+            }
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "reportId": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "TECHNICAL_EVIDENCE_CREATED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "TECHNICAL_EVIDENCE"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "reportId": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "incidentId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "TECHNICAL_EVIDENCE_DELETED"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "resourceType": {
+            "const": "TECHNICAL_EVIDENCE"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          },
+          "incidentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "format": "uuid"
+          },
+          "reportId": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "incidentId"
+        ]
+      }
+    }
+  ]
+}

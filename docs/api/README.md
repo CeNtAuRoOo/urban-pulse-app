@@ -1,5 +1,7 @@
 # Documentación de la API REST UrbanPulse
 
+El [contrato separado de Audit Service](audit-service/openapi.yaml) describe cuatro GET en el puerto 8081, con capacidades delegadas e historial contextual. El [contrato interno del backend](audit-internal/openapi.yaml) autentica y autoriza con identidad técnica y Bearer original. ADMIN funciona con identidad real; AUDITOR sigue pendiente en su catálogo. La publicación de eventos está pendiente: el bundle principal y su historial en 8080 conservan su comportamiento. Validar el nuevo contrato con `node tools/openapi/node_modules/@redocly/cli/bin/cli.js lint docs/api/audit-service/openapi.yaml`.
+
 > El contrato OpenAPI publica las operaciones disponibles bajo `/api/v1`. Los fragmentos de diseño de asignación, informes y contexto agregado se conservan en el repositorio para las etapas posteriores.
 
 ## Duplicados y derivación

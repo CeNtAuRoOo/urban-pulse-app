@@ -1,0 +1,86 @@
+name: urban-pulse-audit
+
+services:
+  audit-postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: audit
+      POSTGRES_USER: ${AUDIT_MIGRATOR_USER:?required}
+      POSTGRES_PASSWORD: ${AUDIT_MIGRATOR_PASSWORD:?required}
+      AUDIT_WRITER_PASSWORD: ${AUDIT_DB_PASSWORD:?required}
+    ports: ['127.0.0.1:5433:5432']
+    volumes:
+      - audit-data:/var/lib/postgresql
+      - ./audit-service/dev/database:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d audit']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  backend-fixture:
+    image: node:24-alpine
+    environment:
+      AUDIT_SERVICE_KEY: ${AUDIT_SERVICE_KEY:?required}
+    ports: ['127.0.0.1:8082:8082']
+    volumes: ['./audit-service/dev/backend-fixture/server.mjs:/server.mjs:ro']
+    command: ['node', '/server.mjs']
+    # Doble de desarrollo, nunca un proveedor real de identidad.
+  rabbitmq:
+    image: rabbitmq:4.2-management
+    hostname: audit-rabbit
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER:?required}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?required}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-urbanpulse}
+    ports: ['127.0.0.1:5673:5672', '127.0.0.1:15673:15672']
+    volumes: [rabbit-data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_running']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  rabbit-init:
+    image: node:24-alpine
+    environment:
+      RABBITMQ_MANAGEMENT_URL: http://rabbitmq:15672
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-urbanpulse}
+      RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER:?required}
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?required}
+      RABBITMQ_PRODUCER_USER: ${RABBITMQ_PRODUCER_USER:?required}
+      RABBITMQ_PRODUCER_PASSWORD: ${RABBITMQ_PRODUCER_PASSWORD:?required}
+      RABBITMQ_CONSUMER_USER: ${RABBITMQ_CONSUMER_USER:?required}
+      RABBITMQ_CONSUMER_PASSWORD: ${RABBITMQ_CONSUMER_PASSWORD:?required}
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+    volumes: ['./audit-service/dev/rabbitmq/provision.mjs:/provision.mjs:ro']
+    command: ['node', '/provision.mjs']
+    restart: 'no'
+  audit-service:
+    build: ./audit-service
+    environment:
+      AUDIT_DB_URL: jdbc:postgresql://audit-postgres:5432/audit
+      AUDIT_DB_USER: ${AUDIT_DB_USER:?required}
+      AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:?required}
+      AUDIT_MIGRATOR_USER: ${AUDIT_MIGRATOR_USER:?required}
+      AUDIT_MIGRATOR_PASSWORD: ${AUDIT_MIGRATOR_PASSWORD:?required}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: '5672'
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-urbanpulse}
+      RABBITMQ_CONSUMER_USER: ${RABBITMQ_CONSUMER_USER:?required}
+      RABBITMQ_CONSUMER_PASSWORD: ${RABBITMQ_CONSUMER_PASSWORD:?required}
+      BACKEND_BASE_URL: ${BACKEND_BASE_URL:-http://backend-fixture:8082}
+      AUDIT_SERVICE_KEY: ${AUDIT_SERVICE_KEY:?required}
+      BACKEND_CONNECT_TIMEOUT: ${BACKEND_CONNECT_TIMEOUT:-2s}
+      BACKEND_READ_TIMEOUT: ${BACKEND_READ_TIMEOUT:-3s}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8888}
+    ports: ['127.0.0.1:8081:8081']
+    depends_on:
+      audit-postgres: {condition: service_healthy}
+      rabbit-init: {condition: service_completed_successfully}
+    # El backend no condiciona el arranque ni el consumo; su caída devuelve 503 en consultas.
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  audit-data:
+  rabbit-data:
