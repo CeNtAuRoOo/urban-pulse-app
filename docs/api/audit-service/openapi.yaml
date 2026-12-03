@@ -1,0 +1,220 @@
+openapi: 3.0.3
+info:
+  title: UrbanPulse Audit Service
+  version: 1.0.0
+  description: >-
+    Primera entrega independiente de DD-009 (borrador). Autenticación y contexto delegados al backend por REST; Compose usa un doble HTTP.
+    El backend aún ofrece su historial; estas rutas pertenecen al puerto 8081. No hay escritura HTTP ni login.
+  contact:
+    name: Equipo UrbanPulse
+servers:
+  - url: http://localhost:8081/api/v1
+    description: Microservicio local independiente
+security:
+  - bearerAuth: []
+tags:
+  - name: Auditoría
+    description: Registro general y estadísticas para ADMIN y AUDITOR verificados.
+  - name: Historial
+    description: Proyección funcional con autorización contextual vigente.
+paths:
+  /audit-events:
+    get:
+      tags: [Auditoría]
+      summary: Consultar acontecimientos
+      operationId: listAuditEvents
+      x-roles: [ADMIN, AUDITOR]
+      description: >-
+        Filtros combinables aplicados antes de paginar y contar. Orden occurredAt DESC, id DESC.
+        actorId filtra actorUserId. incidentId incluye origen y destino de REPORT_REASSOCIATED.
+        Rangos de fechas inclusivos. Offset máximo 2147483647. Respuesta Cache-Control no-store.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/Action'
+        - $ref: '#/components/parameters/ResourceType'
+        - $ref: '#/components/parameters/ResourceId'
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/IncidentId'
+      responses:
+        '200':
+          description: Página filtrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /audit-events/{eventId}:
+    get:
+      tags: [Auditoría]
+      summary: Consultar detalle de un acontecimiento
+      operationId: getAuditEvent
+      x-roles: [ADMIN, AUDITOR]
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Acontecimiento completo permitido, sin datos de identidad replicados
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Event'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /audit-statistics:
+    get:
+      tags: [Auditoría]
+      summary: Agregar todos los acontecimientos filtrados
+      operationId: getAuditStatistics
+      x-roles: [ADMIN, AUDITOR]
+      description: Recuentos SQL sin caché ni paginación. byDay usa días UTC y omite días vacíos.
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/ActorId'
+        - $ref: '#/components/parameters/Action'
+        - $ref: '#/components/parameters/ResourceType'
+        - $ref: '#/components/parameters/ResourceId'
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/IncidentId'
+      responses:
+        '200':
+          description: Agregaciones sobre una instantánea local consistente
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Statistics'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /reports/{reportId}/history:
+    get:
+      tags: [Historial]
+      summary: Consultar historial funcional autorizado
+      operationId: getAuditReportHistory
+      description: >-
+        Titular en cualquier estado, ADMIN y OPERATOR, o coordinación vigente del departamento activo para reportes VALIDATED.
+        AUDITOR por sí solo no amplía acceso. Inexistencia y denegación contextual producen 404.
+        Lista cerrada de hechos del reporte y, si está VALIDATED, prioridad y derivaciones de su incidencia actual desde associatedAt inclusive.
+        Asociación y permisos proceden exclusivamente de la base principal. Orden occurredAt ASC, id ASC.
+        Actores municipales y motivos internos nunca se exponen. Rechazo y solicitud conservan su motivo público.
+        La asociación y autorización se revalidan antes de devolver; dos intentos máximos, después 503 AUTHORIZATION_CHANGED.
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Historial funcional, Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: ../openapi/components/schemas/incidencias.yaml#/HistoryPageDTO
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Page: {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+    PageSize: {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+    FromDate: {name: fromDate, in: query, schema: {type: string, format: date-time}, description: Inicio inclusivo de occurredAt.}
+    ToDate: {name: toDate, in: query, schema: {type: string, format: date-time}, description: Fin inclusivo de occurredAt.}
+    ActorId: {name: actorId, in: query, schema: {type: string, format: uuid}}
+    Action: {name: action, in: query, schema: {type: string, minLength: 1, maxLength: 80}}
+    ResourceType: {name: resourceType, in: query, schema: {type: string, minLength: 1, maxLength: 80}}
+    ResourceId: {name: resourceId, in: query, schema: {type: string, minLength: 1, maxLength: 128}}
+    ReportId: {name: reportId, in: query, schema: {type: string, format: uuid}}
+    IncidentId: {name: incidentId, in: query, schema: {type: string, format: uuid}, description: Referencia principal o incidencia de origen de una reasociación.}
+  responses:
+    BadRequest:
+      description: Parámetros inválidos (INVALID_QUERY)
+      content:
+        application/problem+json:
+          schema: {$ref: '../openapi/components/schemas/comunes.yaml#/ProblemDetail'}
+    Unauthorized:
+      description: Token, cuenta, versión de seguridad o rol base rechazados por el backend; WWW-Authenticate Bearer
+      content:
+        application/problem+json:
+          schema: {$ref: '../openapi/components/schemas/comunes.yaml#/ProblemDetail'}
+    Forbidden:
+      description: Correo pendiente o ausencia de ADMIN/AUDITOR
+      content:
+        application/problem+json:
+          schema: {$ref: '../openapi/components/schemas/comunes.yaml#/ProblemDetail'}
+    NotFound:
+      description: Evento no encontrado o reporte inexistente/no autorizado
+      content:
+        application/problem+json:
+          schema: {$ref: '../openapi/components/schemas/comunes.yaml#/ProblemDetail'}
+    Unavailable:
+      description: Backend REST o base propia no disponibles, timeout, respuesta inválida o contexto inestable; no se reutilizan permisos antiguos
+      content:
+        application/problem+json:
+          schema: {$ref: '../openapi/components/schemas/comunes.yaml#/ProblemDetail'}
+    InternalError:
+      description: Error interno saneado
+      content:
+        application/problem+json:
+          schema: {$ref: '../openapi/components/schemas/comunes.yaml#/ProblemDetail'}
+  schemas:
+    Event:
+      type: object
+      additionalProperties: false
+      required: [id, schemaVersion, source, action, resourceType, resourceId, occurredAt, receivedAt, details]
+      properties:
+        id: {type: string, format: uuid}
+        schemaVersion: {type: integer, enum: [1]}
+        source: {type: string, enum: [urbanpulse-backend]}
+        action: {type: string, maxLength: 80}
+        resourceType: {type: string, maxLength: 80}
+        resourceId: {type: string, maxLength: 128}
+        actorUserId: {type: string, format: uuid, nullable: true}
+        reportId: {type: string, format: uuid, nullable: true}
+        incidentId: {type: string, format: uuid, nullable: true}
+        occurredAt: {type: string, format: date-time}
+        receivedAt: {type: string, format: date-time}
+        requestId: {type: string, maxLength: 128, nullable: true}
+        summary: {type: string, maxLength: 500, nullable: true}
+        details: {type: object, additionalProperties: {type: string}}
+    EventPage:
+      type: object
+      required: [data, pagination]
+      properties:
+        data: {type: array, items: {$ref: '#/components/schemas/Event'}}
+        pagination: {$ref: '../openapi/components/schemas/comunes.yaml#/PageMetadata'}
+    Count:
+      type: object
+      required: [key, count]
+      properties:
+        key: {type: string}
+        count: {type: integer, format: int64, minimum: 0}
+    Statistics:
+      type: object
+      required: [totalEvents, byAction, byResourceType, byDay]
+      properties:
+        totalEvents: {type: integer, format: int64, minimum: 0}
+        byAction: {type: array, items: {$ref: '#/components/schemas/Count'}}
+        byResourceType: {type: array, items: {$ref: '#/components/schemas/Count'}}
+        byDay: {type: array, items: {$ref: '#/components/schemas/Count'}}
