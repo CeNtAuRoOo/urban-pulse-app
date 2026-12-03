@@ -258,3 +258,22 @@ Se ha verificado el funcionamiento independiente del microservicio, la persisten
 La indisponibilidad del backend impide las consultas protegidas, pero no la recepción y persistencia de acontecimientos previamente publicados.
 
 Los resultados permiten considerar la primera entrega preparada para revisión por el equipo, sin dar por completados los requisitos que dependen de la segunda entrega ni por aprobado el diseño arquitectónico.
+
+## 12. Revisión de seguridad mediante CodeQL
+
+Durante la validación de la Pull Request #37, CodeQL detectó dos alertas de severidad alta correspondientes a la desactivación explícita de la protección CSRF en las nuevas cadenas de seguridad de auditoría.
+
+Se eliminó dicha desactivación, manteniendo la protección predeterminada de Spring Security. No se modificaron los mecanismos de autenticación delegada, las reglas de autorización ni la cadena de seguridad original del backend.
+
+Tras la corrección se ejecutaron nuevamente:
+
+- 24 pruebas unitarias del microservicio.
+- 25 pruebas de integración del microservicio.
+- 226 pruebas unitarias y MVC del backend.
+- 5 pruebas de integración de AuditAccessPostgresIT.
+
+Resultado: 280 pruebas superadas, sin fallos, errores ni omisiones.
+
+Estas pruebas son una reejecución parcial de las suites previamente verificadas y no incrementan el número total de pruebas distintas contabilizadas.
+
+Queda pendiente confirmar la resolución de las alertas mediante una nueva ejecución de CodeQL.
