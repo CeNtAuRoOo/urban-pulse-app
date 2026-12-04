@@ -2,6 +2,16 @@
 
 > El contrato OpenAPI publica las operaciones disponibles bajo `/api/v1`. Los fragmentos de diseño de informes y contexto agregado se conservan en el repositorio para las etapas posteriores.
 
+## Contratos de auditoría
+
+El [servicio de auditoría](audit-service/openapi.yaml) publica cuatro GET en 8081. Los tres GET del [adaptador interno](audit-internal/openapi.yaml) usan el puerto 8080. El servicio envía `X-UrbanPulse-Service-Key` y, salvo en la sonda de salud, el Bearer original. El backend reconoce a ADMIN para la consulta general. El rol AUDITOR queda pendiente en identidad. El acceso contextual del técnico se limita a los reportes validados del trabajo vigente.
+
+Estos contratos se validan por separado de las 83 operaciones públicas. La primera entrega recibe mensajes sintéticos. El historial de 8080 sigue leyendo los hechos locales y conserva las transiciones de trabajo que la proyección externa aún no incluye.
+
+```sh
+node tools/openapi/node_modules/@redocly/cli/bin/cli.js lint docs/api/audit-service/openapi.yaml docs/api/audit-internal/openapi.yaml
+```
+
 ## Duplicados y derivación
 
 Desde la versión 0.9.0 están disponibles las sugerencias de duplicados, el traslado de un reporte, la bandeja departamental, la asignación de departamento y las dos lecturas de su historial. El PUT de reasociación incluye el UUID del origen observado y las versiones del reporte, del origen y del destino. Las escrituras de reasociación y derivación rechazan JSON mal formado con 400 y propiedades desconocidas con 422 UNKNOWN_PROPERTY. En la derivación inicial puede elegirse una categoría activa. La transferencia conserva la categoría y la prioridad existentes.

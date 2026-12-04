@@ -1,0 +1,150 @@
+openapi: 3.0.3
+info:
+  title: UrbanPulse - Contexto interno de auditoría
+  version: 1.0.0
+  description: >-
+    API restringida del backend principal. La clave técnica identifica al consumidor;
+    el Bearer original identifica al usuario. El backend valida firma, caducidad,
+    cuenta activa, correo, tokenVersion y permisos vigentes. Sin caché ni escritura.
+    El contexto de historial incorpora autorización; no requiere llamar antes a me.
+    AUDITOR está soportado por el contrato, pendiente de incorporación a identidad.
+  contact: {name: Equipo UrbanPulse}
+servers:
+  - url: http://localhost:8080/internal/v1/audit-access
+    description: Backend local; usar TLS y red restringida fuera de desarrollo
+security:
+  - serviceKey: []
+    bearerAuth: []
+tags:
+  - name: Contexto interno
+    description: Capacidades autorizadas por el dominio principal
+paths:
+  /me:
+    get:
+      operationId: getAuditAccess
+      summary: Autenticar y obtener capacidad de auditoría general
+      tags: [Contexto interno]
+      responses:
+        '200': {$ref: '#/components/responses/Context'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /reports/{reportId}/history-context:
+    get:
+      operationId: getAuditHistoryContext
+      summary: Autorizar el reporte y obtener el contexto mínimo de su historial
+      description: >-
+        ReportAccess autoriza al titular y al personal global. La coordinación vigente y el técnico con
+        asignación actual, individual o de equipo, solo acceden a reportes VALIDATED en su ámbito.
+        Estas competencias ocultan al titular ajeno y mantienen auditRead=false por sí solas.
+        AUDITOR por sí solo no amplía acceso. Etiquetas actuales de destinos históricos desde
+        associatedAt inclusive, resueltas en lote, máximo 1000; exceso produce 503.
+      tags: [Contexto interno]
+      parameters:
+        - in: path
+          name: reportId
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200': {$ref: '#/components/responses/Context'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /health:
+    get:
+      operationId: getAuditAccessHealth
+      summary: Comprobar proceso y conexión a la base principal
+      tags: [Contexto interno]
+      security:
+        - serviceKey: []
+      responses:
+        '204': {description: 'Backend y base principal disponibles, sin datos de usuarios'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    serviceKey: {type: apiKey, in: header, name: X-UrbanPulse-Service-Key}
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  responses:
+    Context:
+      description: Decisión vigente en una transacción local; history es null en me y obligatorio en historial
+      headers:
+        Cache-Control: {schema: {type: string, enum: [no-store]}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AuthorizedContext'}
+    Invalid:
+      description: Parámetro inválido
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Unauthorized:
+      description: Usuario o token inválido, ausente, caducado o revocado; WWW-Authenticate Bearer
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Forbidden:
+      description: SERVICE_FORBIDDEN para clave técnica incorrecta; EMAIL_NOT_VERIFIED para correo sin verificar
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotFound:
+      description: REPORT_NOT_FOUND para reporte inexistente o ajeno sin autorización
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Unavailable:
+      description: Base principal indisponible, interfaz sin clave configurada o contexto demasiado grande
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  schemas:
+    AuthorizedContext:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, userId, auditRead, securityRevision]
+      properties:
+        contractVersion: {type: integer, enum: [1]}
+        userId: {type: string, format: uuid}
+        auditRead: {type: boolean, description: 'Capacidad vigente ADMIN o AUDITOR, no roles enviados por el cliente'}
+        securityRevision: {type: string, minLength: 1, maxLength: 128, description: Revisión opaca del estado efectivo de seguridad}
+        history: {$ref: '#/components/schemas/History'}
+    History:
+      type: object
+      nullable: true
+      additionalProperties: false
+      required: [reportId, incidentId, associatedAt, status, includeIncidentEvents, identifyReporter, reportVersion, incidentVersion, departmentNames]
+      properties:
+        reportId: {type: string, format: uuid}
+        incidentId: {type: string, format: uuid}
+        associatedAt: {type: string, format: date-time}
+        status: {type: string, enum: [REPORTED, AWAITING_INFORMATION, VALIDATED, REJECTED]}
+        includeIncidentEvents: {type: boolean, description: true solo para VALIDATED}
+        identifyReporter: {type: boolean}
+        visibleReporter:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [id, displayName]
+          properties:
+            id: {type: string, format: uuid}
+            displayName: {type: string, minLength: 1, maxLength: 240}
+        reportVersion: {type: integer, format: int64, minimum: 0}
+        incidentVersion: {type: integer, format: int64, minimum: 0}
+        departmentNames:
+          type: object
+          maxProperties: 1000
+          description: UUID de destino a etiqueta vigente; ninguna consulta por evento
+          additionalProperties: {type: string, minLength: 1, maxLength: 240}
+    Problem:
+      type: object
+      required: [status, code, detail]
+      properties:
+        type: {type: string, format: uri}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        instance: {type: string}
+        code: {type: string}

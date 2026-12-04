@@ -64,6 +64,12 @@ Remove-Variable login
 
 Mailpit recibe SMTP en el puerto 1025 y muestra los correos en `http://localhost:9999`. Las cuentas de pruebas de frontend mantienen sus UUID y sus pertenencias. Los expedientes de referencia de rendimiento se describen en [fixtures k6](../k6/fixtures/README.md).
 
+## Auditoría independiente
+
+El [Compose de Auditoría](../compose.audit.yaml) publica la API en 8081, el doble HTTP en 8082, PostgreSQL en 5433 y RabbitMQ en 5673 con consola en 15673. Usa volúmenes propios. El Compose municipal mantiene la API en 8080 y PostgreSQL en 5432. El seed municipal carga datos locales y el publicador de pruebas envía mensajes sintéticos por separado. [Arranque y pruebas](../audit-service/README.md).
+
+Para probar la delegación real, configura la misma `AUDIT_SERVICE_KEY` temporal en los dos servicios y apunta `BACKEND_BASE_URL` al backend desde la red de Auditoría. La firma JWT permanece en el backend. El [workflow de Auditoría](../.github/workflows/audit-service.yml) ejecuta las pruebas de PostgreSQL y RabbitMQ, comprueba el esquema de eventos y los contratos REST y valida el Compose y la imagen. La [CI principal](../.github/workflows/ci.yml) prueba el adaptador interno con PostgreSQL.
+
 ## Verificación del backend
 
 Desde la raíz, con Java 25, Maven y Docker para las IT:

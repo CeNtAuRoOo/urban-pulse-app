@@ -142,6 +142,7 @@
                         <configuration>
                             <includes>
                                 <include>**/AuthenticationPostgresIT.java</include>
+                                <include>**/AuditAccessPostgresIT.java</include>
                                 <include>**/EmailVerificationPostgresIT.java</include>
                                 <include>**/StaffInvitationPostgresIT.java</include>
                                 <include>**/UserRepositoryPostgresIT.java</include>

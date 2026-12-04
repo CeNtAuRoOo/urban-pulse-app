@@ -1,6 +1,8 @@
 # Arquitectura de UrbanPulse
 
-El cliente Expo/React Native Web consume la API REST de un monolito modular Java 25 y Spring Boot. El navegador conoce la URL pública de la API. Solo el backend accede a PostgreSQL, al bucket privado compatible con S3 y al transporte SMTP. Las imágenes C4 sitúan estos procesos y sus límites de confianza. [Diagramas](diagrams/README.md).
+La primera entrega de [Audit Service](../audit-service/README.md) añade una aplicación independiente con PostgreSQL propio y RabbitMQ. Delega autenticación y contexto al backend por REST; Compose utiliza un doble HTTP; aún no sustituye al módulo audit ni al historial del backend. El [C4 complementario](diagrams/audit-service.md) distingue lo implementado de las conexiones futuras. Las [decisiones técnicas](../audit-service/docs/decisions.md) siguen sujetas a la validación del borrador DD-009.
+
+El cliente Expo/React Native Web consume la API REST de un monolito modular Java 25 y Spring Boot. El navegador conoce la URL pública de la API. Solo el backend accede a la base principal de PostgreSQL, al bucket privado compatible con S3 y al transporte SMTP. Las imágenes C4 sitúan estos procesos y sus límites de confianza. [Diagramas](diagrams/README.md).
 
 | Módulos                                                     | Responsabilidad y relación                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -15,7 +17,7 @@ La [procedencia del contorno provincial, su licencia y la proyección local](des
 
 ## Persistencia y operación
 
-Flyway instala el esquema completo en una base vacía mediante V1. Hibernate valida los mapeos. Los datos sintéticos se incorporan después de Flyway, exclusivamente desde el Compose de desarrollo. En producción se prevén Neon PostgreSQL, almacenamiento de objetos y SMTP propios del entorno. El arranque local, las pruebas con Testcontainers y una conexión a un proveedor son comprobaciones distintas. [Desarrollo](development.md) · [Despliegue](deployment.md).
+En el backend municipal, Flyway instala las 23 tablas de dominio de `public` y la de `cartografia` en una base vacía mediante V1. La base independiente de Auditoría tiene su propio historial Flyway. Su V1 crea el registro de eventos y su V2 restringe los privilegios del escritor a lectura e inserción. Hibernate valida los mapeos. Los datos sintéticos se incorporan después de Flyway, exclusivamente desde el Compose de desarrollo. En producción se prevén Neon PostgreSQL, almacenamiento de objetos y SMTP propios del entorno. El arranque local, las pruebas con Testcontainers y una conexión a un proveedor son comprobaciones distintas. [Desarrollo](development.md) · [Despliegue](deployment.md).
 
 El modelo lógico contiene capacidades futuras. Las operaciones disponibles y sus permisos se consultan en el [contrato](api/README.md). Las dependencias entre módulos y sus reglas de integridad se documentan en el [modelo de dominio](domain-model.md).
 

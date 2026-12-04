@@ -4,6 +4,8 @@ Registro de cambios relevantes de UrbanPulse, inspirado en [Keep a Changelog](ht
 
 ## Sin publicar
 
+- Audit Service consume mensajes sintéticos mediante RabbitMQ, conserva los eventos en PostgreSQL y delega la autorización por REST. El historial delegado aplica los permisos de trabajo técnico vigentes. La publicación desde el backend y la sustitución del historial local quedan pendientes. [Alcance](audit-service/README.md).
+
 - Los avisos ciudadanos se registran y revisan en `/reports`. Cada alta abre una incidencia operativa con identidad, ubicación y versión propias. La prioridad y la clasificación común corresponden al expediente.
 - Las evidencias y el historial individual utilizan el ID del reporte. El mapa publica un único punto por expediente con la precisión autorizada. La confirmación de un duplicado traslada el reporte y conserva el origen si tiene historial operativo.
 - Las incidencias admiten derivación y transferencia antes de distribuir trabajo. La coordinación vigente permite consultar reportes validados y modificar la prioridad en el departamento responsable.

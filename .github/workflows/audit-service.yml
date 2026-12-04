@@ -1,0 +1,43 @@
+name: Audit Service
+on:
+  pull_request:
+    branches: [main]
+    paths: ['audit-service/**', 'compose.audit.yaml', 'docs/api/audit-service/**', 'docs/api/audit-internal/**', 'backend/src/main/java/es/grupo18/urbanpulse/audit/**', '.github/workflows/audit-service.yml']
+  push:
+    branches: [main]
+    paths: ['audit-service/**', 'compose.audit.yaml', 'docs/api/audit-service/**', 'docs/api/audit-internal/**', 'backend/src/main/java/es/grupo18/urbanpulse/audit/**', '.github/workflows/audit-service.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: audit-service/pom.xml
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: tools/openapi/.node-version
+          package-manager-cache: false
+      - name: Unit and PostgreSQL/RabbitMQ integration tests
+        run: mvn -B -ntp -f audit-service/pom.xml clean verify -Pintegration
+      - name: Check event schema and OpenAPI
+        run: |
+          node audit-service/scripts/generate-event-schema.mjs --check
+          npm --prefix tools/openapi ci
+          node tools/openapi/node_modules/@redocly/cli/bin/cli.js lint docs/api/audit-service/openapi.yaml docs/api/audit-internal/openapi.yaml
+      - name: Validate independent Compose and image
+        run: |
+          docker compose --env-file audit-service/.env.example -f compose.audit.yaml config --quiet
+          docker build -t urbanpulse-audit:ci audit-service

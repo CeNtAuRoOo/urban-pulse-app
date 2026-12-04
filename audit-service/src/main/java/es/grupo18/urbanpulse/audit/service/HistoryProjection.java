@@ -1,0 +1,59 @@
+package es.grupo18.urbanpulse.audit.service;
+
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+import es.grupo18.urbanpulse.audit.dto.*;
+import es.grupo18.urbanpulse.audit.security.AuthorizedContext;
+
+/** Textos propios y campos cerrados; summary, reason interno y actor municipal nunca pasan directamente. */
+@Component
+public class HistoryProjection {
+    public HistoryEventDTO project(EventDTO event, AuthorizedContext state) {
+        String type;
+        String summary;
+        Map<String, String> details = Map.of();
+        HistoryEventDTO.Actor actor = null;
+        switch (event.action()) {
+            case "REPORT_CREATED", "REPORT_UPDATED" -> {
+                boolean created = event.action().equals("REPORT_CREATED");
+                type = created ? "CREATED" : "UPDATED";
+                summary = created ? "Reporte registrado." : "Reporte corregido.";
+                details = Map.of("version", event.details().get("version"));
+                actor = reporter(event, state);
+            }
+            case "REPORT_REVIEWED" -> {
+                type = "REVIEWED";
+                String decision = event.details().get("decision");
+                summary = switch (decision) {
+                    case "VALIDATE" -> "Reporte validado.";
+                    case "REJECT" -> "Reporte rechazado.";
+                    case "REQUEST_INFORMATION" -> "Información adicional solicitada.";
+                    default -> throw new IllegalStateException("Unsupported review");
+                };
+                details = decision.equals("VALIDATE") ? Map.of("decision", decision)
+                    : Map.of("decision", decision, "reason", event.details().get("reason"));
+            }
+            case "REPORT_INFORMATION_RESPONDED" -> {
+                type = "INFORMATION_RESPONDED"; summary = "Información adicional recibida."; actor = reporter(event, state);
+            }
+            case "INCIDENT_PRIORITY_CHANGED" -> {
+                type = "PRIORITY_CHANGED"; summary = "Prioridad de la incidencia actualizada.";
+                details = Map.of("priority", event.details().get("priority"));
+            }
+            case "DEPARTMENT_REFERRED", "DEPARTMENT_TRANSFERRED" -> {
+                type = event.action(); summary = type.equals("DEPARTMENT_REFERRED") ? "Incidencia derivada." : "Incidencia transferida.";
+                UUID department = UUID.fromString(event.details().get("toDepartmentId"));
+                details = Map.of("departmentId", department.toString(), "departmentName",
+                    state.history().departmentNames().getOrDefault(department, "Departamento no disponible"));
+            }
+            default -> throw new IllegalStateException("Non-public event");
+        }
+        return new HistoryEventDTO(event.id(), type, event.occurredAt(), actor, summary, details);
+    }
+    private HistoryEventDTO.Actor reporter(EventDTO event, AuthorizedContext state) {
+        var report = state.history();
+        return report.identifyReporter() && report.visibleReporter().id().equals(event.actorUserId())
+            ? report.visibleReporter() : null;
+    }
+}

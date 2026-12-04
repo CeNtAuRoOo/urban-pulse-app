@@ -24,6 +24,8 @@ Desktop.ini
 
 # Maven / Java
 **/target/
+audit-service/.venv/
+**/__pycache__/
 *.class
 dependency-reduced-pom.xml
 
