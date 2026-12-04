@@ -96,7 +96,7 @@
     tags:
       - Tramitación
     summary: Registrar decisión de prioridad
-    description: "Prioridad MANUAL. En PENDING se requiere personal global y algún reporte VALIDATED. En ASSIGNED_TO_DEPARTMENT puede actuar ADMIN o el coordinador vigente. Prohibido en estados posteriores o si hay cualquier reporte propio no rechazado. Mismo nivel o versión obsoleta devuelve 409. La decisión conserva el departamento de la fecha. Devuelve 201 y Location."
+    description: "Prioridad MANUAL. En PENDING se requiere personal global y algún reporte VALIDATED. En ASSIGNED_TO_DEPARTMENT puede actuar ADMIN o el coordinador vigente. Prohibido tras cualquier asignación histórica, en estados posteriores o si hay cualquier reporte propio no rechazado. Mismo nivel o versión obsoleta devuelve 409. La decisión conserva el departamento de la fecha. Devuelve 201 y Location."
     operationId: postPriorityDecisionCreate
     x-implementation: implemented
     x-roles:
@@ -180,317 +180,493 @@
         $ref: ../components/responses.yaml#/ServiceUnavailable
 /incidents/{incidentId}/assignments:
   post:
-    tags:
-      - Tramitación
-    summary: "Diseño futuro: Asignar o reasignar trabajo a equipo o técnico"
-    description: Solo un coordinador del departamento responsable crea/reasigna trabajo. La incidencia ha de estar derivada
-      previamente; pasa a WORK_ASSIGNED cuando procede. Exactamente un Team o Technician y una asignación activa por
-      incidencia.
+    tags: [Tramitación]
+    summary: Asignar o reasignar trabajo
+    description: >-
+      Indicar teamId o technicianId (UUID de cuenta). expectedAssignmentId es obligatorio solo al sustituir una activa. Sin reportes propios no rechazados ni autoasignación individual o de equipo. El mismo destino da 409 ALREADY_ASSIGNED. La sustitución vuelve a WORK_ASSIGNED sin aceptación. Campos ausentes, nulos, duplicados, ajenos o de tipo incorrecto dan 400. Texto fuera de rango tras recortar o versión negativa dan 422. La versión obsoleta da 409 PROCESSING_VERSION_MISMATCH.
     operationId: postIncidentsIncidentIdAssignments
-    x-implementation: future
-    x-roles:
-      - DEPARTMENT_COORDINATOR
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [ADMIN, DEPARTMENT_COORDINATOR]
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: "../components/parameters.yaml#/IncidentId"
     requestBody:
       required: true
       content:
         application/json:
           schema:
-            $ref: ../components/schemas/tramitacion.yaml#/AssignmentRequest
+            $ref: "../components/schemas/tramitacion.yaml#/AssignmentRequest"
     responses:
       "201":
-        description: Recurso creado.
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+          Location:
+            description: Ruta del hecho. Su lectura posterior requiere permiso vigente.
+            schema: { type: string }
         content:
           application/json:
             schema:
-              $ref: ../components/schemas/tramitacion.yaml#/AssignmentDTO
-        headers:
-          Location:
-            description: Ruta al nuevo recurso, cuando esté disponible.
-            schema:
-              type: string
+              $ref: "../components/schemas/tramitacion.yaml#/AssignmentDTO"
       "400":
-        $ref: ../components/responses.yaml#/BadRequest
+        $ref: "../components/responses.yaml#/BadRequest"
       "401":
-        $ref: ../components/responses.yaml#/Unauthorized
+        $ref: "../components/responses.yaml#/Unauthorized"
       "403":
-        $ref: ../components/responses.yaml#/Forbidden
+        $ref: "../components/responses.yaml#/Forbidden"
       "404":
-        $ref: ../components/responses.yaml#/NotFound
+        $ref: "../components/responses.yaml#/NotFound"
       "409":
-        $ref: ../components/responses.yaml#/Conflict
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
       "422":
-        $ref: ../components/responses.yaml#/ValidationError
+        $ref: "../components/responses.yaml#/ValidationError"
       "500":
-        $ref: ../components/responses.yaml#/InternalError
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
   get:
-    tags:
-      - Tramitación
-    summary: "Diseño futuro: Consultar asignaciones"
-    description: Historial temporal de asignaciones concretas de trabajos, incluidas las terminadas; acceso restringido por
-      departamento, asignación y permisos.
+    tags: [Tramitación]
+    summary: Listar asignaciones
+    description: >-
+      Personal global y coordinación vigente consultan el historial completo. El técnico solo consulta hechos de su trabajo activo. El hijo ajeno devuelve 404. Orden descendente por fecha y UUID.
     operationId: getIncidentsIncidentIdAssignments
-    x-implementation: future
-    x-roles:
-      - OPERATOR
-      - DEPARTMENT_COORDINATOR
-      - TECHNICIAN
-      - ADMIN
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [ADMIN, OPERATOR, DEPARTMENT_COORDINATOR, TECHNICIAN]
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
     responses:
       "200":
-        description: Operación correcta.
-        content:
-          application/json:
-            schema:
-              type: array
-              items:
-                $ref: ../components/schemas/tramitacion.yaml#/AssignmentDTO
-      "400":
-        $ref: ../components/responses.yaml#/BadRequest
-      "401":
-        $ref: ../components/responses.yaml#/Unauthorized
-      "403":
-        $ref: ../components/responses.yaml#/Forbidden
-      "404":
-        $ref: ../components/responses.yaml#/NotFound
-      "409":
-        $ref: ../components/responses.yaml#/Conflict
-      "500":
-        $ref: ../components/responses.yaml#/InternalError
-/incidents/{incidentId}/status-changes:
-  post:
-    tags:
-      - Tramitación
-    summary: "Diseño futuro: Registrar transición de estado"
-    description: Diseño de transiciones de ejecución sobre Incident. La primera derivación ya tiene una operación propia.
-      La revisión de un Report modifica su estado individual. La asignación de trabajo corresponde a una fase posterior.
-    operationId: postIncidentsIncidentIdStatusChanges
-    x-implementation: future
-    x-roles:
-      - OPERATOR
-      - DEPARTMENT_COORDINATOR
-      - TECHNICIAN
-      - ADMIN
-    parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
-    requestBody:
-      required: true
-      content:
-        application/json:
-          schema:
-            $ref: ../components/schemas/tramitacion.yaml#/StatusChangeRequest
-    responses:
-      "201":
-        description: Recurso creado.
-        content:
-          application/json:
-            schema:
-              $ref: ../components/schemas/tramitacion.yaml#/StatusChangeDTO
+        description: Operación completada.
         headers:
-          Location:
-            description: Ruta al nuevo recurso, cuando esté disponible.
-            schema:
-              type: string
-      "400":
-        $ref: ../components/responses.yaml#/BadRequest
-      "401":
-        $ref: ../components/responses.yaml#/Unauthorized
-      "403":
-        $ref: ../components/responses.yaml#/Forbidden
-      "404":
-        $ref: ../components/responses.yaml#/NotFound
-      "409":
-        $ref: ../components/responses.yaml#/Conflict
-      "422":
-        $ref: ../components/responses.yaml#/ValidationError
-      "500":
-        $ref: ../components/responses.yaml#/InternalError
-  get:
-    tags:
-      - Tramitación
-    summary: "Diseño futuro: Consultar cambios de estado"
-    description: Historial ordenado de transiciones, actores, motivos y fechas.
-    operationId: getIncidentsIncidentIdStatusChanges
-    x-implementation: future
-    x-roles:
-      - AUTHENTICATED
-    parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
-    responses:
-      "200":
-        description: Operación correcta.
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
         content:
           application/json:
             schema:
-              type: array
-              items:
-                $ref: ../components/schemas/tramitacion.yaml#/StatusChangeDTO
+              $ref: "../components/schemas/tramitacion.yaml#/AssignmentPageDTO"
       "400":
-        $ref: ../components/responses.yaml#/BadRequest
+        $ref: "../components/responses.yaml#/BadRequest"
       "401":
-        $ref: ../components/responses.yaml#/Unauthorized
+        $ref: "../components/responses.yaml#/Unauthorized"
       "403":
-        $ref: ../components/responses.yaml#/Forbidden
+        $ref: "../components/responses.yaml#/Forbidden"
       "404":
-        $ref: ../components/responses.yaml#/NotFound
-      "409":
-        $ref: ../components/responses.yaml#/Conflict
+        $ref: "../components/responses.yaml#/NotFound"
       "500":
-        $ref: ../components/responses.yaml#/InternalError
-/incidents/{incidentId}/comments:
-  post:
-    tags:
-      - Tramitación
-    summary: "Diseño futuro: Añadir comentario"
-    description: Comentarios PUBLIC visibles según autorización; INTERNAL solo accesibles al personal.
-    operationId: postIncidentsIncidentIdComments
-    x-implementation: future
-    x-roles:
-      - CITIZEN
-      - OPERATOR
-      - TECHNICIAN
-      - ADMIN
-    parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
-    requestBody:
-      required: true
-      content:
-        application/json:
-          schema:
-            $ref: ../components/schemas/tramitacion.yaml#/CommentRequest
-    responses:
-      "201":
-        description: Recurso creado.
-        content:
-          application/json:
-            schema:
-              $ref: ../components/schemas/tramitacion.yaml#/CommentDTO
-        headers:
-          Location:
-            description: Ruta al nuevo recurso, cuando esté disponible.
-            schema:
-              type: string
-      "400":
-        $ref: ../components/responses.yaml#/BadRequest
-      "401":
-        $ref: ../components/responses.yaml#/Unauthorized
-      "403":
-        $ref: ../components/responses.yaml#/Forbidden
-      "404":
-        $ref: ../components/responses.yaml#/NotFound
-      "409":
-        $ref: ../components/responses.yaml#/Conflict
-      "422":
-        $ref: ../components/responses.yaml#/ValidationError
-      "500":
-        $ref: ../components/responses.yaml#/InternalError
-  get:
-    tags:
-      - Tramitación
-    summary: "Diseño futuro: Listar comentarios"
-    description: Filtra comentarios internos conforme al rol y la titularidad de la incidencia.
-    operationId: getIncidentsIncidentIdComments
-    x-implementation: future
-    x-roles:
-      - AUTHENTICATED
-    parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
-    responses:
-      "200":
-        description: Operación correcta.
-        content:
-          application/json:
-            schema:
-              type: array
-              items:
-                $ref: ../components/schemas/tramitacion.yaml#/CommentDTO
-      "400":
-        $ref: ../components/responses.yaml#/BadRequest
-      "401":
-        $ref: ../components/responses.yaml#/Unauthorized
-      "403":
-        $ref: ../components/responses.yaml#/Forbidden
-      "404":
-        $ref: ../components/responses.yaml#/NotFound
-      "409":
-        $ref: ../components/responses.yaml#/Conflict
-      "500":
-        $ref: ../components/responses.yaml#/InternalError
-/incidents/assigned-to-me:
-  get:
-    tags:
-      - Tramitación
-    summary: "Diseño futuro: Mi cola de trabajo"
-    description: Trabajos asignados al técnico o a un Team donde sea miembro activo del departamento responsable. El
-      servicio comprueba pertenencia y visibilidad.
-    operationId: getIncidentsAssignedToMe
-    x-implementation: future
-    x-roles:
-      - TECHNICIAN
-    parameters:
-      - $ref: ../components/parameters.yaml#/Page
-      - $ref: ../components/parameters.yaml#/PageSize
-      - name: status
-        in: query
-        required: false
-        schema:
-          $ref: ../components/schemas/incidencias.yaml#/IncidentStatus
-        description: Estado del trabajo.
-    responses:
-      "200":
-        description: Operación correcta.
-        content:
-          application/json:
-            schema:
-              $ref: ../components/schemas/incidencias.yaml#/IncidentPageDTO
-      "400":
-        $ref: ../components/responses.yaml#/BadRequest
-      "401":
-        $ref: ../components/responses.yaml#/Unauthorized
-      "403":
-        $ref: ../components/responses.yaml#/Forbidden
-      "404":
-        $ref: ../components/responses.yaml#/NotFound
-      "409":
-        $ref: ../components/responses.yaml#/Conflict
-      "500":
-        $ref: ../components/responses.yaml#/InternalError
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
 /incidents/{incidentId}/assignments/{assignmentId}/acceptance:
   post:
-    tags:
-      - Tramitación
-    summary: "Diseño futuro: Aceptar trabajo asignado"
-    description: Solo el técnico destinatario o un miembro válido del equipo asignado. Registra acceptedBy/acceptedAt sin
-      pasar automáticamente a IN_PROGRESS.
+    tags: [Tramitación]
+    summary: Aceptar trabajo
+    description: >-
+      Solo el técnico elegible. Una aceptación sirve a todo el equipo y aumenta la versión del expediente. Repetir con versión actual da 409 ALREADY_ACCEPTED. Campos ausentes, nulos, duplicados, ajenos o de tipo incorrecto dan 400. Texto fuera de rango tras recortar o versión negativa dan 422. La versión obsoleta da 409 PROCESSING_VERSION_MISMATCH.
     operationId: postIncidentsIncidentIdAssignmentsAssignmentIdAcceptance
-    x-implementation: future
-    x-roles:
-      - TECHNICIAN
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [TECHNICIAN]
     parameters:
-      - $ref: ../components/parameters.yaml#/IncidentId
-      - $ref: ../components/parameters.yaml#/AssignmentId
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/tramitacion.yaml#/AcceptanceRequest"
     responses:
       "200":
-        description: Operación correcta.
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
         content:
           application/json:
             schema:
-              $ref: ../components/schemas/tramitacion.yaml#/AssignmentDTO
+              $ref: "../components/schemas/tramitacion.yaml#/AssignmentDTO"
       "400":
-        $ref: ../components/responses.yaml#/BadRequest
+        $ref: "../components/responses.yaml#/BadRequest"
       "401":
-        $ref: ../components/responses.yaml#/Unauthorized
+        $ref: "../components/responses.yaml#/Unauthorized"
       "403":
-        $ref: ../components/responses.yaml#/Forbidden
+        $ref: "../components/responses.yaml#/Forbidden"
       "404":
-        $ref: ../components/responses.yaml#/NotFound
+        $ref: "../components/responses.yaml#/NotFound"
       "409":
-        $ref: ../components/responses.yaml#/Conflict
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
       "500":
-        $ref: ../components/responses.yaml#/InternalError
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/incidents/{incidentId}/assignments/{assignmentId}/termination:
+  post:
+    tags: [Tramitación]
+    summary: Retirar trabajo
+    description: >-
+      Vuelve a cola con motivo obligatorio. No admite reportes propios no rechazados. La distribución histórica impide cambiar prioridad y departamento. Campos ausentes, nulos, duplicados, ajenos o de tipo incorrecto dan 400. Texto fuera de rango tras recortar o versión negativa dan 422. La versión obsoleta da 409 PROCESSING_VERSION_MISMATCH.
+    operationId: withdrawWork
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [ADMIN, DEPARTMENT_COORDINATOR]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/tramitacion.yaml#/WithdrawalRequest"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/tramitacion.yaml#/AssignmentDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/incidents/{incidentId}/status-changes:
+  post:
+    tags: [Tramitación]
+    summary: Iniciar, resolver, reabrir o cerrar
+    description: >-
+      El técnico elegible inicia y resuelve tras la aceptación. La resolución devuelve el hecho aunque extinga el acceso. ADMIN o coordinación sin interés propio reabren o cierran desde RESOLVED. El cierre requiere otro actor distinto del último resolutor y ningún reporte pendiente. Campos ausentes, nulos, duplicados, ajenos o de tipo incorrecto dan 400. Texto fuera de rango tras recortar o versión negativa dan 422. La versión obsoleta da 409 PROCESSING_VERSION_MISMATCH.
+    operationId: postIncidentsIncidentIdStatusChanges
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/tramitacion.yaml#/StatusChangeRequest"
+    responses:
+      "201":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+          Location:
+            description: Ruta del hecho. Su lectura posterior requiere permiso vigente.
+            schema: { type: string }
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/tramitacion.yaml#/StatusChangeDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+  get:
+    tags: [Tramitación]
+    summary: Listar transiciones
+    description: >-
+      Personal global y coordinación vigente consultan el historial completo. El técnico solo consulta hechos de su trabajo activo. El hijo ajeno devuelve 404. Orden descendente por fecha y UUID.
+    operationId: getIncidentsIncidentIdStatusChanges
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [ADMIN, OPERATOR, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/tramitacion.yaml#/StatusChangePageDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/incidents/{incidentId}/assignments/{assignmentId}:
+  get:
+    tags: [Tramitación]
+    summary: Consultar un hecho de asignaciones
+    description: >-
+      Personal global y coordinación vigente consultan el historial completo. El técnico solo consulta hechos de su trabajo activo. El hijo ajeno devuelve 404.
+    operationId: getWorkAssignment
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [ADMIN, OPERATOR, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/tramitacion.yaml#/AssignmentDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/incidents/{incidentId}/status-changes/{statusChangeId}:
+  get:
+    tags: [Tramitación]
+    summary: Consultar un hecho de transiciones
+    description: >-
+      Personal global y coordinación vigente consultan el historial completo. El técnico solo consulta hechos de su trabajo activo. El hijo ajeno devuelve 404.
+    operationId: getWorkStatusChange
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [ADMIN, OPERATOR, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - { name: statusChangeId, in: path, required: true, schema: { type: string, format: uuid } }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/tramitacion.yaml#/StatusChangeDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/incidents/assigned-to-me:
+  get:
+    tags: [Tramitación]
+    summary: Consultar mi bandeja técnica
+    description: >-
+      Cuenta verificada. Sin trabajo elegible devuelve página vacía incluso para ADMIN. Solo recuentos de reportes validados. accepted=false selecciona pendientes. Orden por prioridad si se solicita y después por fecha de asignación y UUID de expediente descendentes.
+    operationId: getIncidentsAssignedToMe
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [AUTHENTICATED]
+    parameters:
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - { name: status, in: query, schema: { $ref: "../components/schemas/incidencias.yaml#/IncidentStatus" } }
+      - { name: priority, in: query, schema: { $ref: "../components/schemas/incidencias.yaml#/IncidentPriority" } }
+      - { name: departmentId, in: query, schema: { type: string, format: uuid } }
+      - { name: accepted, in: query, schema: { type: boolean } }
+      - { name: sort, in: query, schema: { type: string, enum: ["priority,asc", "priority,desc"] } }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/incidencias.yaml#/IncidentPageDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/incidents/{incidentId}/comments:
+  post:
+    tags: [Tramitación]
+    operationId: postIncidentComment
+    summary: Publicar comentario
+    description: >-
+      INTERNAL admite personal global, coordinación vigente o ejecutor actual incluso antes de aceptar. PUBLIC exige personal global o coordinación, algún reporte validado y ausencia de reportes propios no rechazados. El cierre congela la escritura. JSON desconocido da 400 y texto o visibilidad ausentes dan 422.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/tramitacion.yaml#/CommentRequest" }
+    responses:
+      "201":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+          Location: { description: Ruta del hecho bajo su padre., schema: { type: string } }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/tramitacion.yaml#/CommentDTO" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/PayloadTooLarge" }
+      "422": { $ref: "../components/responses.yaml#/ValidationError" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  get:
+    tags: [Tramitación]
+    operationId: getIncidentComments
+    summary: Consultar comentarios municipales
+    description: >-
+      Ambas visibilidades en orden de fecha y UUID ascendente dentro del expediente autorizado.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/tramitacion.yaml#/CommentPage" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+/incidents/{incidentId}/comments/{commentId}:
+  get:
+    tags: [Tramitación]
+    operationId: getIncidentComment
+    summary: Consultar comentario
+    description: >-
+      Un comentario bajo otro expediente devuelve 404.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - { name: commentId, in: path, required: true, schema: { type: string, format: uuid } }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/tramitacion.yaml#/CommentDTO" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+/reports/{reportId}/comments:
+  get:
+    tags: [Tramitación]
+    operationId: getReportComments
+    summary: Consultar comunicaciones institucionales
+    description: >-
+      Solo PUBLIC desde associatedAt inclusive para el reporte validado visible. Un reporte propio pendiente devuelve 403 y uno oculto devuelve 404. La proyección omite autor e incidentId.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [AUTHENTICATED]
+    parameters:
+      - $ref: "../components/parameters.yaml#/ReportId"
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/tramitacion.yaml#/NoticePage" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
 /reports/{reportId}/reviews/{reviewId}:
   get:
     tags:
@@ -632,7 +808,7 @@
     tags:
       - Tramitación
     summary: Consultar respuestas de información
-    description: "Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    description: "Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada."
     operationId: getReportInformationResponses
     x-implementation: implemented
     x-roles:
@@ -640,6 +816,7 @@
       - OPERATOR
       - ADMIN
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     parameters:
       - $ref: ../components/parameters.yaml#/ReportId
       - $ref: ../components/parameters.yaml#/Page
@@ -670,7 +847,7 @@
     tags:
       - Tramitación
     summary: Consultar una respuesta de información
-    description: "Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    description: "Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada."
     operationId: getInformationResponse
     x-implementation: implemented
     x-roles:
@@ -678,6 +855,7 @@
       - OPERATOR
       - ADMIN
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     parameters:
       - $ref: ../components/parameters.yaml#/ReportId
       - name: responseId
@@ -720,7 +898,7 @@
     tags:
       - Tramitación
     summary: Consultar resultado público de revisión
-    description: "Informante u OPERATOR/ADMIN con cuenta activa y verificada. Siempre 200: latestReview:null antes de la primera revisión. Estado actual separado del snapshot histórico; informationPending evita confundir solicitudes respondidas. Identificación institucional Ayuntamiento, nunca UUID/nombre del empleado ni motivo histórico de VALIDATE. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    description: "Informante u OPERATOR/ADMIN con cuenta activa y verificada. Siempre 200: latestReview:null antes de la primera revisión. Estado actual separado del snapshot histórico; informationPending evita confundir solicitudes respondidas. Identificación institucional Ayuntamiento, nunca UUID/nombre del empleado ni motivo histórico de VALIDATE. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada."
     operationId: getReviewOutcome
     x-implementation: implemented
     x-roles:
@@ -728,6 +906,7 @@
       - OPERATOR
       - ADMIN
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     parameters:
       - $ref: ../components/parameters.yaml#/ReportId
     responses:

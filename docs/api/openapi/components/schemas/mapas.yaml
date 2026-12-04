@@ -62,10 +62,10 @@ MapIncidentFeatureDTO:
     coordinatePrecision:
       type: string
       enum: [EXACT, APPROXIMATE]
-      description: EXACT para personal global, coordinador vigente del departamento activo o titular de un reporte validado; APPROXIMATE usa una cuadrícula métrica fija de unos 100 m.
+      description: EXACT para personal global, coordinación vigente, técnico elegible del trabajo activo o titular de un reporte validado. APPROXIMATE usa una cuadrícula métrica fija de unos 100 m.
     canAccessPrivateDetail:
       type: boolean
-      description: Indica acceso al expediente completo. En esta etapa corresponde al personal global OPERATOR/ADMIN y al coordinador vigente del departamento responsable, con independencia de la precisión cartográfica.
+      description: Indica acceso al detalle municipal por rol global OPERATOR/ADMIN, coordinación vigente del departamento responsable o asignación técnica activa y elegible. La precisión exacta por titularidad solo habilita el seguimiento del propio reporte.
 
 MapClusterFeatureDTO:
   type: object

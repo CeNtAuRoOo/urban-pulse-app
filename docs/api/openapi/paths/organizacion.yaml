@@ -1,0 +1,453 @@
+/departments/{departmentId}/teams:
+  get:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: teamsMunicipal
+    summary: Listar equipos
+    description: Consulta los equipos del departamento. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento. Los filtros se aplican antes del total. Sin filtros se incluyen filas históricas.
+    x-roles: [ADMIN, OPERATOR, DEPARTMENT_COORDINATOR]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - name: active
+        in: query
+        description: Filtra por catálogo activo o episodio sin fecha de baja. False selecciona los inactivos.
+        schema: { type: boolean }
+      - name: eligible
+        in: query
+        description: Filtra por disponibilidad actual. False incluye filas cuya cuenta, departamento, equipo o episodio impide trabajar.
+        schema: { type: boolean }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/TeamPage"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+  post:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: createMunicipal
+    summary: Crear equipo
+    description: Crea un equipo vacío. Un nombre o código ausente, nulo o inválido da 422. Requiere ADMIN o coordinación vigente del departamento activo.
+    x-roles: [ADMIN, DEPARTMENT_COORDINATOR]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/catalogos.yaml#/DepartmentWriteRequest"
+    responses:
+      "201":
+        description: Recurso creado.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+          Location:
+            description: Ruta de detalle del recurso creado.
+            schema: { type: string }
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/Team"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/departments/{departmentId}/teams/{teamId}:
+  get:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: teamMunicipal
+    summary: Consultar equipo
+    description: Consulta un equipo por su identidad. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento.
+    x-roles: [ADMIN, OPERATOR, DEPARTMENT_COORDINATOR]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+      - name: teamId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/Team"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+  patch:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: editMunicipalTeam
+    summary: Editar equipo
+    description: Modifica el catálogo con la versión observada. Requiere ADMIN o coordinación vigente del departamento activo. Requiere expectedVersion y un cambio. Un parche equivalente conserva la versión.
+    x-roles: [ADMIN, DEPARTMENT_COORDINATOR]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+      - name: teamId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/organizacion.yaml#/EditTeamRequest"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/Team"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/departments/{departmentId}/teams/{teamId}/members:
+  get:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: membersMunicipal
+    summary: Listar adscripciones de equipo
+    description: Lista las adscripciones del equipo. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento. Los filtros se aplican antes del total. Sin filtros se incluyen filas históricas.
+    x-roles: [ADMIN, OPERATOR, DEPARTMENT_COORDINATOR]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+      - name: teamId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - name: active
+        in: query
+        description: Filtra por catálogo activo o episodio sin fecha de baja. False selecciona los inactivos.
+        schema: { type: boolean }
+      - name: eligible
+        in: query
+        description: Filtra por disponibilidad actual. False incluye filas cuya cuenta, departamento, equipo o episodio impide trabajar.
+        schema: { type: boolean }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/TeamMembershipPage"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+  post:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: joinMunicipal
+    summary: Incorporar episodio técnico
+    description: Incorpora un episodio técnico al equipo. Un identificador ausente o nulo da 422 y un UUID mal formado da 400. Requiere ADMIN o coordinación vigente del departamento activo.
+    x-roles: [ADMIN, DEPARTMENT_COORDINATOR]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+      - name: teamId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/organizacion.yaml#/JoinRequest"
+    responses:
+      "201":
+        description: Recurso creado.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+          Location:
+            description: Ruta de detalle del recurso creado.
+            schema: { type: string }
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/TeamMembership"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/departments/{departmentId}/teams/{teamId}/members/{membershipId}:
+  get:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: memberMunicipal
+    summary: Consultar adscripción de equipo
+    description: Recupera una adscripción bajo sus padres. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento.
+    x-roles: [ADMIN, OPERATOR, DEPARTMENT_COORDINATOR]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+      - name: teamId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: membershipId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/TeamMembership"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/departments/{departmentId}/teams/{teamId}/members/{membershipId}/termination:
+  post:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: leaveMunicipal
+    summary: Finalizar adscripción de equipo
+    description: Finaliza una adscripción al equipo. Requiere ADMIN o coordinación vigente del departamento activo. Un trabajo que pierda su último técnico elegible bloquea la baja.
+    x-roles: [ADMIN, DEPARTMENT_COORDINATOR]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+      - name: teamId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: membershipId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/TeamMembership"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/departments/{departmentId}/memberships/{membershipId}/termination:
+  post:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: endMunicipal
+    summary: Revocar pertenencia departamental
+    description: Revoca el episodio departamental y sus adscripciones. Requiere ADMIN. La baja afecta a las adscripciones del episodio.
+    x-roles: [ADMIN]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+      - name: membershipId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/EndedMembershipDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/departments/{departmentId}/technicians:
+  get:
+    x-implementation: implemented
+    tags: [Catálogos]
+    operationId: techniciansMunicipal
+    summary: Listar episodios técnicos
+    description: Lista episodios técnicos sin datos de contacto. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento. Los filtros se aplican antes del total. Sin filtros se incluyen filas históricas.
+    x-roles: [ADMIN, OPERATOR, DEPARTMENT_COORDINATOR]
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - name: active
+        in: query
+        description: Filtra por catálogo activo o episodio sin fecha de baja. False selecciona los inactivos.
+        schema: { type: boolean }
+      - name: eligible
+        in: query
+        description: Filtra por disponibilidad actual. False incluye filas cuya cuenta, departamento, equipo o episodio impide trabajar.
+        schema: { type: boolean }
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/organizacion.yaml#/TechnicianDTOPage"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"

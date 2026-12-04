@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: UrbanPulse API REST
-  version: 0.9.0
-  description: Contrato de los tags Autenticación, Usuarios e Invitaciones implementados en el backend (registro, login, cambio de contraseña, verificación de correo, perfil, administración de usuarios y concesión de permisos por invitación). Departamentos y Categorías admiten consulta, alta y PATCH. El registro ciudadano crea un reporte y una incidencia operativa en la misma transacción. Revisiones, solicitudes de información, evidencias e historial se consultan por reporte. La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia conservan un historial departamental de la incidencia. El mapa provincial aplica precisión según el ámbito vigente. Contexto urbano conserva el catálogo de activos.
+  version: 0.10.0
+  description: Contrato de los tags Autenticación, Usuarios e Invitaciones implementados en el backend (registro, login, cambio de contraseña, verificación de correo, perfil, administración de usuarios y concesión de permisos por invitación). Departamentos y Categorías admiten consulta, alta y PATCH. Los equipos y episodios técnicos se administran dentro de cada departamento. La asignación vigente da acceso a la ejecución y a las evidencias del trabajo. El seguimiento distingue comunicaciones institucionales y comentarios internos. El registro ciudadano crea un reporte y una incidencia operativa en la misma transacción. Revisiones, solicitudes de información, evidencias e historial se consultan por reporte. La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia conservan un historial departamental de la incidencia. El mapa provincial aplica precisión según el ámbito vigente. Contexto urbano conserva el catálogo de activos.
   contact:
     name: Equipo UrbanPulse
 servers:
@@ -352,7 +352,7 @@ paths:
       tags:
         - Usuarios
       summary: Administrar usuario
-      description: Permite activar/desactivar la cuenta. Los roles se conceden mediante invitaciones; las adscripciones departamentales tienen reglas propias.
+      description: Permite activar/desactivar la cuenta. Los roles se conceden mediante invitaciones; las adscripciones departamentales tienen reglas propias. La baja invalida los tokens anteriores y retira en la misma transacción los trabajos individuales y los colectivos que pierdan su último técnico elegible. La reactivación conserva los episodios abiertos y no restaura trabajos retirados ni tokens revocados.
       x-email-verified: true
       operationId: patchUsersUserId
       x-roles:
@@ -612,6 +612,513 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /departments/{departmentId}/teams:
+    get:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: teamsMunicipal
+      summary: Listar equipos
+      description: Consulta los equipos del departamento. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento. Los filtros se aplican antes del total. Sin filtros se incluyen filas históricas.
+      x-roles:
+        - ADMIN
+        - OPERATOR
+        - DEPARTMENT_COORDINATOR
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: active
+          in: query
+          description: Filtra por catálogo activo o episodio sin fecha de baja. False selecciona los inactivos.
+          schema:
+            type: boolean
+        - name: eligible
+          in: query
+          description: Filtra por disponibilidad actual. False incluye filas cuya cuenta, departamento, equipo o episodio impide trabajar.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: createMunicipal
+      summary: Crear equipo
+      description: Crea un equipo vacío. Un nombre o código ausente, nulo o inválido da 422. Requiere ADMIN o coordinación vigente del departamento activo.
+      x-roles:
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepartmentWriteRequest'
+      responses:
+        '201':
+          description: Recurso creado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+            Location:
+              description: Ruta de detalle del recurso creado.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /departments/{departmentId}/teams/{teamId}:
+    get:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: teamMunicipal
+      summary: Consultar equipo
+      description: Consulta un equipo por su identidad. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento.
+      x-roles:
+        - ADMIN
+        - OPERATOR
+        - DEPARTMENT_COORDINATOR
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: editMunicipalTeam
+      summary: Editar equipo
+      description: Modifica el catálogo con la versión observada. Requiere ADMIN o coordinación vigente del departamento activo. Requiere expectedVersion y un cambio. Un parche equivalente conserva la versión.
+      x-roles:
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditTeamRequest'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /departments/{departmentId}/teams/{teamId}/members:
+    get:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: membersMunicipal
+      summary: Listar adscripciones de equipo
+      description: Lista las adscripciones del equipo. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento. Los filtros se aplican antes del total. Sin filtros se incluyen filas históricas.
+      x-roles:
+        - ADMIN
+        - OPERATOR
+        - DEPARTMENT_COORDINATOR
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: active
+          in: query
+          description: Filtra por catálogo activo o episodio sin fecha de baja. False selecciona los inactivos.
+          schema:
+            type: boolean
+        - name: eligible
+          in: query
+          description: Filtra por disponibilidad actual. False incluye filas cuya cuenta, departamento, equipo o episodio impide trabajar.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMembershipPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: joinMunicipal
+      summary: Incorporar episodio técnico
+      description: Incorpora un episodio técnico al equipo. Un identificador ausente o nulo da 422 y un UUID mal formado da 400. Requiere ADMIN o coordinación vigente del departamento activo.
+      x-roles:
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinRequest'
+      responses:
+        '201':
+          description: Recurso creado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+            Location:
+              description: Ruta de detalle del recurso creado.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMembership'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /departments/{departmentId}/teams/{teamId}/members/{membershipId}:
+    get:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: memberMunicipal
+      summary: Consultar adscripción de equipo
+      description: Recupera una adscripción bajo sus padres. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento.
+      x-roles:
+        - ADMIN
+        - OPERATOR
+        - DEPARTMENT_COORDINATOR
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: membershipId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMembership'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /departments/{departmentId}/teams/{teamId}/members/{membershipId}/termination:
+    post:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: leaveMunicipal
+      summary: Finalizar adscripción de equipo
+      description: Finaliza una adscripción al equipo. Requiere ADMIN o coordinación vigente del departamento activo. Un trabajo que pierda su último técnico elegible bloquea la baja.
+      x-roles:
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: membershipId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMembership'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /departments/{departmentId}/memberships/{membershipId}/termination:
+    post:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: endMunicipal
+      summary: Revocar pertenencia departamental
+      description: Revoca el episodio departamental y sus adscripciones. Requiere ADMIN. La baja afecta a las adscripciones del episodio.
+      x-roles:
+        - ADMIN
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+        - name: membershipId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EndedMembershipDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /departments/{departmentId}/technicians:
+    get:
+      x-implementation: implemented
+      tags:
+        - Catálogos
+      operationId: techniciansMunicipal
+      summary: Listar episodios técnicos
+      description: Lista episodios técnicos sin datos de contacto. Acceso global de ADMIN y OPERATOR o coordinación vigente de este departamento. Los filtros se aplican antes del total. Sin filtros se incluyen filas históricas.
+      x-roles:
+        - ADMIN
+        - OPERATOR
+        - DEPARTMENT_COORDINATOR
+      x-email-verified: true
+      parameters:
+        - $ref: '#/components/parameters/DepartmentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: active
+          in: query
+          description: Filtra por catálogo activo o episodio sin fecha de baja. False selecciona los inactivos.
+          schema:
+            type: boolean
+        - name: eligible
+          in: query
+          description: Filtra por disponibilidad actual. False incluye filas cuya cuenta, departamento, equipo o episodio impide trabajar.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TechnicianDTOPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -1116,12 +1623,13 @@ paths:
       tags:
         - Incidencias
       summary: Consultar reporte
-      description: Implementado. Informante o OPERATOR/ADMIN globales, activos y verificados. Incidencias ajenas sin permiso responden como inexistentes (404). Rol departamental no concede acceso global. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      description: Implementado. Informante o OPERATOR/ADMIN globales, activos y verificados. Incidencias ajenas sin permiso responden como inexistentes (404). Rol departamental no concede acceso global. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada.
       operationId: getReportsReportId
       x-implementation: implemented
       x-roles:
         - AUTHENTICATED
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       parameters:
         - $ref: '#/components/parameters/ReportId'
       responses:
@@ -1207,13 +1715,14 @@ paths:
       tags:
         - Incidencias
       summary: Consultar reportes asociados a la incidencia
-      description: Todos los reportes para personal global. La pertenencia departamental vigente limita filas y total a VALIDATED antes de paginar, incluso si el coordinador tiene reportes propios.
+      description: Todos los reportes para personal global. La coordinación vigente y la asignación técnica activa limitan filas y total a VALIDATED antes de paginar. La titularidad conserva su ruta individual.
       operationId: getIncidentReports
       x-implementation: implemented
       x-roles:
         - OPERATOR
         - ADMIN
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       parameters:
         - $ref: '#/components/parameters/IncidentId'
         - name: status
@@ -1282,13 +1791,14 @@ paths:
       tags:
         - Incidencias
       summary: Consultar incidencia
-      description: Expediente operativo para personal global o coordinador vigente del departamento responsable. Solo el personal global recibe el total de reportes.
+      description: Expediente operativo para personal global, coordinación vigente o técnico elegible del trabajo activo. Incluye currentAssignment mientras exista. Solo el personal global recibe el total de reportes.
       operationId: getIncidentsIncidentId
       x-implementation: implemented
       x-roles:
         - OPERATOR
         - ADMIN
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       parameters:
         - $ref: '#/components/parameters/IncidentId'
       responses:
@@ -1318,12 +1828,13 @@ paths:
       tags:
         - Incidencias
       summary: Consultar historial
-      description: Informante u OPERATOR/ADMIN activos y verificados. Hechos individuales y seguimiento autorizado del expediente, orden histórico occurredAt ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni decisor. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada. El seguimiento de una derivación o transferencia usa el hecho de negocio posterior o simultáneo a associatedAt.
+      description: Informante u OPERATOR/ADMIN activos y verificados. Hechos individuales y seguimiento autorizado del expediente, orden histórico occurredAt ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni decisor. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada. Desde associatedAt inclusive se incluyen derivación, transferencia y estados públicos de trabajo. Una retirada indica vuelta a cola y una reapertura se identifica como REOPENED. Se omiten el actor, la asignación, las notas y el motivo de trabajo. La primera derivación se publica una sola vez.
       operationId: getReportsReportIdHistory
       x-implementation: implemented
       x-roles:
         - AUTHENTICATED
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       parameters:
         - $ref: '#/components/parameters/ReportId'
         - $ref: '#/components/parameters/Page'
@@ -1432,7 +1943,7 @@ paths:
       tags:
         - Evidencias
       summary: Listar fotografías de una incidencia
-      description: Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Colección sin paginación de hasta cinco activas, orden createdAt DESC e id DESC; no existe listado global. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      description: Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Colección sin paginación de hasta cinco activas, orden createdAt DESC e id DESC; no existe listado global. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada.
       operationId: getReportsReportIdAttachments
       x-implementation: implemented
       x-roles:
@@ -1440,6 +1951,7 @@ paths:
         - OPERATOR
         - ADMIN
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       security:
         - BearerAuth: []
       parameters:
@@ -1478,7 +1990,7 @@ paths:
       tags:
         - Evidencias
       summary: Consultar metadatos de fotografía
-      description: Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      description: Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada.
       operationId: getReportsReportIdAttachmentsAttachmentId
       x-implementation: implemented
       x-roles:
@@ -1486,6 +1998,7 @@ paths:
         - OPERATOR
         - ADMIN
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       security:
         - BearerAuth: []
       parameters:
@@ -1562,7 +2075,7 @@ paths:
       tags:
         - Evidencias
       summary: Descargar fotografía privada
-      description: Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Entrega el binario saneado desde el backend, sin URLs S3 públicas ni claves de almacenamiento. Descarga acotada a 10 MiB en memoria. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      description: Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Entrega el binario saneado desde el backend, sin URLs S3 públicas ni claves de almacenamiento. Descarga acotada a 10 MiB en memoria. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada.
       operationId: getReportsReportIdAttachmentsAttachmentIdContent
       x-implementation: implemented
       x-roles:
@@ -1570,6 +2083,7 @@ paths:
         - OPERATOR
         - ADMIN
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       security:
         - BearerAuth: []
       parameters:
@@ -1709,7 +2223,7 @@ paths:
       tags:
         - Tramitación
       summary: Registrar decisión de prioridad
-      description: Prioridad MANUAL. En PENDING se requiere personal global y algún reporte VALIDATED. En ASSIGNED_TO_DEPARTMENT puede actuar ADMIN o el coordinador vigente. Prohibido en estados posteriores o si hay cualquier reporte propio no rechazado. Mismo nivel o versión obsoleta devuelve 409. La decisión conserva el departamento de la fecha. Devuelve 201 y Location.
+      description: Prioridad MANUAL. En PENDING se requiere personal global y algún reporte VALIDATED. En ASSIGNED_TO_DEPARTMENT puede actuar ADMIN o el coordinador vigente. Prohibido tras cualquier asignación histórica, en estados posteriores o si hay cualquier reporte propio no rechazado. Mismo nivel o versión obsoleta devuelve 409. La decisión conserva el departamento de la fecha. Devuelve 201 y Location.
       operationId: postPriorityDecisionCreate
       x-implementation: implemented
       x-roles:
@@ -1875,7 +2389,7 @@ paths:
       description: |
         Requiere JWT válido, cuenta activa, rol base CITIZEN y correo verificado. Permisos
         vigentes desde PostgreSQL. OPERATOR/ADMIN ve todas las incidencias operativas exactas.
-        El coordinador vigente de un departamento activo y el titular de algún reporte validado
+        El técnico elegible de la asignación activa, el coordinador vigente y el titular de algún reporte validado
         del expediente ven también su posición operativa exacta. Para el resto, se muestra una
         posición aproximada si existe algún reporte validado. Cada expediente aparece una vez.
         Las incidencias absorbidas quedan excluidas.
@@ -1886,7 +2400,7 @@ paths:
         por esa posición, nunca por la original. No depende del zoom. Reducir precisión no
         garantiza anonimato. Se usa una etiqueta genérica por expediente. No se devuelven descripciones ni datos personales y la presencia
         en Mapas no concede acceso al detalle privado de Incidencias. canAccessPrivateDetail solo refleja la lectura global
-        o la coordinación vigente del departamento responsable. El titular consulta los datos individuales en su Report.
+        o la coordinación vigente o una asignación técnica elegible. El titular consulta los datos individuales en su Report.
 
         Límites WGS84 finitos, inclusivos y estrictamente ordenados; sin cruce de antimeridiano.
         Cada amplitud en grados no puede superar min(360,1440/2^zoom). Zoom 8 permite toda
@@ -2195,7 +2709,7 @@ paths:
       tags:
         - Tramitación
       summary: Consultar respuestas de información
-      description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. Orden fecha DESC, UUID DESC, page desde 1 y pageSize de 20 por defecto (máximo 100); rechaza parámetros desconocidos. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada.
       operationId: getReportInformationResponses
       x-implementation: implemented
       x-roles:
@@ -2203,6 +2717,7 @@ paths:
         - OPERATOR
         - ADMIN
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       parameters:
         - $ref: '#/components/parameters/ReportId'
         - $ref: '#/components/parameters/Page'
@@ -2234,7 +2749,7 @@ paths:
       tags:
         - Tramitación
       summary: Consultar una respuesta de información
-      description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.
+      description: Informante original u OPERATOR/ADMIN global. Consultar respuestas no concede permiso para responder en nombre de otra persona. Cuenta activa y verificada, con permisos reales revalidados. Consulta disponible en cualquier estado de la incidencia. Se limita al padre autorizado; 404 indistinguible si la incidencia no es visible o la pareja de IDs no corresponde. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada.
       operationId: getInformationResponse
       x-implementation: implemented
       x-roles:
@@ -2242,6 +2757,7 @@ paths:
         - OPERATOR
         - ADMIN
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       parameters:
         - $ref: '#/components/parameters/ReportId'
         - name: responseId
@@ -2287,7 +2803,7 @@ paths:
       tags:
         - Tramitación
       summary: Consultar resultado público de revisión
-      description: 'Informante u OPERATOR/ADMIN con cuenta activa y verificada. Siempre 200: latestReview:null antes de la primera revisión. Estado actual separado del snapshot histórico; informationPending evita confundir solicitudes respondidas. Identificación institucional Ayuntamiento, nunca UUID/nombre del empleado ni motivo histórico de VALIDATE. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada.'
+      description: 'Informante u OPERATOR/ADMIN con cuenta activa y verificada. Siempre 200: latestReview:null antes de la primera revisión. Estado actual separado del snapshot histórico; informationPending evita confundir solicitudes respondidas. Identificación institucional Ayuntamiento, nunca UUID/nombre del empleado ni motivo histórico de VALIDATE. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada.'
       operationId: getReviewOutcome
       x-implementation: implemented
       x-roles:
@@ -2295,6 +2811,7 @@ paths:
         - OPERATOR
         - ADMIN
         - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
       parameters:
         - $ref: '#/components/parameters/ReportId'
       responses:
@@ -2428,7 +2945,7 @@ paths:
       tags:
         - Tramitación
       summary: Derivar o transferir una incidencia
-      description: PENDING exige prioridad, al menos un validado y revisión completada. La transferencia desde ASSIGNED_TO_DEPARTMENT admite pendientes tardíos y conserva categoría y prioridad. Un destino idéntico con versión vigente conserva fecha e historial. Departamento inactivo o inexistente devuelve 422. Se prohíben decisiones sobre reportes propios no rechazados.
+      description: PENDING exige prioridad, al menos un validado y revisión completada. La transferencia desde ASSIGNED_TO_DEPARTMENT admite pendientes tardíos y conserva categoría y prioridad. Antes del primer trabajo, un destino idéntico con versión vigente conserva fecha e historial. Tras cualquier asignación histórica se devuelve 409 incluso para el mismo destino. Departamento inactivo o inexistente devuelve 422. Se prohíben decisiones sobre reportes propios no rechazados.
       operationId: referIncident
       x-implementation: implemented
       x-roles:
@@ -2541,6 +3058,832 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DepartmentReferralDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/assignments:
+    post:
+      tags:
+        - Tramitación
+      summary: Asignar o reasignar trabajo
+      description: Indicar teamId o technicianId (UUID de cuenta). expectedAssignmentId es obligatorio solo al sustituir una activa. Sin reportes propios no rechazados ni autoasignación individual o de equipo. El mismo destino da 409 ALREADY_ASSIGNED. La sustitución vuelve a WORK_ASSIGNED sin aceptación. Campos ausentes, nulos, duplicados, ajenos o de tipo incorrecto dan 400. Texto fuera de rango tras recortar o versión negativa dan 422. La versión obsoleta da 409 PROCESSING_VERSION_MISMATCH.
+      operationId: postIncidentsIncidentIdAssignments
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignmentRequest'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+            Location:
+              description: Ruta del hecho. Su lectura posterior requiere permiso vigente.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags:
+        - Tramitación
+      summary: Listar asignaciones
+      description: Personal global y coordinación vigente consultan el historial completo. El técnico solo consulta hechos de su trabajo activo. El hijo ajeno devuelve 404. Orden descendente por fecha y UUID.
+      operationId: getIncidentsIncidentIdAssignments
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - ADMIN
+        - OPERATOR
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentPageDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/assignments/{assignmentId}/acceptance:
+    post:
+      tags:
+        - Tramitación
+      summary: Aceptar trabajo
+      description: Solo el técnico elegible. Una aceptación sirve a todo el equipo y aumenta la versión del expediente. Repetir con versión actual da 409 ALREADY_ACCEPTED. Campos ausentes, nulos, duplicados, ajenos o de tipo incorrecto dan 400. Texto fuera de rango tras recortar o versión negativa dan 422. La versión obsoleta da 409 PROCESSING_VERSION_MISMATCH.
+      operationId: postIncidentsIncidentIdAssignmentsAssignmentIdAcceptance
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/AssignmentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptanceRequest'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/assignments/{assignmentId}/termination:
+    post:
+      tags:
+        - Tramitación
+      summary: Retirar trabajo
+      description: Vuelve a cola con motivo obligatorio. No admite reportes propios no rechazados. La distribución histórica impide cambiar prioridad y departamento. Campos ausentes, nulos, duplicados, ajenos o de tipo incorrecto dan 400. Texto fuera de rango tras recortar o versión negativa dan 422. La versión obsoleta da 409 PROCESSING_VERSION_MISMATCH.
+      operationId: withdrawWork
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/AssignmentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawalRequest'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/status-changes:
+    post:
+      tags:
+        - Tramitación
+      summary: Iniciar, resolver, reabrir o cerrar
+      description: El técnico elegible inicia y resuelve tras la aceptación. La resolución devuelve el hecho aunque extinga el acceso. ADMIN o coordinación sin interés propio reabren o cierran desde RESOLVED. El cierre requiere otro actor distinto del último resolutor y ningún reporte pendiente. Campos ausentes, nulos, duplicados, ajenos o de tipo incorrecto dan 400. Texto fuera de rango tras recortar o versión negativa dan 422. La versión obsoleta da 409 PROCESSING_VERSION_MISMATCH.
+      operationId: postIncidentsIncidentIdStatusChanges
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusChangeRequest'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+            Location:
+              description: Ruta del hecho. Su lectura posterior requiere permiso vigente.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusChangeDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags:
+        - Tramitación
+      summary: Listar transiciones
+      description: Personal global y coordinación vigente consultan el historial completo. El técnico solo consulta hechos de su trabajo activo. El hijo ajeno devuelve 404. Orden descendente por fecha y UUID.
+      operationId: getIncidentsIncidentIdStatusChanges
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - ADMIN
+        - OPERATOR
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusChangePageDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/assignments/{assignmentId}:
+    get:
+      tags:
+        - Tramitación
+      summary: Consultar un hecho de asignaciones
+      description: Personal global y coordinación vigente consultan el historial completo. El técnico solo consulta hechos de su trabajo activo. El hijo ajeno devuelve 404.
+      operationId: getWorkAssignment
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - ADMIN
+        - OPERATOR
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/AssignmentId'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/status-changes/{statusChangeId}:
+    get:
+      tags:
+        - Tramitación
+      summary: Consultar un hecho de transiciones
+      description: Personal global y coordinación vigente consultan el historial completo. El técnico solo consulta hechos de su trabajo activo. El hijo ajeno devuelve 404.
+      operationId: getWorkStatusChange
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - ADMIN
+        - OPERATOR
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - name: statusChangeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusChangeDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/assigned-to-me:
+    get:
+      tags:
+        - Tramitación
+      summary: Consultar mi bandeja técnica
+      description: Cuenta verificada. Sin trabajo elegible devuelve página vacía incluso para ADMIN. Solo recuentos de reportes validados. accepted=false selecciona pendientes. Orden por prioridad si se solicita y después por fecha de asignación y UUID de expediente descendentes.
+      operationId: getIncidentsAssignedToMe
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - AUTHENTICATED
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/IncidentStatus'
+        - name: priority
+          in: query
+          schema:
+            $ref: '#/components/schemas/IncidentPriority'
+        - name: departmentId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: accepted
+          in: query
+          schema:
+            type: boolean
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum:
+              - priority,asc
+              - priority,desc
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentPageDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/comments:
+    post:
+      tags:
+        - Tramitación
+      operationId: postIncidentComment
+      summary: Publicar comentario
+      description: INTERNAL admite personal global, coordinación vigente o ejecutor actual incluso antes de aceptar. PUBLIC exige personal global o coordinación, algún reporte validado y ausencia de reportes propios no rechazados. El cierre congela la escritura. JSON desconocido da 400 y texto o visibilidad ausentes dan 422.
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - OPERATOR
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentRequest'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+            Location:
+              description: Ruta del hecho bajo su padre.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags:
+        - Tramitación
+      operationId: getIncidentComments
+      summary: Consultar comentarios municipales
+      description: Ambas visibilidades en orden de fecha y UUID ascendente dentro del expediente autorizado.
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - OPERATOR
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/comments/{commentId}:
+    get:
+      tags:
+        - Tramitación
+      operationId: getIncidentComment
+      summary: Consultar comentario
+      description: Un comentario bajo otro expediente devuelve 404.
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - OPERATOR
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /reports/{reportId}/comments:
+    get:
+      tags:
+        - Tramitación
+      operationId: getReportComments
+      summary: Consultar comunicaciones institucionales
+      description: Solo PUBLIC desde associatedAt inclusive para el reporte validado visible. Un reporte propio pendiente devuelve 403 y uno oculto devuelve 404. La proyección omite autor e incidentId.
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - AUTHENTICATED
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoticePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/assignments/{assignmentId}/attachments:
+    post:
+      tags:
+        - Evidencias
+      operationId: postWorkEvidence
+      summary: Adjuntar fotografía técnica
+      description: Solo un técnico elegible del trabajo activo aceptado. Máximo cinco fotos activas. Multipart de hasta 11 MiB, imagen de hasta 10 MiB antes y después de sanear. El MIME específico debe coincidir con la firma. Se revalidan permisos y plaza al confirmar. Si se pierde la respuesta conviene consultar la colección antes de reintentar.
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/AssignmentId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              additionalProperties: false
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: JPEG o PNG de hasta 10 MiB.
+                description:
+                  type: string
+                  maxLength: 300
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+            Location:
+              description: Ruta del hecho bajo su padre.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkEvidence'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags:
+        - Evidencias
+      operationId: listWorkEvidence
+      summary: Listar fotografías técnicas
+      description: Personal global y coordinación vigente consultan fotos activas de trabajos históricos. El técnico elegible solo consulta la asignación actual. Orden descendente por creación y UUID.
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - OPERATOR
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/AssignmentId'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 5
+                items:
+                  $ref: '#/components/schemas/WorkEvidence'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}:
+    get:
+      tags:
+        - Evidencias
+      operationId: getWorkEvidence
+      summary: Consultar fotografía técnica
+      description: Personal global y coordinación vigente consultan fotos activas de trabajos históricos. El técnico elegible solo consulta la asignación actual. Una baja lógica oculta la evidencia.
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - OPERATOR
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/AssignmentId'
+        - $ref: '#/components/parameters/AttachmentId'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkEvidence'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+        - Evidencias
+      operationId: deleteWorkEvidence
+      summary: Retirar fotografía técnica
+      description: Autor todavía elegible o coordinación vigente o ADMIN sin interés propio, en un trabajo activo aceptado. La baja repetida devuelve 404.
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - TECHNICIAN
+        - DEPARTMENT_COORDINATOR
+        - ADMIN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/AssignmentId'
+        - $ref: '#/components/parameters/AttachmentId'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}/content:
+    get:
+      tags:
+        - Evidencias
+      operationId: downloadWorkEvidence
+      summary: Descargar fotografía técnica
+      description: Personal global y coordinación vigente consultan fotos activas de trabajos históricos. El técnico elegible solo consulta la asignación actual. La descarga privada revalida el acceso después de leer los bytes.
+      x-implementation: implemented
+      x-email-verified: true
+      x-roles:
+        - OPERATOR
+        - ADMIN
+        - DEPARTMENT_COORDINATOR
+        - TECHNICIAN
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - $ref: '#/components/parameters/AssignmentId'
+        - $ref: '#/components/parameters/AttachmentId'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateCache'
+            Content-Disposition:
+              description: Descarga con nombre saneado.
+              schema:
+                type: string
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2885,6 +4228,14 @@ components:
           type: integer
           format: int64
           minimum: 0
+        resolvedAt:
+          type: string
+          format: date-time
+          description: Última resolución vigente en el seguimiento autorizado.
+        closedAt:
+          type: string
+          format: date-time
+          description: Fecha de cierre del expediente visible.
         associatedAt:
           type: string
           format: date-time
@@ -2950,6 +4301,8 @@ components:
           $ref: '#/components/schemas/LocationDTO'
         assignedDepartment:
           $ref: '#/components/schemas/DepartmentSummaryDTO'
+        currentAssignment:
+          $ref: '#/components/schemas/CurrentAssignment'
         createdAt:
           type: string
           format: date-time
@@ -2990,7 +4343,7 @@ components:
         - pagination
     HistoryEventDTO:
       type: object
-      description: Seguimiento del reporte. Las derivaciones del expediente se proyectan desde DepartmentReferral a partir de associatedAt, sin actor ni motivo. La lectura departamental omite todas las identidades del informante. Implementados CREATED, UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED. Un evento por hecho. actor solo aparece para el informante original en CREATED, UPDATED o INFORMATION_RESPONDED, con independencia de roles, nombre o actividad posteriores. Se omite para otros autores y para REVIEWED/PRIORITY_CHANGED. Excluye datos internos y eventos de Evidencias.
+      description: El historial incluye los hechos propios del reporte (CREATED, UPDATED, REVIEWED e INFORMATION_RESPONDED). Desde associatedAt, inclusive, publica los cambios de prioridad (PRIORITY_CHANGED), las derivaciones y transferencias (DEPARTMENT_REFERRED y DEPARTMENT_TRANSFERRED) y las transiciones públicas del trabajo (WORK_ASSIGNED, IN_PROGRESS, ASSIGNED_TO_DEPARTMENT por retirada, RESOLVED, REOPENED y CLOSED). Cada hecho se publica una vez. La aceptación y la reasignación que conserva el estado carecen de evento propio. El informante original puede ver su identidad en sus propios hechos CREATED, UPDATED e INFORMATION_RESPONDED. La lectura departamental omite las identidades. Los hechos operativos se proyectan sin motivos ni datos internos.
       properties:
         id:
           type: string
@@ -3004,6 +4357,12 @@ components:
             - INFORMATION_RESPONDED
             - DEPARTMENT_REFERRED
             - DEPARTMENT_TRANSFERRED
+            - WORK_ASSIGNED
+            - IN_PROGRESS
+            - ASSIGNED_TO_DEPARTMENT
+            - RESOLVED
+            - REOPENED
+            - CLOSED
             - PRIORITY_CHANGED
         occurredAt:
           type: string
@@ -3958,6 +5317,236 @@ components:
         - data
         - pagination
       additionalProperties: false
+    Team:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - departmentId
+        - name
+        - code
+        - active
+        - createdAt
+        - updatedAt
+        - version
+        - eligible
+      properties:
+        id:
+          type: string
+          format: uuid
+        departmentId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        code:
+          type: string
+          minLength: 2
+          maxLength: 20
+        description:
+          type: string
+          maxLength: 500
+          nullable: true
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        eligible:
+          type: boolean
+    TeamPage:
+      type: object
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Team'
+        pagination:
+          $ref: '#/components/schemas/PageMetadata'
+    EditTeamRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedVersion
+      minProperties: 2
+      description: Omitir conserva cada atributo. Un atributo de catálogo con null explícito da 400. La ausencia de una versión válida o de atributos para editar da 422.
+      properties:
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        code:
+          type: string
+          minLength: 2
+          maxLength: 20
+        description:
+          type: string
+          maxLength: 500
+        active:
+          type: boolean
+    TeamMembership:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - departmentId
+        - teamId
+        - departmentMembershipId
+        - userId
+        - displayName
+        - roleCode
+        - joinedAt
+        - active
+        - eligible
+      properties:
+        id:
+          type: string
+          format: uuid
+        departmentId:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        departmentMembershipId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        roleCode:
+          type: string
+        joinedAt:
+          type: string
+          format: date-time
+        leftAt:
+          type: string
+          format: date-time
+          nullable: true
+        active:
+          type: boolean
+        eligible:
+          type: boolean
+    TeamMembershipPage:
+      type: object
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamMembership'
+        pagination:
+          $ref: '#/components/schemas/PageMetadata'
+    JoinRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - departmentMembershipId
+      properties:
+        departmentMembershipId:
+          type: string
+          format: uuid
+    EndedMembershipDTO:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - departmentId
+        - userId
+        - roleCode
+        - joinedAt
+        - leftAt
+        - endedBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        departmentId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        roleCode:
+          type: string
+        joinedAt:
+          type: string
+          format: date-time
+        leftAt:
+          type: string
+          format: date-time
+        endedBy:
+          type: string
+          format: uuid
+    TechnicianDTO:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - departmentId
+        - userId
+        - displayName
+        - roleCode
+        - joinedAt
+        - active
+        - eligible
+      properties:
+        id:
+          type: string
+          format: uuid
+        departmentId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        roleCode:
+          type: string
+        joinedAt:
+          type: string
+          format: date-time
+        leftAt:
+          type: string
+          format: date-time
+          nullable: true
+        active:
+          type: boolean
+        eligible:
+          type: boolean
+    TechnicianDTOPage:
+      type: object
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TechnicianDTO'
+        pagination:
+          $ref: '#/components/schemas/PageMetadata'
     DepartmentSummaryDTO:
       type: object
       properties:
@@ -3972,6 +5561,35 @@ components:
         - id
         - name
         - code
+    CurrentAssignment:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - incidentId
+        - assignedAt
+        - accepted
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        departmentMembershipId:
+          type: string
+          format: uuid
+        assignedAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+        accepted:
+          type: boolean
     HistoryPageDTO:
       type: object
       properties:
@@ -4137,10 +5755,10 @@ components:
           enum:
             - EXACT
             - APPROXIMATE
-          description: EXACT para personal global, coordinador vigente del departamento activo o titular de un reporte validado; APPROXIMATE usa una cuadrícula métrica fija de unos 100 m.
+          description: EXACT para personal global, coordinación vigente, técnico elegible del trabajo activo o titular de un reporte validado. APPROXIMATE usa una cuadrícula métrica fija de unos 100 m.
         canAccessPrivateDetail:
           type: boolean
-          description: Indica acceso al expediente completo. En esta etapa corresponde al personal global OPERATOR/ADMIN y al coordinador vigente del departamento responsable, con independencia de la precisión cartográfica.
+          description: Indica acceso al detalle municipal por rol global OPERATOR/ADMIN, coordinación vigente del departamento responsable o asignación técnica activa y elegible. La precisión exacta por titularidad solo habilita el seguimiento del propio reporte.
     MapClusterFeatureDTO:
       type: object
       additionalProperties: false
@@ -4361,6 +5979,421 @@ components:
       required:
         - data
         - pagination
+    AssignmentDTO:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - incidentId
+        - teamId
+        - departmentMembershipId
+        - assignedAt
+        - acceptedAt
+        - departmentId
+        - assignedBy
+        - reason
+        - acceptedBy
+        - endedBy
+        - endedAt
+        - outcome
+        - endReason
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+          nullable: true
+        departmentMembershipId:
+          type: string
+          format: uuid
+          nullable: true
+        assignedAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+          nullable: true
+        departmentId:
+          type: string
+          format: uuid
+        assignedBy:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 1000
+        acceptedBy:
+          type: string
+          format: uuid
+          nullable: true
+        endedBy:
+          type: string
+          format: uuid
+          nullable: true
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+        outcome:
+          type: string
+          enum:
+            - RESOLVED
+            - REASSIGNED
+            - WITHDRAWN
+            - null
+          nullable: true
+        endReason:
+          type: string
+          minLength: 3
+          maxLength: 2000
+          nullable: true
+    AssignmentPageDTO:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssignmentDTO'
+        pagination:
+          $ref: '#/components/schemas/PageMetadata'
+    TeamWorkAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedIncidentVersion
+        - teamId
+        - reason
+      properties:
+        expectedIncidentVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        teamId:
+          type: string
+          format: uuid
+        expectedAssignmentId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          x-normalized-minLength: 3
+          x-normalized-maxLength: 1000
+    TechnicianWorkAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedIncidentVersion
+        - technicianId
+        - reason
+      properties:
+        expectedIncidentVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        technicianId:
+          type: string
+          format: uuid
+        expectedAssignmentId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          x-normalized-minLength: 3
+          x-normalized-maxLength: 1000
+    AssignmentRequest:
+      oneOf:
+        - $ref: '#/components/schemas/TeamWorkAssignmentRequest'
+        - $ref: '#/components/schemas/TechnicianWorkAssignmentRequest'
+    AcceptanceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedIncidentVersion
+      properties:
+        expectedIncidentVersion:
+          type: integer
+          format: int64
+          minimum: 0
+    WithdrawalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedIncidentVersion
+        - reason
+      properties:
+        expectedIncidentVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        reason:
+          type: string
+          x-normalized-minLength: 3
+          x-normalized-maxLength: 2000
+    StatusChangeDTO:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - incidentId
+        - assignmentId
+        - changedByUserId
+        - fromStatus
+        - toStatus
+        - changedAt
+        - reason
+        - resolutionNotes
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+        assignmentId:
+          type: string
+          format: uuid
+          nullable: true
+        changedByUserId:
+          type: string
+          format: uuid
+        fromStatus:
+          $ref: '#/components/schemas/IncidentStatus'
+        toStatus:
+          $ref: '#/components/schemas/IncidentStatus'
+        changedAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 2000
+          nullable: true
+        resolutionNotes:
+          type: string
+          minLength: 3
+          maxLength: 5000
+          nullable: true
+    StatusChangePageDTO:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/StatusChangeDTO'
+        pagination:
+          $ref: '#/components/schemas/PageMetadata'
+    StartWork:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedIncidentVersion
+        - toStatus
+        - assignmentId
+      properties:
+        expectedIncidentVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        toStatus:
+          type: string
+          enum:
+            - IN_PROGRESS
+        assignmentId:
+          type: string
+          format: uuid
+    ResolveWork:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedIncidentVersion
+        - toStatus
+        - assignmentId
+        - resolutionNotes
+      properties:
+        expectedIncidentVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        toStatus:
+          type: string
+          enum:
+            - RESOLVED
+        assignmentId:
+          type: string
+          format: uuid
+        resolutionNotes:
+          type: string
+          x-normalized-minLength: 3
+          x-normalized-maxLength: 5000
+    SuperviseWork:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedIncidentVersion
+        - toStatus
+        - reason
+      properties:
+        expectedIncidentVersion:
+          type: integer
+          format: int64
+          minimum: 0
+        toStatus:
+          type: string
+          enum:
+            - ASSIGNED_TO_DEPARTMENT
+            - CLOSED
+        reason:
+          type: string
+          x-normalized-minLength: 3
+          x-normalized-maxLength: 2000
+    StatusChangeRequest:
+      oneOf:
+        - $ref: '#/components/schemas/StartWork'
+        - $ref: '#/components/schemas/ResolveWork'
+        - $ref: '#/components/schemas/SuperviseWork'
+    CommentDTO:
+      type: object
+      required:
+        - id
+        - incidentId
+        - authorId
+        - body
+        - visibility
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+        authorId:
+          type: string
+          format: uuid
+        body:
+          type: string
+        visibility:
+          type: string
+          enum:
+            - PUBLIC
+            - INTERNAL
+        createdAt:
+          type: string
+          format: date-time
+    CommentPage:
+      type: object
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommentDTO'
+        pagination:
+          $ref: '#/components/schemas/PageMetadata'
+    CommentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - body
+        - visibility
+      properties:
+        body:
+          type: string
+          x-normalized-minLength: 1
+          x-normalized-maxLength: 4000
+          description: Texto plano sin caracteres de control.
+        visibility:
+          type: string
+          enum:
+            - PUBLIC
+            - INTERNAL
+    PublicNotice:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - body
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    NoticePage:
+      type: object
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicNotice'
+        pagination:
+          $ref: '#/components/schemas/PageMetadata'
+    WorkEvidence:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - assignmentId
+        - uploadedBy
+        - fileName
+        - contentType
+        - sizeBytes
+        - description
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        assignmentId:
+          type: string
+          format: uuid
+        uploadedBy:
+          type: string
+          format: uuid
+        fileName:
+          type: string
+          maxLength: 128
+        contentType:
+          type: string
+          enum:
+            - image/jpeg
+            - image/png
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10485760
+        description:
+          type: string
+          nullable: true
+          maxLength: 300
+        createdAt:
+          type: string
+          format: date-time
   parameters:
     IncidentId:
       name: incidentId
@@ -4444,6 +6477,14 @@ components:
         type: string
         pattern: ^"sha256-[0-9a-f]{64}"$
         example: '"sha256-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
+    AssignmentId:
+      name: assignmentId
+      in: path
+      required: true
+      description: Identificador UUID de una asignación de trabajo.
+      schema:
+        type: string
+        format: uuid
   responses:
     BadRequest:
       description: JSON mal formado, cuerpo mayor de 16 KiB en los POST de autenticación e invitaciones, tipo de contenido incorrecto o solicitud no interpretable.
