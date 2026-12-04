@@ -12,11 +12,11 @@ Aceptado. Actualizado al separar Report e Incident.
 
 ## Ámbito
 
-API `/api/v1/reports` y `/api/v1/incidents`, persistencia V1 y auditoría compartida
+API `/api/v1/reports` y `/api/v1/incidents`, persistencia en V1 y auditoría compartida
 
 ## Contexto
 
-Una corrección puede partir de un detalle desactualizado mientras otro usuario modifica el mismo aviso. Es necesario impedir actualizaciones perdidas, mantener trazabilidad atómica y proteger la existencia de reportes ajenos. El diseño general incluye tramitación futura, pero el núcleo solo registra y corrige reportes iniciales.
+Una corrección puede partir de un detalle desactualizado mientras otro usuario modifica el mismo aviso. Es necesario impedir actualizaciones perdidas, mantener trazabilidad atómica y proteger la existencia de reportes ajenos. La revisión del reporte y la ejecución municipal pueden avanzar de forma independiente.
 
 ## Opciones consideradas
 
@@ -31,6 +31,8 @@ PATCH exige una única `If-Match`. La ausencia produce 428, el formato inválido
 La reasociación contrasta la FK actual con el origen observado. Bloquea ambos expedientes en orden UUID, después el reporte, y comprueba las tres versiones. El archivo conserva las decisiones del origen. Las transferencias y derivaciones se registran en DepartmentReferral y el seguimiento del Report aplica el límite inclusivo associatedAt.
 
 Para ordenar dos escrituras con el reloj detenido o atrasado se usa precisión PostgreSQL de microsegundos y las fechas de los agregados bloqueados. El hecho se registra al mismo instante que la modificación efectiva. La categoría común pertenece a Incident: cambiar únicamente la categoría actualiza su versión y la ETag de la proyección del reporte. Report conserva su versión individual, su fecha de modificación y su fecha de asociación.
+
+Cada orden de trabajo contrasta expectedIncidentVersion tras autorizar y bloquear. Si afecta a una asignación vigente, se identifica la observada. Una versión obsoleta devuelve 409. Aceptar incrementa la versión incluso sin transición. Los comentarios y las fotografías tienen identidad y fecha propias y conservan la versión del expediente. La prioridad, la derivación y las escrituras que modifican el expediente consultan bajo bloqueo su última actividad, incluidas las publicaciones y las altas y bajas de fotografías del trabajo vigente. La reasociación consulta ambos expedientes. Si retrocede el reloj, la retirada sigue siendo posterior a la última evidencia y la incorporación de un reporte sigue siendo posterior a los avisos ya publicados.
 
 ## Consecuencias
 

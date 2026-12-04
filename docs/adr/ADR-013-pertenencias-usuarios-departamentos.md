@@ -28,6 +28,10 @@ Una fila por período de pertenencia, con usuario, departamento y rol departamen
 
 La consulta utiliza el departamento asignado en ese momento, su actividad y left_at nulo. La baja de coordinación y la repriorización se serializan mediante la fila del usuario. El historial de pertenencia conserva las fechas sin prolongar el permiso.
 
+Por ejemplo, una técnica de Parques participa en Riego y Jardines. Si la coordinación la retira de Riego, conserva Jardines y el permiso técnico de Parques. Si ADMIN revoca ese episodio departamental, terminan simultáneamente sus dos adscripciones vigentes. El reingreso abre otro episodio sin recuperar adscripciones antiguas.
+
+Una baja ordinaria que dejaría un trabajo individual o colectivo sin ejecutor devuelve 409. Antes hay que redistribuirlo, retirarlo o incorporar un relevo al equipo. La desactivación urgente de la cuenta retira de forma atómica los trabajos sin relevo según [ADR-012](ADR-012-gestion-usuarios-perfiles-y-administracion.md).
+
 ## Consecuencias
 
 Se preservan concurrencia, adscripciones simultáneas e historia. Las altas requieren usuario activo y verificado y departamento activo. La API de perfil devuelve pertenencias sin elevarlas a permisos globales. [Dominio](../domain-model.md).

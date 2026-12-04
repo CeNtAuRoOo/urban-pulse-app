@@ -24,7 +24,7 @@ Una BD remota compartida mezcla los historiales. Testcontainers aísla las suite
 
 ## Decisión
 
-Desarrollo usa PostgreSQL local y Mailpit. Esta decisión evoluciona el uso inicial de Neon descrito en [ADR-002](ADR-002-neon-postgresql.md). El Compose fija JDBC y carga el dataset tras Flyway. PostgreSQL usa tmpfs y las cachés Maven y Node persisten. La CI automatiza Maven con Testcontainers, frontend, OpenAPI/Compose y k6 offline.
+Desarrollo usa PostgreSQL local y Mailpit. Esta decisión evoluciona el uso inicial de Neon descrito en [ADR-002](ADR-002-neon-postgresql.md). El Compose fija JDBC y inicia el backend tras la disponibilidad de PostgreSQL y carga el conjunto sintético al comprobar el éxito de V1 y la existencia de assignments. El backend arranca antes de db-seed y el cliente espera a que termine la carga. PostgreSQL usa tmpfs y las cachés Maven y Node persisten. La CI automatiza Maven con Testcontainers, frontend, OpenAPI/Compose y k6 offline.
 
 ## Consecuencias
 

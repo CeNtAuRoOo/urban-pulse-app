@@ -26,6 +26,8 @@ El registro original distingue perfil y administración. No consta una evaluaci�
 
 El titular edita los campos permitidos del perfil. ADMIN consulta y administra cuentas mediante DTO específicos. Se normalizan nombres Unicode y se excluyen hash, códigos y metadatos de seguridad.
 
+Al desactivar una cuenta se protege al último ADMIN activo y verificado. La misma transacción retira las asignaciones individuales y las colectivas que pierden su último ejecutor elegible. Si queda otro miembro, el trabajo continúa con su aceptación original. La reactivación conserva el historial y exige una nueva asignación para recuperar un trabajo retirado.
+
 ## Consecuencias
 
 Las actualizaciones administrativas coordinan bloqueos y protegen al último administrador activo verificado, incluso con solicitudes concurrentes. [Contrato de Usuarios](../api/openapi/paths/usuarios.yaml).

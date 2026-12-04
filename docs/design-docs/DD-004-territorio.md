@@ -1,6 +1,6 @@
 # DD-004 — Privacidad del mapa provincial y consulta de activos
 
-La consulta provincial lee cuenta, ámbito y posiciones en REPEATABLE READ. El personal global ve la posición operativa exacta. También la ven el coordinador vigente de su departamento activo y el informante de al menos un reporte validado del expediente. Para los demás, la presencia de algún reporte validado habilita la posición aproximada. Los expedientes absorbidos se excluyen antes del agrupamiento. Los predicados EXISTS conservan una sola posición por expediente y la precisión de ese punto no confiere acceso al detalle. El indicador canAccessPrivateDetail sigue al ámbito global o a la coordinación vigente del departamento responsable.
+La consulta provincial lee cuenta, ámbito y posiciones en REPEATABLE READ. El personal global ve la posición operativa exacta. También la ven la coordinación vigente de su departamento activo, el técnico elegible de la asignación actual y el informante de al menos un reporte validado del expediente. Para los demás, la presencia de algún reporte validado habilita la posición aproximada. Los expedientes absorbidos se excluyen antes del agrupamiento. Los predicados EXISTS conservan una sola posición por expediente y la precisión de ese punto no confiere acceso al detalle. El indicador canAccessPrivateDetail se activa por permiso global, coordinación vigente o trabajo elegible. El predicado de trabajo se aplica también al excluir las posiciones exactas del conjunto aproximado antes de agrupar.
 
 ## Procedencia del contorno provincial
 

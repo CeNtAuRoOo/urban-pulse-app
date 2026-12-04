@@ -1,10 +1,10 @@
 # DD-003 — Evidencias privadas y consistencia SQL/S3
 
-Descripción retrospectiva del flujo de fotografías. El backend comparte con Reportes la autorización del detalle y aplica la política de escritura del reporte y conserva la autoría real en SQL. La representación pública solo identifica al informante original si fue quien subió el archivo. La comprobación de permisos de descarga describe una instantánea anterior a la transferencia.
+Descripción retrospectiva del flujo de fotografías. El backend comparte con Reportes la autorización del detalle y aplica la política de escritura del reporte y conserva la autoría real en SQL. La representación pública solo identifica al informante original si fue quien subió el archivo. El servicio comprueba el permiso antes de la descarga y de nuevo al construir la respuesta, sin mantener una transacción durante la transferencia desde el almacén.
 
 ## Autorización y congelación
 
-El titular y el personal global autorizado pueden consultar y gestionar evidencias según el estado del reporte. El coordinador del departamento responsable puede consultar metadatos y contenido de reportes VALIDATED. En esa lectura de un reporte ajeno, uploadedBy vale null. Alta y baja admiten REPORTED y AWAITING_INFORMATION. En los demás estados se devuelve 409 ATTACHMENTS_FROZEN. El servicio revalida bajo bloqueo al confirmar. La lectura de material activo conserva la autorización del detalle privado. Un marcador público en el mapa nunca concede acceso a las fotografías.
+El titular y el personal global autorizado pueden consultar y gestionar evidencias según el estado del reporte. La coordinación del departamento responsable y el técnico elegible del trabajo vigente pueden consultar metadatos y contenido de reportes VALIDATED. En esa lectura de un reporte ajeno, uploadedBy vale null. Alta y baja admiten REPORTED y AWAITING_INFORMATION. En los demás estados se devuelve 409 ATTACHMENTS_FROZEN. El servicio revalida bajo bloqueo al confirmar. La lectura de material activo conserva la autorización del detalle privado. Un marcador público en el mapa nunca concede acceso a las fotografías.
 
 ## Validación y memoria
 
@@ -44,3 +44,5 @@ Las pruebas de imágenes construyen muestras sintéticas con EXIF/GPS y chunks P
 El perfil neon-storage tiene integration-test y verify. La prueba real exige `NEON_STORAGE_TEST_AUTHORIZED=true` además de AWS\_\* y STORAGE_BUCKET de un entorno no productivo autorizado; usa claves temporales únicas y limpieza finally. Las pruebas ordinarias fijan un endpoint local inerte y no heredan credenciales remotas. Una prueba omitida no acredita conectividad ni operaciones reales.
 
 [ADR-015](../adr/ADR-015-almacenamiento-evidencias.md) · [Contrato de evidencias](../api/openapi/paths/evidencias.yaml) · [Retención y huérfanos](../pending.md#seguridad).
+
+Las fotografías de ejecución se guardan por asignación con su propio límite y su propia autorización. Ambos flujos comparten PreparedPhoto, ImageSanitizer y ObjectStorageService. [Evidencias de trabajo](DD-008-almacenamiento-imagenes.md).

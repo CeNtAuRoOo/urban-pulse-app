@@ -26,8 +26,10 @@ Frente a binarios en SQL o acceso directo al bucket se adoptaron objetos privado
 
 Separar metadatos y binarios. Validar y sanear antes de subir. Bloquear cuenta, expediente y reporte y comprobar la capacidad del reporte al confirmar metadatos y auditoría. Compartir autorización con Reportes y volver a comprobar la política tras la subida.
 
-La FK de la foto apunta al Report y permanece estable en una reasociación. En reportes validados, el coordinador vigente puede leer metadatos y contenido. uploadedBy se redacta al consultar el reporte de otra persona por ese ámbito.
+La FK de la foto apunta al Report y permanece estable en una reasociación. En reportes validados, la coordinación vigente o el técnico elegible del trabajo actual puede leer metadatos y contenido. uploadedBy se redacta al consultar el reporte de otra persona por ese ámbito.
+
+Cada asignación admite cinco fotografías activas propias. El PUT se ejecuta fuera de SQL. La confirmación vuelve a comprobar la cuenta, el trabajo aceptado y la capacidad bajo bloqueo. Solo un rollback acreditado permite compensar. Ante un resultado incierto se consulta la referencia en otra transacción y se conserva el objeto. [Contrato de trabajo](../design-docs/DD-008-almacenamiento-imagenes.md).
 
 ## Consecuencias
 
-El actor real queda en auditoría. La sexta evidencia activa se rechaza aun en carrera. Un fallo de compensación puede dejar un objeto huérfano. La descarga tiene una ventana entre autorizar y transferir. [Diseño de evidencias](../design-docs/DD-003-evidencias.md).
+El actor de cada foto técnica queda en work_evidence. La auditoría de fotos del reporte conserva sus productores. La sexta evidencia activa se rechaza aun en carrera. Un fallo de compensación puede dejar un objeto huérfano. La descarga revalida el acceso tras leer los bytes y antes de responder. Una respuesta ya iniciada puede completarse. [Diseño de evidencias](../design-docs/DD-003-evidencias.md).

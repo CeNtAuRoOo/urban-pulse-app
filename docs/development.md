@@ -43,7 +43,7 @@ docker compose up --build
 
 PostgreSQL 18 guarda PGDATA bajo `/var/lib/postgresql` en un tmpfs de hasta 512 MiB. Detener el contenedor descarta los datos. Para recuperar toda la aplicación después de detener PostgreSQL, repetir el ciclo completo. Un `up` sobre servicios que siguen activos conserva los datos. Las cachés Maven y Node sobreviven a `down`. Un volumen SQL de la configuración anterior queda desconectado. Su checksum de V1 es anterior al reordenamiento del bloque provincial y reutilizarlo requiere una transición independiente.
 
-El backend espera a PostgreSQL y ejecuta Flyway. El auxiliar comprueba V1 y el esquema durante un plazo acotado. Aplica el [SQL de desarrollo](../backend/dev/database/seed.sql) con psql y rollback ante error. Una marca confirmada en esa misma transacción permite repetir el arranque del auxiliar. El frontend espera su salida correcta. El auxiliar conecta al DNS interno fijo y el SQL exige la marca del servidor de desarrollo.
+El backend espera a PostgreSQL y ejecuta Flyway. El auxiliar comprueba el éxito de V1 y la presencia de la tabla de asignaciones durante un plazo acotado. Aplica el [SQL de desarrollo](../backend/dev/database/seed.sql) con psql y rollback ante error. Una marca confirmada en esa misma transacción permite repetir el arranque del auxiliar. El frontend espera su salida correcta. El auxiliar conecta al DNS interno fijo y el SQL exige la marca del servidor de desarrollo.
 
 ## Comprobar el arranque
 
@@ -54,7 +54,7 @@ docker compose exec postgres psql -U urbanpulse -d urban-pulse -c "SELECT versio
 docker compose exec postgres psql -U urbanpulse -d urban-pulse -c "SELECT status, count(*) FROM incidents GROUP BY status"
 ```
 
-El seed crea 10.000 reportes asociados por FK a 9.999 incidencias con UUID independientes y deterministas. Un expediente derivado incluye un reporte tardío. Repetirlo conserva esas filas. El cliente y los escenarios k6 de la versión anterior requieren adaptación para el flujo de reportes. Abre el cliente en `http://localhost:8888` e inicia sesión con `demo.citizen@urbanpulse.test` y `demo-password`. También puedes verificar el login en PowerShell sin imprimir el JWT:
+El seed crea 10.000 reportes asociados por FK a 9.999 incidencias con UUID independientes y deterministas. Un expediente derivado incluye un reporte tardío. En Parques, el técnico vuelve con otro episodio y se incorpora a la Brigada de jardines. Riego de apoyo está vacío. Ocho expedientes del conjunto provincial muestran asignación individual pendiente, aceptación colectiva, ejecución, retirada, sustitución, resolución, cierre y reapertura. Las nueve asignaciones conservan cuatro trabajos activos. El seed prescinde de fotografías técnicas para evitar referencias a objetos inexistentes. Repetirlo conserva esas filas. El cliente y los escenarios k6 de la versión anterior requieren adaptación para el flujo de reportes. Abre el cliente en `http://localhost:8888` e inicia sesión con `demo.citizen@urbanpulse.test` y `demo-password`. También puedes verificar el login en PowerShell sin imprimir el JWT:
 
 ```powershell
 $login = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8080/api/v1/auth/login' -ContentType 'application/json' -Body '{"email":"demo.citizen@urbanpulse.test","password":"demo-password"}'
@@ -143,10 +143,10 @@ Las tres regresiones se ejecutaron primero sobre el backend anterior con Postgre
 
 Se usaron estos comandos desde el directorio del backend para reproducir los fallos y verificar la corrección con las suites de Reportes, Duplicados, Tramitación y Evidencias.
 
-~~~sh
+```sh
 mvn -B -ntp test-compile failsafe:integration-test failsafe:verify -Ppostgres-it '-Dit.test=ProcessingPostgresIT#patchAfterReassociationWithFrozenClock+successiveCorrectionsWithRewoundClock+reviewAfterCategoryOnlyPatchWithFrozenClock'
 mvn -B -ntp test '-Dtest=ReportTest,ReportServiceTest,DuplicateScorerTest,ProcessingDomainTest' failsafe:integration-test failsafe:verify -Ppostgres-it '-Dit.test=ProcessingPostgresIT,ReportPostgresIT,DuplicatePostgresIT,AttachmentServicePostgresIT'
-~~~
+```
 
 La selección corregida completó 15 pruebas unitarias y 87 de integración. El PATCH devolvió 200 y la lectura posterior reprodujo el cuerpo y la ETag. Los casos comprueban la asociación y la ubicación operativa conservadas, la ETag obsoleta, la corrección sin cambios y el orden de reclasificación, revisión, respuesta y rechazo con el mismo reloj.
 
@@ -154,11 +154,17 @@ Para comparar Javadoc se ejecutó `mvn -B -ntp compile javadoc:javadoc -Ddoclint
 
 Los cuatro trabajos equivalentes al workflow local completaron los comandos de la sección anterior con Java 25.0.4.1, Maven 3.9.12, Node 24.22.3 y npm 11.19.1.
 
-| Trabajo | Resultado de la revisión correctiva |
-| --- | --- |
-| Backend | 455 pruebas aprobadas. Los XML registran 226 unitarias/MVC en 35 suites y 229 de integración en las 16 suites del perfil PostgreSQL/PostGIS. Cero fallos, errores, omisiones o reintentos. Incluye V1 desde cero, la segunda ejecución de Flyway, el seed aplicado dos veces, las compensaciones S3 con doble local y Mapas con 1.000, 10.000 y 50.000 expedientes. Javadoc completó doclint con los 83 avisos descritos arriba. |
-| Frontend | Pasaron instalación, 17 pruebas, comprobación de tipos, lint y exportación web. npm informó de tres vulnerabilidades moderadas y tres altas en dependencias. |
+| Trabajo           | Resultado de la revisión correctiva                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend           | 455 pruebas aprobadas. Los XML registran 226 unitarias/MVC en 35 suites y 229 de integración en las 16 suites del perfil PostgreSQL/PostGIS. Cero fallos, errores, omisiones o reintentos. Incluye V1 desde cero, la segunda ejecución de Flyway, el seed aplicado dos veces, las compensaciones S3 con doble local y Mapas con 1.000, 10.000 y 50.000 expedientes. Javadoc completó doclint con los 83 avisos descritos arriba.                                                   |
+| Frontend          | Pasaron instalación, 17 pruebas, comprobación de tipos, lint y exportación web. npm informó de tres vulnerabilidades moderadas y tres altas en dependencias.                                                                                                                                                                                                                                                                                                                       |
 | OpenAPI y Compose | Redocly 2.16.0 detectó una discrepancia en los artefactos derivados recibidos. La regeneración desde el modular 0.9.0 reprodujo YAML y HTML en la comprobación independiente. Las 55 operaciones publicadas coinciden con los controladores, con 36 futuras fuera del bundle. Se conservan los dos avisos de licencia y URL local por documento. npm informó de once vulnerabilidades moderadas y tres altas en las herramientas. Compose validó la configuración de los ejemplos. |
-| k6 offline | Pasaron la comprobación de sintaxis y las 79 pruebas offline. |
+| k6 offline        | Pasaron la comprobación de sintaxis y las 79 pruebas offline.                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
-Los resultados del backend proceden de una ejecución completa sobre una copia del árbol final. La verificación utiliza PostgreSQL/PostGIS descartable y almacenamiento simulado. Los recorridos en línea de Expo y k6 sobre el contrato nuevo pertenecen a las adaptaciones aprobadas en el [registro de pendientes](pending.md#adaptaciones-aprobadas).
+Estos resultados del backend corresponden al cierre del contrato 0.9.0. La verificación utiliza PostgreSQL/PostGIS descartable y almacenamiento simulado. Los recorridos en línea de Expo y k6 sobre el contrato nuevo pertenecen a las adaptaciones aprobadas en el [registro de pendientes](pending.md#adaptaciones-aprobadas).
+
+## Qué comprueban las pruebas de tramitación
+
+ProcessingMigrationPostgresIT contrasta filas, versiones, fechas y geografía al volver a ejecutar Flyway sobre la V1 ya poblada. DevelopmentSeedPostgresIT ejecuta dos veces el SQL de desarrollo y compara la población, los destinatarios y el historial. ProcessingPostgresIT ejercita órdenes concurrentes sobre PostgreSQL, la reversión de transacciones, permisos y respuestas HTTP. Para las transferencias de fotografías se sustituye el almacén por un doble local.
+
+MapPerformancePostgresIT comprueba cardinalidades y planes con datos sintéticos. El tiempo que indica EXPLAIN ANALYZE corresponde a la consulta en esa base. Para fijar un SLO de servicio se necesita medir la operación completa, con volumen, percentiles, periodo y tasa de errores acordados. Las pruebas offline de k6 comprueban los scripts, mientras que la compatibilidad de los escenarios en línea requiere adaptar el cliente al contrato de reportes.

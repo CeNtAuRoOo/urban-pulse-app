@@ -4,7 +4,7 @@ ADR-009: Roles globales y departamentales, pertenencias y equipos
 
 ## Estado
 
-Aceptado; roles globales y pertenencias por invitación implementados; equipos pendientes
+Aceptado. Roles, pertenencias y equipos implementados.
 
 ## Fecha
 
@@ -30,10 +30,10 @@ El enunciado diferencia ciudadanía, operadores municipales, técnicos y adminis
 - Una sola entidad `User` para ciudadanos y personal; sin herencia de subclases. **Toda cuenta contiene siempre `CITIZEN` como rol global base**, incluidas cuentas que se incorporan por invitación. Los roles municipales se añaden, nunca sustituyen automáticamente a `CITIZEN`.
 - Catálogo persistente `Role` (`code`, `description`, sin columna `scope`) y relación explícita `UserRole` para roles globales (`CITIZEN`, `OPERATOR`, `ADMIN`), con clave primaria compuesta `(user_id, role_code)` implementada. Una cuenta puede tener varios roles globales; el cliente no puede elegirlos al registrarse.
 - Roles departamentales `DEPARTMENT_COORDINATOR` y `TECHNICIAN` mediante `DepartmentMembership` con usuario, rol, departamento, fechas de alta/baja. La clasificación `GLOBAL`/`DEPARTMENT` se obtiene del propio `RoleCode` mediante métodos como `isGlobal()`/`isDepartmental()`; se elimina `RoleScope` y no se persiste una columna `scope`. El servidor y, donde proceda, las restricciones SQL impiden asignar roles departamentales a `UserRole` o globales a `DepartmentMembership`.
-- `OPERATOR` tiene competencias municipales transversales de revisión y priorización sin necesitar pertenencia a un departamento. El diseño de derivación y ejecución prevé que el coordinador distribuya los trabajos dentro de sus departamentos; el técnico acepte y ejecute los trabajos autorizados.
-- En el diseño futuro, `Team` es estable, reutilizable y desactivable; preserva referencias históricas. `TeamMembership` relaciona `Team` con `DepartmentMembership` activa del rol técnico y del mismo departamento. No crear equipos ficticios de una sola persona para trabajos individuales.
+- `OPERATOR` tiene competencias municipales transversales de revisión y priorización sin necesitar pertenencia a un departamento. ADMIN o coordinación vigente distribuye trabajo y gestiona equipos dentro de su ámbito. El técnico acepta y ejecuta. La adscripción exige un permiso técnico previo. Se puede crear un equipo vacío, pero asignarlo requiere algún miembro elegible.
+- `Team` es estable, reutilizable y desactivable; preserva referencias históricas. `TeamMembership` relaciona `Team` con `DepartmentMembership` activa del rol técnico y del mismo departamento. No crear equipos ficticios de una sola persona para trabajos individuales.
 - No se adoptan por ahora tablas genéricas `Permission`/`RolePermission`; las comprobaciones de rol y contexto se implementan en Spring Security y servicios.
-- La autorización **implementada lee cuenta activa, versión del JWT y permisos globales actuales desde PostgreSQL en cada acceso protegido**, sin confiar en roles embebidos en el JWT. El canje comprueba titularidad de la invitación y ausencia de permisos duplicados; la autorización por pertenencia y estado de incidencias se concretará al implementar esos casos de uso. La excepción funcional es la emisión de JWT en registro/login y rutas expresamente públicas.
+- La autorización **implementada lee cuenta activa, versión del JWT y permisos globales actuales desde PostgreSQL en cada acceso protegido**, sin confiar en roles embebidos en el JWT. El canje comprueba titularidad de la invitación y ausencia de permisos duplicados; la autorización por trabajo comprueba el episodio, el departamento, el equipo cuando proceda y la asignación vigente. La excepción funcional es la emisión de JWT en registro/login y rutas expresamente públicas.
 - No se incluye `ANALYST` por estar aplazada la parte analítica avanzada del enunciado.
 
 La coordinación vigente permite leer los expedientes del departamento activo y sus reportes validados con la identidad del informante redactada. La titularidad ofrece acceso separado al reporte propio en cualquier estado. La competencia para repriorizar termina cuando el expediente cambia de departamento. El rol técnico por sí solo carece de acceso al expediente.
