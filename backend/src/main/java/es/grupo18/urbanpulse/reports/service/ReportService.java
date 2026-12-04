@@ -45,6 +45,7 @@ import es.grupo18.urbanpulse.reports.dto.UpdateReportRequest;
 import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.repository.ReportRepository;
+import es.grupo18.urbanpulse.reports.repository.TrackingRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
@@ -64,6 +65,7 @@ public class ReportService {
     private final IncidentAccess incidentAccess;
     private final CategoryRepository categories;
     private final AuditEventRepository audit;
+    private final TrackingRepository tracking;
     private final Clock clock;
     private final JsonMapper mapper;
     private final jakarta.persistence.EntityManager entities;
@@ -76,20 +78,22 @@ public class ReportService {
      * @param access         autorización por titularidad y ámbito
      * @param incidentAccess validación de la cuenta y de su competencia municipal
      * @param categories     clasificación vigente
+     * @param tracking       selección SQL de hechos comunicables
      * @param audit          registro transaccional de los hechos del reporte
      * @param clock          reloj de negocio inyectado
      * @param mapper         serialización de la proyección que determina la ETag
      * @param entities       contexto de persistencia del agregado bloqueado
      */
     public ReportService(IncidentRepository incidents, ReportRepository reports, ReportAccess access,
-            IncidentAccess incidentAccess, CategoryRepository categories, AuditEventRepository audit, Clock clock,
-            JsonMapper mapper, jakarta.persistence.EntityManager entities) {
+            IncidentAccess incidentAccess, CategoryRepository categories, AuditEventRepository audit,
+            TrackingRepository tracking, Clock clock, JsonMapper mapper, jakarta.persistence.EntityManager entities) {
         this.incidents = incidents;
         this.reports = reports;
         this.access = access;
         this.incidentAccess = incidentAccess;
         this.categories = categories;
         this.audit = audit;
+        this.tracking = tracking;
         this.clock = clock;
         this.mapper = mapper;
         this.entities = entities;
@@ -183,7 +187,7 @@ public class ReportService {
         Location location = request.coordinates() == null ? report.getLocation()
                 : new Location(request.coordinates().toValue());
         Instant at = BusinessTime.after(clock.instant(), report.getUpdatedAt(), report.getAssociatedAt(),
-                parent.getUpdatedAt());
+                classificationChanged ? incidents.latestWorkActivity(List.of(parent.getId())) : parent.getUpdatedAt());
         boolean changed = report.correct(request.title() == null ? report.getTitle() : request.title(),
                 request.description() == null ? report.getDescription() : request.description(), location, at);
         if (classificationChanged) {
@@ -241,7 +245,7 @@ public class ReportService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ReportPageDTO members(UUID actor, long tokenVersion, UUID id, int page, int size, ReportStatus status) {
         User user = account(actor, tokenVersion, false);
-        incidentAccess.operational(user, id, false);
+        incidentAccess.visible(user, id, false);
         if (!isStaff(user)) {
             if (status != null && status != ReportStatus.VALIDATED) {
                 PageMetadata.validate(page, size);
@@ -289,19 +293,29 @@ public class ReportService {
             return new HistoryPageDTO(events.map(event -> historyEvent(event, reporterId)).getContent(),
                     metadata(events));
         }
-        var keys = audit.tracking(id.toString(), report.getIncident().getId(), report.getAssociatedAt(),
+        var keys = tracking.tracking(id.toString(), report.getIncident().getId(), report.getAssociatedAt(),
                 PageRequest.of(page - 1, pageSize));
         var byId = new java.util.HashMap<UUID, AuditEvent>();
-        var auditIds = keys.stream().filter(k -> k.getDepartmentId() == null).map(k -> k.getId()).toList();
+        var auditIds = keys.stream().filter(k -> "AUDIT".equals(k.getKind())).map(k -> k.getId()).toList();
         if (!auditIds.isEmpty())
             audit.findByIdIn(auditIds).forEach(e -> byId.put(e.getId(), e));
         var events = keys.map(k -> {
-            if (k.getDepartmentId() == null)
+            if ("AUDIT".equals(k.getKind()))
                 return historyEvent(byId.get(k.getId()), reporterId);
-            String summary = "DEPARTMENT_REFERRED".equals(k.getKind()) ? "Incidencia derivada."
-                    : "Incidencia transferida.";
-            return new HistoryEventDTO(k.getId(), k.getKind(), k.getOccurredAt(), null, summary,
-                    Map.of("departmentId", k.getDepartmentId().toString(), "departmentName", k.getDepartmentName()));
+            String summary = switch (k.getKind()) {
+            case "DEPARTMENT_REFERRED" -> "Incidencia derivada.";
+            case "DEPARTMENT_TRANSFERRED" -> "Incidencia transferida.";
+            case "WORK_ASSIGNED" -> "Trabajo asignado.";
+            case "IN_PROGRESS" -> "Trabajo en curso.";
+            case "ASSIGNED_TO_DEPARTMENT" -> "Incidencia pendiente de asignación de trabajo.";
+            case "RESOLVED" -> "Incidencia resuelta.";
+            case "REOPENED" -> "Incidencia reabierta.";
+            case "CLOSED" -> "Incidencia cerrada.";
+            default -> throw new IllegalStateException("Tipo de seguimiento desconocido.");
+            };
+            var details = k.getDepartmentId() == null ? Map.<String, String>of()
+                    : Map.of("departmentId", k.getDepartmentId().toString(), "departmentName", k.getDepartmentName());
+            return new HistoryEventDTO(k.getId(), k.getKind(), k.getOccurredAt(), null, summary, details);
         });
         return new HistoryPageDTO(events.getContent(), metadata(keys));
     }
@@ -487,7 +501,8 @@ public class ReportService {
                 category(i.getCategory()), location(r), r.getStatus(), tracking ? i.getPriority() : null,
                 DepartmentSummaryDTO.from(d), r.getCreatedAt(), r.getUpdatedAt(), tracking ? i.getStatus() : null,
                 tracking ? i.getValidatedReportCount() : null, staff || editableCategory(r) ? i.getVersion() : null,
-                r.getAssociatedAt(), r.getVersion());
+                r.getAssociatedAt(), r.getVersion(), tracking ? i.getResolvedAt() : null,
+                tracking ? i.getClosedAt() : null);
     }
 
     /** @return si la precondición del formulario puede incluir la versión de su expediente exclusivo */

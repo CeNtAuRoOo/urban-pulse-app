@@ -5,17 +5,23 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import es.grupo18.urbanpulse.categories.model.Category;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.incidents.model.Coordinates;
 import es.grupo18.urbanpulse.incidents.model.Incident;
+import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.incidents.model.Location;
+import es.grupo18.urbanpulse.organization.model.Department;
 import es.grupo18.urbanpulse.processing.dto.ReviewRequest;
+import es.grupo18.urbanpulse.processing.dto.WorkRequest;
 import es.grupo18.urbanpulse.processing.model.ReportInformationResponse;
 import es.grupo18.urbanpulse.processing.model.ReportReview;
 import es.grupo18.urbanpulse.processing.model.ReviewDecision;
 import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -68,5 +74,44 @@ class ProcessingDomainTest {
         for (ReportStatus target : ReportStatus.values()) {
             assertThatThrownBy(() -> report.transition(target, now)).isInstanceOf(ApiException.class);
         }
+    }
+
+    /** Las fechas corresponden a la resolución vigente y el cierre es terminal. */
+    @Test
+    void workDatesAndTerminalState() {
+        var incident = report.getIncident();
+        incident.refer(new Department("Vías", "VI", null, true), new Category("Viales", null, true),
+                now.plusSeconds(1));
+        assertThatThrownBy(() -> incident.work(IncidentStatus.RESOLVED, now.plusSeconds(2)))
+                .isInstanceOf(ApiException.class);
+        incident.work(IncidentStatus.WORK_ASSIGNED, now.plusSeconds(2));
+        assertThatThrownBy(() -> incident.work(IncidentStatus.IN_PROGRESS, now)).isInstanceOf(ApiException.class);
+        incident.work(IncidentStatus.IN_PROGRESS, now.plusSeconds(3));
+        incident.work(IncidentStatus.RESOLVED, now.plusSeconds(4));
+        incident.work(IncidentStatus.ASSIGNED_TO_DEPARTMENT, now.plusSeconds(5));
+        assertThat(incident.getResolvedAt()).isNull();
+        incident.work(IncidentStatus.WORK_ASSIGNED, now.plusSeconds(6));
+        incident.work(IncidentStatus.IN_PROGRESS, now.plusSeconds(7));
+        incident.work(IncidentStatus.RESOLVED, now.plusSeconds(8));
+        incident.work(IncidentStatus.CLOSED, now.plusSeconds(9));
+        assertThat(incident.getResolvedAt()).isEqualTo(now.plusSeconds(8));
+        assertThat(incident.getClosedAt()).isEqualTo(now.plusSeconds(9));
+        for (var status : IncidentStatus.values())
+            assertThatThrownBy(() -> incident.work(status, now.plusSeconds(10))).isInstanceOf(ApiException.class);
+    }
+
+    /** La presencia de los dos destinos o de campos ajenos invalida la variante. */
+    @Test
+    void workDisjointTargetsAndReasons() {
+        var mapper = JsonMapper.builder().build();
+        var body = mapper.createObjectNode().put("expectedIncidentVersion", 0).put("reason", "Reparar");
+        assertThatThrownBy(() -> WorkRequest.assign(body)).isInstanceOf(ApiException.class);
+        body.put("teamId", UUID.randomUUID().toString());
+        assertThat(WorkRequest.assign(body).team()).isNotNull();
+        body.put("technicianId", UUID.randomUUID().toString());
+        assertThatThrownBy(() -> WorkRequest.assign(body)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> WorkRequest.action(body, false)).isInstanceOf(ApiException.class);
+        assertThat(Report.normalizeText(" 🚦".trim().repeat(5000), 3, 5000)).hasSize(10000);
+        assertThatThrownBy(() -> Report.normalizeText("🚦".repeat(5001), 3, 5000)).isInstanceOf(ApiException.class);
     }
 }

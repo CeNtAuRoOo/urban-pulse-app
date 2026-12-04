@@ -107,7 +107,7 @@ public class DuplicateService {
         if (target.getStatus() == IncidentStatus.RESOLVED || target.getStatus() == IncidentStatus.CLOSED)
             throw conflict("TARGET_STATE");
         Instant at = BusinessTime.after(clock.instant(), report.getUpdatedAt(), report.getAssociatedAt(),
-                source.getUpdatedAt(), target.getUpdatedAt());
+                incidents.latestWorkActivity(keys));
         boolean first = target.getStatus() == IncidentStatus.PENDING && report.getStatus() == ReportStatus.VALIDATED
                 && target.getValidatedReportCount() == 0;
         Category current = target.getCategory();

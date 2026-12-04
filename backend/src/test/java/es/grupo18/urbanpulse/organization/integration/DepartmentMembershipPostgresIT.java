@@ -29,6 +29,8 @@ import es.grupo18.urbanpulse.organization.model.Department;
 import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
 import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipRepository;
 import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
+import es.grupo18.urbanpulse.organization.service.MunicipalOrganization;
+import es.grupo18.urbanpulse.organization.service.MunicipalOrganization.Scope;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,6 +61,16 @@ class DepartmentMembershipPostgresIT {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @Autowired
+    MunicipalOrganization organization;
+
+    /** Prepara la identidad administrativa que confirma la baja. */
+    private Scope adminScope(UUID department) {
+        UUID admin = insertUser("admin@example.org");
+        jdbc.update("insert into user_roles values (?,'CITIZEN'),(?,'ADMIN')", admin, admin);
+        return new Scope(admin, 0, department);
     }
 
     @Autowired
@@ -282,12 +294,15 @@ class DepartmentMembershipPostgresIT {
         var first = service.assign(user, department, RoleCode.TECHNICIAN);
         assertThatThrownBy(() -> service.assign(user, department, RoleCode.TECHNICIAN)).extracting("code")
                 .isEqualTo("DEPARTMENT_MEMBERSHIP_DUPLICATE");
-        Instant end = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        service.end(first.getId(), end);
-        assertThatThrownBy(() -> service.end(first.getId(), end.plusSeconds(5))).extracting("code")
+        // Simula un reloj atrasado respecto al episodio que se termina y se vuelve a conceder.
+        jdbc.update("update department_memberships set joined_at=now()+interval '1 day' where id=?", first.getId());
+        var scope = adminScope(department);
+        Instant end = organization.end(scope, first.getId()).leftAt();
+        assertThatThrownBy(() -> organization.end(scope, first.getId())).extracting("code")
                 .isEqualTo("DEPARTMENT_MEMBERSHIP_CANNOT_END");
         var second = service.assign(user, department, RoleCode.TECHNICIAN);
         assertThat(second.getId()).isNotEqualTo(first.getId());
+        assertThat(second.getJoinedAt()).isAfter(end);
         assertThat(memberships.findAllForUsers(List.of(user))).hasSize(2);
         assertThat(memberships.findById(first.getId()).orElseThrow().getLeftAt())
                 .isEqualTo(end.truncatedTo(java.time.temporal.ChronoUnit.MICROS));
@@ -315,12 +330,11 @@ class DepartmentMembershipPostgresIT {
             UUID membership = jdbc.queryForObject("select id from department_memberships where user_id=?", UUID.class,
                     user);
             var endStart = new java.util.concurrent.CountDownLatch(1);
-            Instant firstEnd = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            var scope = adminScope(department);
             var endings = java.util.stream.IntStream.range(0, 2).mapToObj(n -> pool.submit(() -> {
                 endStart.await();
                 try {
-                    service.end(membership, firstEnd.plusSeconds(n));
-                    return "OK" + n;
+                    return organization.end(scope, membership).leftAt().toString();
                 } catch (es.grupo18.urbanpulse.shared.error.ApiException ex) {
                     return ex.code();
                 }
@@ -329,9 +343,9 @@ class DepartmentMembershipPostgresIT {
             var results = List.of(endings.get(0).get(20, java.util.concurrent.TimeUnit.SECONDS),
                     endings.get(1).get(20, java.util.concurrent.TimeUnit.SECONDS));
             assertThat(results).contains("DEPARTMENT_MEMBERSHIP_CANNOT_END");
-            int winner = results.contains("OK0") ? 0 : 1;
-            assertThat(memberships.findById(membership).orElseThrow().getLeftAt())
-                    .isEqualTo(firstEnd.plusSeconds(winner));
+            Instant winner = results.stream().filter(value -> !value.equals("DEPARTMENT_MEMBERSHIP_CANNOT_END"))
+                    .map(Instant::parse).findFirst().orElseThrow();
+            assertThat(memberships.findById(membership).orElseThrow().getLeftAt()).isEqualTo(winner);
             assertThat(memberships.count()).isEqualTo(1);
         }
     }

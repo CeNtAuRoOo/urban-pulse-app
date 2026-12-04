@@ -81,7 +81,9 @@ class CategoryPostgresIT {
                         "flyway_schema_history", "users", "roles", "user_roles", "email_verifications", "departments",
                         "department_memberships", "staff_invitations", "audit_events", "categories", "incidents",
                         "report_status_changes", "report_reviews", "priority_decisions", "report_information_responses",
-                        "department_referrals", "incident_status_changes", "attachments", "reports");
+                        "department_referrals", "incident_status_changes", "attachments", "reports", "teams",
+                        "team_memberships", "assignments", "municipal_teams", "municipal_team_members",
+                        "municipal_technicians", "active_work_technicians", "incident_comments", "work_evidence");
         assertThat(jdbc.queryForObject("select count(*) from categories", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from departments", Integer.class)).isZero();
         assertThat(jdbc.queryForList("select code from roles", String.class)).containsExactlyInAnyOrder("CITIZEN",

@@ -115,7 +115,7 @@ public class DepartmentMembership {
      * @throws IllegalStateException    si la pertenencia ya está finalizada
      * @throws IllegalArgumentException si la fecha es anterior al alta
      */
-    public void end(Instant leftAt) {
+    void end(Instant leftAt) {
         Objects.requireNonNull(leftAt, "La fecha de baja es obligatoria.");
 
         if (this.leftAt != null) {

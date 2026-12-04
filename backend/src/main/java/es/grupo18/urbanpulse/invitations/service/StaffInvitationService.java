@@ -51,6 +51,7 @@ import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipReposit
 import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
+import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
 /**
  * Ciclo completo de invitaciones. Orden de bloqueos: usuario, invitación, departamento. El usuario serializa incluso
@@ -194,6 +195,7 @@ public class StaffInvitationService {
             throw invalidCode();
         }
 
+        users.lockAccountAdministration();
         User user = account(actor, version, false);
 
         StaffInvitation invitation = invitations.findLockedByCodeHash(codes.hash(code))
@@ -209,7 +211,11 @@ public class StaffInvitationService {
         Department department = invitation.getDepartment() == null ? null
                 : activeDepartment(invitation.getDepartment().getId());
 
-        Instant now = clock.instant();
+        Instant observed = clock.instant();
+        Instant now = department == null ? observed
+                : memberships.lastEnd(actor, department.getId(), role.getCode())
+                        .map(previous -> BusinessTime.after(observed, previous))
+                        .orElseGet(() -> BusinessTime.after(observed));
 
         if (invitation.statusAt(now) != InvitationStatus.ACTIVE) {
             throw invalidCode();

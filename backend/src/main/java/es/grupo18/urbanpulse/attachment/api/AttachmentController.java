@@ -99,6 +99,11 @@ public class AttachmentController {
     public ResponseEntity<byte[]> getAttachmentContent(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @PathVariable UUID attachmentId) {
         var content = service.getAttachmentContent(subject(jwt), version(jwt), reportId, attachmentId);
+        return bytes(content);
+    }
+
+    /** Respuesta de descarga privada común a fotografías ciudadanas y técnicas. */
+    static ResponseEntity<byte[]> bytes(es.grupo18.urbanpulse.attachment.service.AttachmentContent content) {
         return ResponseEntity
                 .ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(content.contentType()))
                 .contentLength(content.sizeBytes()).header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition

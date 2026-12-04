@@ -1,15 +1,13 @@
 package es.grupo18.urbanpulse.organization.repository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import jakarta.persistence.LockModeType;
-
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -50,23 +48,16 @@ public interface DepartmentMembershipRepository extends JpaRepository<Department
     boolean existsByUserIdAndDepartmentIdAndRoleCodeAndLeftAtIsNull(UUID userId, UUID departmentId, RoleCode roleCode);
 
     /**
-     * Busca una pertenencia aplicando un bloqueo pesimista de escritura para serializar su finalización frente a otras
-     * operaciones concurrentes.
+     * Consulta la última baja del mismo permiso bajo el bloqueo de la cuenta.
      *
-     * @param id identificador de la pertenencia departamental
-     * @return pertenencia bloqueada, o un Optional vacío si no existe
+     * @param userId       titular
+     * @param departmentId unidad municipal
+     * @param roleCode     permiso que se vuelve a conceder
+     * @return fecha de la baja más reciente, si existe
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select membership from DepartmentMembership membership where membership.id = :id")
-    Optional<DepartmentMembership> findForUpdate(@Param("id") UUID id);
-
-    /**
-     * Consulta únicamente el titular inmutable, sin cargar estado mutable en JPA. Permite bloquear usuario antes que
-     * pertenencia sin conservar una baja obsoleta.
-     *
-     * @param id identificador de la pertenencia
-     * @return identificador del titular, o vacío si no existe la pertenencia
-     */
-    @Query("select m.user.id from DepartmentMembership m where m.id = :id")
-    Optional<UUID> findOwnerId(@Param("id") UUID id);
+    @Query("""
+            select max(m.leftAt) from DepartmentMembership m
+            where m.user.id=:userId and m.department.id=:departmentId and m.role.code=:roleCode
+            """)
+    Optional<Instant> lastEnd(UUID userId, UUID departmentId, RoleCode roleCode);
 }

@@ -26,6 +26,7 @@ public class MapIncidentRepository {
     private static final String EXACT_SCOPE = """
             (exists (select 1 from reports own where own.incident_id = i.id
                       and own.reporter_user_id = :actor and own.status = 'VALIDATED')
+             or i.id in (select incident_id from active_work_technicians where user_id=:actor)
              or exists (select 1 from department_memberships m join departments d on d.id = m.department_id
                         where m.department_id = i.assigned_department_id and d.active and m.left_at is null
                           and m.user_id = :actor and m.role_code = 'DEPARTMENT_COORDINATOR'))
@@ -92,7 +93,8 @@ public class MapIncidentRepository {
                 )
                 SELECT g.bucket, g.incident_count, v.id, v.category_id, c.name AS category_name,
                     v.status, v.priority, v.created_at, v.exact,
-                    (:global or exists(select from incidents i join department_memberships m on m.department_id=i.assigned_department_id
+                    (:global or v.id in (select incident_id from active_work_technicians where user_id=:actor)
+                       or exists(select from incidents i join department_memberships m on m.department_id=i.assigned_department_id
                           join departments d on d.id=m.department_id where i.id=v.id and d.active and m.left_at is null
                           and m.user_id=:actor and m.role_code='DEPARTMENT_COORDINATOR')) as can_read,
                     CASE WHEN v.exact THEN v.latitude ELSE map_lat_v1(v.p) END AS latitude,

@@ -95,6 +95,9 @@ CREATE TABLE department_memberships (
     role_code varchar(32) NOT NULL REFERENCES roles(code) ON DELETE RESTRICT,
     joined_at timestamptz NOT NULL,
     left_at timestamptz,
+    ended_by uuid REFERENCES users ON DELETE RESTRICT,
+    UNIQUE (id, department_id, role_code),
+    CHECK (ended_by IS NULL OR left_at IS NOT NULL),
     CONSTRAINT department_memberships_role CHECK (role_code IN ('TECHNICIAN', 'DEPARTMENT_COORDINATOR')),
     CONSTRAINT department_memberships_dates CHECK (left_at IS NULL OR left_at >= joined_at)
 );
@@ -107,6 +110,44 @@ CREATE INDEX department_memberships_user_idx ON department_memberships (user_id)
 CREATE INDEX department_memberships_department_idx ON department_memberships (department_id);
 
 CREATE INDEX department_memberships_role_idx ON department_memberships (role_code);
+
+-- Equipos y adscripciones técnicas
+CREATE TABLE teams (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    department_id uuid NOT NULL REFERENCES departments ON DELETE RESTRICT,
+    name varchar(120) NOT NULL CHECK (char_length(name) BETWEEN 2 AND 120
+        AND name !~ U&'^[\0009-\000D\001C-\0020\1680\2000-\2006\2008-\200A\2028\2029\205F\3000]+$'
+        AND name !~ U&'^[\0001-\0020]|[\0001-\0020]$'),
+    code varchar(20) NOT NULL CHECK (code ~ '^[A-Z0-9_-]{2,20}$'),
+    description varchar(500),
+    active boolean NOT NULL,
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL CHECK (updated_at >= created_at),
+    version bigint NOT NULL DEFAULT 0 CHECK (version >= 0),
+    UNIQUE (id, department_id),
+    UNIQUE (department_id, code)
+);
+CREATE UNIQUE INDEX teams_department_name ON teams (department_id, lower(name));
+
+CREATE TABLE team_memberships (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    team_id uuid NOT NULL,
+    department_id uuid NOT NULL,
+    department_membership_id uuid NOT NULL,
+    role_code varchar(32) NOT NULL DEFAULT 'TECHNICIAN' CHECK (role_code = 'TECHNICIAN'),
+    joined_at timestamptz NOT NULL,
+    joined_by uuid NOT NULL REFERENCES users ON DELETE RESTRICT,
+    left_at timestamptz,
+    ended_by uuid REFERENCES users ON DELETE RESTRICT,
+    FOREIGN KEY (team_id, department_id) REFERENCES teams(id, department_id) ON DELETE RESTRICT,
+    FOREIGN KEY (department_membership_id, department_id, role_code)
+        REFERENCES department_memberships(id, department_id, role_code) ON DELETE RESTRICT,
+    CHECK ((left_at IS NULL) = (ended_by IS NULL) AND left_at >= joined_at)
+);
+CREATE UNIQUE INDEX team_memberships_current ON team_memberships(team_id, department_membership_id)
+    WHERE left_at IS NULL;
+CREATE INDEX team_memberships_episode ON team_memberships(department_membership_id, team_id) WHERE left_at IS NULL;
+CREATE INDEX team_memberships_history ON team_memberships(team_id, joined_at, id);
 
 -- 05. INVITACIONES A PERSONAL --
 
@@ -222,7 +263,13 @@ CREATE TABLE incidents (
     CONSTRAINT incidents_version CHECK (version >= 0),
     CONSTRAINT incidents_dates CHECK (updated_at >= created_at
         AND (resolved_at IS NULL OR resolved_at >= created_at)
-        AND (closed_at IS NULL OR closed_at >= created_at))
+        AND (closed_at IS NULL OR closed_at >= created_at)),
+    CONSTRAINT incidents_execution_dates CHECK (
+        (resolved_at IS NOT NULL) = (status IN ('RESOLVED','CLOSED'))
+        AND (closed_at IS NOT NULL) = (status = 'CLOSED')
+        AND (resolved_at IS NULL OR updated_at >= resolved_at)
+        AND (closed_at IS NULL OR (closed_at >= resolved_at AND updated_at >= closed_at))
+    )
 );
 
 -- Una FK garantiza existencia del destino. La comprobación de la cadena impide ciclos
@@ -392,6 +439,48 @@ CREATE TABLE department_referrals (
     CHECK (from_department_id IS DISTINCT FROM to_department_id)
 );
 CREATE INDEX referrals_by_incident ON department_referrals (incident_id, referred_at DESC, id DESC);
+
+-- Misma política trim/isBlank y longitud Unicode que los motivos de derivación.
+CREATE FUNCTION valid_work_text(value text, maximum integer) RETURNS boolean
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT char_length(value) BETWEEN 3 AND maximum
+        AND value !~ U&'^[\0001-\0020]|[\0001-\0020]$'
+        AND value !~ U&'^[\0009-\000D\001C-\0020\1680\2000-\2006\2008-\200A\2028\2029\205F\3000]+$'
+$$;
+
+CREATE TABLE assignments (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    incident_id uuid NOT NULL REFERENCES incidents ON DELETE RESTRICT,
+    department_id uuid NOT NULL REFERENCES departments ON DELETE RESTRICT,
+    team_id uuid,
+    department_membership_id uuid,
+    role_code varchar(32) NOT NULL DEFAULT 'TECHNICIAN' CHECK (role_code = 'TECHNICIAN'),
+    assigned_by uuid NOT NULL REFERENCES users ON DELETE RESTRICT,
+    reason varchar(1000) NOT NULL CHECK (valid_work_text(reason, 1000)),
+    assigned_at timestamptz NOT NULL,
+    accepted_by uuid REFERENCES users ON DELETE RESTRICT,
+    accepted_at timestamptz,
+    ended_by uuid REFERENCES users ON DELETE RESTRICT,
+    ended_at timestamptz,
+    outcome varchar(16) CHECK (outcome IN ('RESOLVED','REASSIGNED','WITHDRAWN')),
+    end_reason varchar(2000),
+    UNIQUE (id, incident_id),
+    FOREIGN KEY (team_id, department_id) REFERENCES teams(id, department_id) ON DELETE RESTRICT,
+    FOREIGN KEY (department_membership_id, department_id, role_code)
+        REFERENCES department_memberships(id, department_id, role_code) ON DELETE RESTRICT,
+    CHECK (num_nonnulls(team_id, department_membership_id) = 1),
+    CHECK ((accepted_by IS NULL) = (accepted_at IS NULL) AND accepted_at > assigned_at),
+    CHECK ((ended_at IS NULL) = (ended_by IS NULL) AND (ended_at IS NULL) = (outcome IS NULL)
+        AND ended_at > assigned_at AND ended_at > accepted_at),
+    CHECK ((end_reason IS NOT NULL) = coalesce(outcome IN ('WITHDRAWN','REASSIGNED'), false)
+        AND valid_work_text(end_reason, CASE WHEN outcome = 'REASSIGNED' THEN 1000 ELSE 2000 END)),
+    CHECK (outcome IS DISTINCT FROM 'RESOLVED' OR accepted_at IS NOT NULL)
+);
+CREATE UNIQUE INDEX assignments_current ON assignments(incident_id) WHERE ended_at IS NULL;
+CREATE INDEX assignments_history ON assignments(incident_id, assigned_at DESC, id DESC);
+CREATE INDEX assignments_direct ON assignments(department_membership_id) WHERE ended_at IS NULL;
+CREATE INDEX assignments_team ON assignments(team_id) WHERE ended_at IS NULL;
+
 CREATE TABLE incident_status_changes (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     incident_id uuid NOT NULL REFERENCES incidents ON DELETE RESTRICT,
@@ -399,10 +488,83 @@ CREATE TABLE incident_status_changes (
     from_status varchar(32) NOT NULL,
     to_status varchar(32) NOT NULL,
     changed_at timestamptz NOT NULL,
-    CHECK (from_status='PENDING' AND to_status='ASSIGNED_TO_DEPARTMENT')
+    assignment_id uuid,
+    reason varchar(2000),
+    resolution_notes varchar(5000),
+    FOREIGN KEY (assignment_id, incident_id) REFERENCES assignments(id, incident_id) ON DELETE RESTRICT,
+    CHECK (
+        (from_status, to_status) IN (
+            ('PENDING','ASSIGNED_TO_DEPARTMENT'), ('ASSIGNED_TO_DEPARTMENT','WORK_ASSIGNED'),
+            ('WORK_ASSIGNED','IN_PROGRESS'), ('WORK_ASSIGNED','ASSIGNED_TO_DEPARTMENT'),
+            ('IN_PROGRESS','WORK_ASSIGNED'), ('IN_PROGRESS','ASSIGNED_TO_DEPARTMENT'),
+            ('IN_PROGRESS','RESOLVED'), ('RESOLVED','ASSIGNED_TO_DEPARTMENT'), ('RESOLVED','CLOSED'))
+        AND (assignment_id IS NOT NULL) = (from_status NOT IN ('PENDING','RESOLVED'))
+        AND (resolution_notes IS NOT NULL) = (to_status = 'RESOLVED')
+        AND (reason IS NULL OR valid_work_text(reason, CASE WHEN to_status='WORK_ASSIGNED' THEN 1000 ELSE 2000 END))
+        AND (resolution_notes IS NULL OR valid_work_text(resolution_notes, 5000))
+        AND CASE WHEN from_status='PENDING' OR to_status='RESOLVED' THEN reason IS NULL
+                 WHEN to_status='IN_PROGRESS' THEN true ELSE reason IS NOT NULL END
+    )
 );
 CREATE INDEX incident_changes_by_incident ON incident_status_changes (incident_id, changed_at, id);
 CREATE INDEX incidents_merged_into ON incidents (merged_into_id) WHERE merged_into_id IS NOT NULL;
+
+-- La elegibilidad se calcula al consultar, también para los guardas de baja.
+CREATE VIEW municipal_technicians AS
+SELECT m.id, m.department_id, u.id AS user_id, u.display_name, m.role_code, m.joined_at, m.left_at,
+       m.left_at IS NULL AS active,
+       greatest(m.joined_at, u.updated_at, d.updated_at) AS eligibility_floor,
+       (m.left_at IS NULL AND d.active AND u.active AND u.email_verified AND EXISTS (
+           SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role_code='CITIZEN')) AS eligible
+FROM department_memberships m JOIN users u ON u.id=m.user_id JOIN departments d ON d.id=m.department_id
+WHERE m.role_code='TECHNICIAN';
+
+CREATE VIEW municipal_team_members AS
+SELECT m.id, m.department_id, m.team_id, p.id AS department_membership_id,
+       p.user_id, p.display_name, p.role_code, m.joined_at, m.left_at, m.left_at IS NULL AS active,
+       greatest(m.joined_at, p.eligibility_floor, t.updated_at) AS eligibility_floor,
+       (m.left_at IS NULL AND t.active AND p.eligible) AS eligible
+FROM team_memberships m JOIN municipal_technicians p ON p.id=m.department_membership_id
+JOIN teams t ON t.id=m.team_id;
+
+CREATE VIEW municipal_teams AS
+SELECT t.*, EXISTS (SELECT 1 FROM municipal_team_members m WHERE m.team_id=t.id AND m.eligible) AS eligible
+FROM teams t;
+
+-- Un solo destino por asignación y un único episodio vigente por persona y departamento.
+CREATE VIEW active_work_technicians AS
+SELECT a.incident_id, a.id AS assignment_id, m.user_id, m.eligibility_floor
+FROM assignments a JOIN incidents i ON i.id=a.incident_id AND i.assigned_department_id=a.department_id
+JOIN municipal_technicians m ON m.id=a.department_membership_id AND m.eligible
+WHERE a.ended_at IS NULL AND i.merged_into_id IS NULL AND i.status IN ('WORK_ASSIGNED','IN_PROGRESS')
+UNION ALL
+SELECT a.incident_id, a.id, m.user_id, m.eligibility_floor
+FROM assignments a JOIN incidents i ON i.id=a.incident_id AND i.assigned_department_id=a.department_id
+JOIN municipal_team_members m ON m.team_id=a.team_id AND m.eligible
+WHERE a.ended_at IS NULL AND i.merged_into_id IS NULL AND i.status IN ('WORK_ASSIGNED','IN_PROGRESS');
+
+CREATE TABLE incident_comments (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    incident_id uuid NOT NULL REFERENCES incidents ON DELETE RESTRICT,
+    author_id uuid NOT NULL REFERENCES users ON DELETE RESTRICT,
+    visibility varchar(8) NOT NULL CHECK (visibility IN ('PUBLIC','INTERNAL')),
+    body varchar(4000) NOT NULL CHECK (char_length(body) BETWEEN 1 AND 4000 AND btrim(body) <> ''
+        AND body = btrim(body) AND body !~ '[[:cntrl:]]'
+        AND body !~ U&'^[\0020\1680\2000-\2006\2008-\200A\2028\2029\205F\3000]+$'),
+    created_at timestamptz NOT NULL CHECK (isfinite(created_at))
+);
+-- Una rectificación institucional añade otra fila y conserva la publicación original.
+CREATE FUNCTION preserve_incident_comment() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Los comentarios publicados son inmutables' USING ERRCODE = '23514';
+END;
+$$;
+CREATE TRIGGER incident_comments_immutable BEFORE UPDATE OR DELETE ON incident_comments
+    FOR EACH ROW EXECUTE FUNCTION preserve_incident_comment();
+
+CREATE INDEX incident_comments_author ON incident_comments(author_id);
+CREATE INDEX incident_comments_history ON incident_comments(incident_id,created_at,id);
+CREATE INDEX incident_comments_public ON incident_comments(incident_id,created_at,id) WHERE visibility='PUBLIC';
 
 -- 10. EVIDENCIAS PRIVADAS --
 -- El máximo de cinco activas se coordina bloqueando reports en el servicio.
@@ -428,7 +590,62 @@ CREATE INDEX attachments_report_active_idx ON attachments (report_id, created_at
 CREATE INDEX attachments_report_idx ON attachments (report_id);
 CREATE INDEX attachments_uploader_idx ON attachments (uploaded_by);
 
--- 12. GEOGRAFIA PROVINCIAL GENERADA --
+CREATE TABLE work_evidence (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    assignment_id uuid NOT NULL REFERENCES assignments ON DELETE RESTRICT,
+    uploaded_by uuid NOT NULL REFERENCES users ON DELETE RESTRICT,
+    file_name varchar(128) NOT NULL CHECK (file_name <> '' AND file_name !~ '[[:cntrl:]/]' AND position(chr(92) in file_name)=0),
+    content_type varchar(16) NOT NULL CHECK (content_type IN ('image/jpeg','image/png')),
+    size_bytes bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
+    storage_key text NOT NULL UNIQUE CHECK (storage_key ~ '^work/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'),
+    description varchar(300),
+    created_at timestamptz NOT NULL CHECK (isfinite(created_at)),
+    deleted_at timestamptz,
+    deleted_by uuid REFERENCES users ON DELETE RESTRICT,
+    CHECK ((deleted_at IS NULL) = (deleted_by IS NULL) AND deleted_at >= created_at AND isfinite(deleted_at))
+);
+CREATE INDEX work_evidence_uploader ON work_evidence(uploaded_by);
+CREATE INDEX work_evidence_deleter ON work_evidence(deleted_by) WHERE deleted_by IS NOT NULL;
+CREATE INDEX work_evidence_assignment ON work_evidence(assignment_id);
+CREATE INDEX work_evidence_active ON work_evidence(assignment_id,created_at DESC,id DESC) WHERE deleted_at IS NULL;
+
+-- Un trabajo cerrado ya ordenó todos sus hechos antes del fin. Para uno abierto,
+-- los comentarios del expediente carecen de FK a la asignación y se acotan por su inicio.
+CREATE FUNCTION last_team_work(team uuid, since_at timestamptz) RETURNS timestamptz
+LANGUAGE sql STABLE STRICT AS $$
+    SELECT max(coalesce(a.ended_at, greatest(a.assigned_at, a.accepted_at,
+        (SELECT max(changed_at) FROM incident_status_changes WHERE assignment_id=a.id),
+        (SELECT max(created_at) FROM incident_comments WHERE incident_id=a.incident_id AND created_at>=a.assigned_at),
+        (SELECT max(greatest(created_at, deleted_at)) FROM work_evidence WHERE assignment_id=a.id))))
+    FROM assignments a WHERE a.team_id=team AND (a.ended_at IS NULL OR a.ended_at>=since_at)
+$$;
+
+-- Si hay trabajo activo, al menos un relevo debe poder ejecutarlo en la fecha efectiva de baja.
+CREATE FUNCTION member_activity(member_id uuid) RETURNS timestamptz
+LANGUAGE sql STABLE STRICT AS $$
+    SELECT coalesce(m.left_at, greatest(m.joined_at, last_team_work(m.team_id, m.joined_at),
+        (SELECT min(other.eligibility_floor) FROM municipal_team_members other
+         WHERE other.team_id=m.team_id AND other.id<>m.id AND other.eligible
+           AND EXISTS (SELECT FROM assignments a WHERE a.team_id=m.team_id AND a.ended_at IS NULL))))
+    FROM team_memberships m WHERE m.id=member_id
+$$;
+
+-- Una adscripción ya cerrada conserva su propia fecha de baja aunque el equipo siga trabajando.
+CREATE FUNCTION episode_activity(episode uuid) RETURNS timestamptz
+LANGUAGE sql STABLE STRICT AS $$
+    SELECT greatest(d.joined_at, d.left_at,
+        (SELECT max(greatest(a.assigned_at, a.accepted_at, a.ended_at))
+         FROM assignments a WHERE a.department_membership_id=d.id),
+        (SELECT max(member_activity(m.id))
+         FROM team_memberships m WHERE m.department_membership_id=d.id))
+    FROM department_memberships d WHERE d.id=episode
+$$;
+
+CREATE INDEX assignments_team_activity ON assignments(team_id, ended_at) WHERE team_id IS NOT NULL;
+CREATE INDEX assignments_episode_activity ON assignments(department_membership_id, ended_at)
+    WHERE department_membership_id IS NOT NULL;
+
+-- 11. CONTEXTO URBANO --
 
 -- Catálogo espacial independiente de las funciones nativas de Mapas.
 -- Consolidación previa al primer despliegue, autorizada por el responsable.
@@ -468,7 +685,7 @@ CREATE TABLE cartografia.contexto_urbano (
 CREATE INDEX idx_contexto_urbano_geom ON cartografia.contexto_urbano USING gist (geom);
 CREATE INDEX idx_contexto_urbano_source_table ON cartografia.contexto_urbano (source_table, id);
 
--- GEOGRAFÍA PROVINCIAL Y FUNCIONES DE MAPAS (DATOS FIJOS) --
+-- 12. GEOGRAFÍA PROVINCIAL Y FUNCIONES DE MAPAS (DATOS FIJOS) --
 CREATE FUNCTION map_xy_v1(lat double precision, lon double precision) RETURNS point
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
   SELECT point((lon + 4.5) * 89095.48198960665, (lat - 36.75) * 111195.08023353292)

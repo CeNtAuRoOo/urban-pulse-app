@@ -103,6 +103,9 @@ class DepartmentServiceTest {
     @Mock
     private DepartmentRepository departmentRepository;
 
+    @Mock
+    es.grupo18.urbanpulse.identity.repository.UserRepository users;
+
     @InjectMocks
     private DepartmentService departmentService;
 

@@ -20,6 +20,7 @@ class DevelopmentSeedPostgresIT {
     final PostgreSQLContainer postgres = PostgisDePruebas.nuevo().withDatabaseName("urban-pulse")
             .withUsername("urbanpulse");
 
+    /** Verifica la segunda carga y la correspondencia entre expediente, ejecución e historia. */
     @Test
     void realSeedCommitsOnceWithIndependentIdsAndDomainHistory() throws Exception {
         Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).load()
@@ -34,5 +35,35 @@ class DevelopmentSeedPostgresIT {
         var counts = postgres.execInContainer("psql", "-XAt", "-U", "urbanpulse", "-d", "urban-pulse", "-c",
                 "select count(*),count(distinct incident_id),count(*) filter(where id=incident_id) from reports");
         assertThat(counts.getStdout().trim()).isEqualTo("10000|9999|0");
+        var work = postgres.execInContainer("psql", "-XAt", "-U", "urbanpulse", "-d", "urban-pulse", "-c", """
+                select count(*), count(*) filter (where ended_at is null),
+                    count(*) filter (where ended_at is null and accepted_at is not null),
+                    count(*) filter (where outcome='WITHDRAWN'), count(*) filter (where outcome='REASSIGNED'),
+                    count(*) filter (where outcome='RESOLVED'),
+                    (select count(*) from active_work_technicians),
+                    (select count(*) from incidents i where (status in ('IN_PROGRESS','WORK_ASSIGNED')) <>
+                        exists(select from assignments a where a.incident_id=i.id and ended_at is null)),
+                    (select count(*) from incidents where status='CLOSED'),
+                    (select count(*) from incident_status_changes
+                        where from_status='RESOLVED' and to_status='ASSIGNED_TO_DEPARTMENT')
+                from assignments
+                """);
+        var chronology = postgres.execInContainer("psql", "-XAt", "-U", "urbanpulse", "-d", "urban-pulse", "-c", """
+                select count(*) from assignments a
+                where not exists (
+                    select from department_memberships d
+                    where d.id=a.department_membership_id and d.joined_at<a.assigned_at
+                        and (d.left_at is null or d.left_at>a.ended_at)
+                    union all
+                    select from team_memberships m join department_memberships d on d.id=m.department_membership_id
+                    join teams t on t.id=m.team_id where m.team_id=a.team_id
+                        and greatest(t.created_at,m.joined_at,d.joined_at)<a.assigned_at
+                        and (a.accepted_by is null or d.user_id=a.accepted_by)
+                        and (m.left_at is null or m.left_at>a.accepted_at))
+                """);
+        assertThat(chronology.getExitCode()).as(chronology.getStderr()).isZero();
+        assertThat(chronology.getStdout().trim()).isEqualTo("0");
+        assertThat(work.getExitCode()).as(work.getStderr()).isZero();
+        assertThat(work.getStdout().trim()).isEqualTo("9|4|2|1|1|3|4|0|1|1");
     }
 }

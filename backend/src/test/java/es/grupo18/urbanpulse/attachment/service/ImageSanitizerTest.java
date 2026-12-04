@@ -155,13 +155,13 @@ class ImageSanitizerTest {
 
     @Test
     void filenamesAreUnicodeBoundedSafeAndPreservePhotographicExtensions() {
-        assertThat(AttachmentService.sanitizeFilename("C:\\private\\a\r\n.jpg")).isEqualTo("a.jpg");
-        assertThat(AttachmentService.sanitizeFilename("../../")).isEqualTo("attachment");
-        assertThat(AttachmentService.sanitizeFilename(null)).isEqualTo("attachment");
-        assertThat(AttachmentService.sanitizeFilename("..")).isEqualTo("attachment");
-        assertThat(AttachmentService.sanitizeFilename("\u202e\u0000\r\n")).isEqualTo("attachment");
+        assertThat(PreparedPhoto.sanitizeFilename("C:\\private\\a\r\n.jpg")).isEqualTo("a.jpg");
+        assertThat(PreparedPhoto.sanitizeFilename("../../")).isEqualTo("attachment");
+        assertThat(PreparedPhoto.sanitizeFilename(null)).isEqualTo("attachment");
+        assertThat(PreparedPhoto.sanitizeFilename("..")).isEqualTo("attachment");
+        assertThat(PreparedPhoto.sanitizeFilename("\u202e\u0000\r\n")).isEqualTo("attachment");
         for (String extension : List.of(".jpg", ".jpeg", ".png")) {
-            String result = AttachmentService.sanitizeFilename("🚦".repeat(130) + extension);
+            String result = PreparedPhoto.sanitizeFilename("🚦".repeat(130) + extension);
             assertThat(result.codePointCount(0, result.length())).isEqualTo(128);
             assertThat(result).endsWith(extension);
         }

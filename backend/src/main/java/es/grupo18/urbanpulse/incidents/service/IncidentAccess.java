@@ -13,6 +13,7 @@ import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.repository.IncidentRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.security.AccountAccess;
 
 /**
  * Revalida la cuenta en la base de datos y autoriza el acceso al expediente operativo dentro de una transacción durante
@@ -35,17 +36,41 @@ public class IncidentAccess {
      * @throws ApiException 401 por cuenta/token inválido; 403 sin verificar
      */
     public User account(UUID id, long tokenVersion, boolean writing) {
-        if (id == null)
-            throw ApiException.unauthorized();
-        User user = (writing ? users.findForEmailVerification(id) : users.findUserWithRolesById(id))
-                .orElseThrow(ApiException::unauthorized);
-        if (!user.isActive() || user.getTokenVersion() != tokenVersion
-                || !user.globalRoles().contains(RoleCode.CITIZEN))
-            throw ApiException.unauthorized();
-        if (!user.isEmailVerified()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "EMAIL_NOT_VERIFIED", "Debes verificar tu correo.");
-        }
-        return user;
+        return AccountAccess.account(users, id, tokenVersion, writing);
+    }
+
+    /**
+     * Expediente visible también por ejecución vigente, sin ampliar la supervisión.
+     *
+     * @param actor cuenta autenticada
+     * @param id    identificador solicitado
+     * @param lock  solicita bloqueo de escritura
+     * @return expediente visible también por ejecución vigente, sin ampliar la supervisión
+     */
+    public Incident visible(User actor, UUID id, boolean lock) {
+        return authorized(actor, id, lock, true);
+    }
+
+    /** Carga el agregado una vez y distingue supervisión de lectura por asignación. */
+    private Incident authorized(User actor, UUID id, boolean lock, boolean includeWork) {
+        if (lock)
+            incidents.lockParentKey(id).orElseThrow(IncidentAccess::missing);
+        var incident = incidents.findById(id).orElseThrow(IncidentAccess::missing);
+        if (incident.getMergedInto() == null && (isStaff(actor) || coordinates(actor, incident)
+                || (includeWork && incidents.executes(actor.getId(), id))))
+            return incident;
+        throw missing();
+    }
+
+    /**
+     * Impide modificar el enrutamiento incluso en una vuelta a cola.
+     *
+     * @param id identificador solicitado
+     */
+    public void requireUndistributed(UUID id) {
+        if (incidents.distributed(id))
+            throw new ApiException(HttpStatus.CONFLICT, "WORK_ALREADY_DISTRIBUTED",
+                    "El expediente ya tiene historial de trabajo.");
     }
 
     /**
@@ -57,14 +82,7 @@ public class IncidentAccess {
      * @return expediente autorizado
      */
     public Incident operational(User actor, UUID id, boolean lock) {
-        if (lock) {
-            incidents.lockParentKey(id).orElseThrow(IncidentAccess::missing);
-        }
-        var incident = incidents.findById(id).orElseThrow(IncidentAccess::missing);
-        if (incident.getMergedInto() == null && (isStaff(actor) || coordinates(actor, incident))) {
-            return incident;
-        }
-        throw missing();
+        return authorized(actor, id, lock, false);
     }
 
     /**

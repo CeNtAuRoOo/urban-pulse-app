@@ -1,9 +1,16 @@
 package es.grupo18.urbanpulse.incidents.model;
 
 /**
- * Escala futura de prioridad; la ausencia de decisión se representa con null.
+ * Niveles de prioridad en orden ascendente. El expediente carece de nivel hasta la primera decisión.
  */
 public enum IncidentPriority {
 
-    LOW, MEDIUM, HIGH, CRITICAL
+    /** Prioridad baja. */
+    LOW,
+    /** Prioridad media. */
+    MEDIUM,
+    /** Prioridad alta. */
+    HIGH,
+    /** Máxima prioridad de la bandeja. */
+    CRITICAL
 }

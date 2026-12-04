@@ -313,6 +313,8 @@ class UserRepositoryPostgresIT {
     void concurrentAdministratorDeactivationKeepsOneAvailable() throws Exception {
         UUID first = insertUser("Admin uno", "admin1@example.org", true, true, 0, Instant.now());
         UUID second = insertUser("Admin dos", "admin2@example.org", true, true, 0, Instant.now());
+        assignRole(first, RoleCode.CITIZEN);
+        assignRole(second, RoleCode.CITIZEN);
         assignRole(first, RoleCode.ADMIN);
         assignRole(second, RoleCode.ADMIN);
         var start = new java.util.concurrent.CountDownLatch(1);
@@ -320,7 +322,7 @@ class UserRepositoryPostgresIT {
             var futures = java.util.List.of(first, second).stream().map(id -> pool.submit(() -> {
                 start.await();
                 try {
-                    service.updateUser(id, new es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest(false));
+                    service.updateUser(id, 0, id, new es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest(false));
                     return "OK";
                 } catch (es.grupo18.urbanpulse.shared.error.ApiException ex) {
                     return ex.code();
@@ -334,7 +336,8 @@ class UserRepositoryPostgresIT {
         }
         assertThat(users.countAvailableAdministrators()).isEqualTo(1);
         UUID inactive = jdbc.queryForObject("select id from users where active = false", UUID.class);
-        service.updateUser(inactive, new es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest(true));
+        service.updateUser(inactive.equals(first) ? second : first, 0, inactive,
+                new es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest(true));
         assertThat(users.countAvailableAdministrators()).isEqualTo(2);
     }
 

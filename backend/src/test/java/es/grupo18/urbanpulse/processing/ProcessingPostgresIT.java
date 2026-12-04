@@ -6,6 +6,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -13,13 +15,16 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -28,25 +33,39 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import es.grupo18.urbanpulse.attachment.service.AttachmentService;
+import es.grupo18.urbanpulse.attachment.service.ObjectStorageService;
+import es.grupo18.urbanpulse.attachment.service.WorkEvidenceService;
 import es.grupo18.urbanpulse.auth.dto.RegisterRequest;
 import es.grupo18.urbanpulse.auth.dto.TokenDTO;
 import es.grupo18.urbanpulse.auth.service.AuthService;
 import es.grupo18.urbanpulse.duplicates.dto.ReassociationRequest;
 import es.grupo18.urbanpulse.duplicates.service.DuplicateService;
+import es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest;
+import es.grupo18.urbanpulse.identity.service.UserService;
 import es.grupo18.urbanpulse.incidents.dto.CoordinatesDTO;
 import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
+import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.incidents.service.IncidentService;
 import es.grupo18.urbanpulse.maps.dto.MapFeatureDTO;
 import es.grupo18.urbanpulse.maps.service.MapQuery;
 import es.grupo18.urbanpulse.maps.service.MapQueryService;
+import es.grupo18.urbanpulse.organization.dto.CreateDepartmentRequest;
+import es.grupo18.urbanpulse.organization.dto.EditTeamRequest;
 import es.grupo18.urbanpulse.organization.dto.PatchDepartmentRequest;
 import es.grupo18.urbanpulse.organization.service.DepartmentService;
+import es.grupo18.urbanpulse.organization.service.MunicipalOrganization.Scope;
 import es.grupo18.urbanpulse.processing.dto.InformationResponseRequest;
 import es.grupo18.urbanpulse.processing.dto.PriorityRequest;
 import es.grupo18.urbanpulse.processing.dto.ReferralRequest;
 import es.grupo18.urbanpulse.processing.dto.ReviewRequest;
+import es.grupo18.urbanpulse.processing.dto.WorkRequest;
 import es.grupo18.urbanpulse.processing.model.ReviewDecision;
+import es.grupo18.urbanpulse.processing.service.CommentService;
+import es.grupo18.urbanpulse.processing.service.CommentService.Draft;
+import es.grupo18.urbanpulse.processing.service.CommentService.Visibility;
 import es.grupo18.urbanpulse.processing.service.ProcessingService;
+import es.grupo18.urbanpulse.processing.service.WorkService;
 import es.grupo18.urbanpulse.reports.api.ReportETags;
 import es.grupo18.urbanpulse.reports.dto.CreateReportRequest;
 import es.grupo18.urbanpulse.reports.dto.ReportDTO;
@@ -61,8 +80,15 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -121,12 +147,12 @@ class ProcessingPostgresIT {
     @Autowired
     DepartmentService departments;
     @Autowired
-    es.grupo18.urbanpulse.organization.service.DepartmentMembershipService memberships;
+    es.grupo18.urbanpulse.organization.service.MunicipalOrganization memberships;
 
     @BeforeEach
     void fixture() {
         jdbc.execute(
-                "truncate department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
+                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
         owner = account(null);
         operator = account("OPERATOR");
         category = UUID.randomUUID();
@@ -139,6 +165,7 @@ class ProcessingPostgresIT {
 
     /**
      * Fija el reloj de negocio y autenticación para el caso de prueba.
+     *
      * @param instant instante posterior a la emisión de los tokens de la prueba
      */
     private void fixClock(Instant instant) {
@@ -147,6 +174,7 @@ class ProcessingPostgresIT {
 
     /**
      * Obtiene la precondición desde la representación HTTP del titular.
+     *
      * @param report UUID del reporte
      * @return ETag fuerte de la respuesta
      * @throws Exception si falla la petición de prueba
@@ -158,22 +186,25 @@ class ProcessingPostgresIT {
 
     /**
      * Ejecuta una corrección condicional como titular y verifica el código HTTP.
-     * @param report UUID del reporte
-     * @param tag precondición obtenida del servidor
-     * @param body documento PATCH
+     *
+     * @param report         UUID del reporte
+     * @param tag            precondición obtenida del servidor
+     * @param body           documento PATCH
      * @param expectedStatus estado HTTP esperado
      * @return respuesta con su representación y cabeceras
      * @throws Exception si falla la petición de prueba
      */
     private org.springframework.mock.web.MockHttpServletResponse correct(UUID report, String tag, String body,
             int expectedStatus) throws Exception {
-        return mvc.perform(patch("/api/v1/reports/" + report).header("Authorization", bearer(owner))
-                .header("If-Match", tag).contentType(APPLICATION_JSON).content(body))
+        return mvc
+                .perform(patch("/api/v1/reports/" + report).header("Authorization", bearer(owner))
+                        .header("If-Match", tag).contentType(APPLICATION_JSON).content(body))
                 .andExpect(status().is(expectedStatus)).andReturn().getResponse();
     }
 
     /**
      * Lee los hechos persistidos del reporte en orden de fecha e identificador.
+     *
      * @param report UUID del reporte
      * @return instantes de auditoría del recurso
      */
@@ -211,15 +242,19 @@ class ProcessingPostgresIT {
         assertThat(latest.updatedAt()).isAfter(latest.associatedAt());
         assertThat(latest.incidentId()).isEqualTo(target.incidentId());
         assertThat(latest.description()).isEqualTo("Acera con losetas sueltas");
-        assertThat(jdbc.queryForObject("select latitude from reports where id=?", Double.class, report)).isEqualTo(36.71);
-        assertThat(jdbc.queryForObject("select latitude from incidents where id=?", Double.class, target.incidentId())).isEqualTo(36.7);
-        assertThat(jdbc.queryForObject("select count(*) from incidents where id=?", Integer.class, source.incidentId())).isZero();
+        assertThat(jdbc.queryForObject("select latitude from reports where id=?", Double.class, report))
+                .isEqualTo(36.71);
+        assertThat(jdbc.queryForObject("select latitude from incidents where id=?", Double.class, target.incidentId()))
+                .isEqualTo(36.7);
+        assertThat(jdbc.queryForObject("select count(*) from incidents where id=?", Integer.class, source.incidentId()))
+                .isZero();
         assertThat(correct(report, tag, changes, 200).getHeader("ETag")).isEqualTo(tag);
         correct(report, oldTag, changes, 412);
         correct(report, tag, "{\"categoryId\":null}", 409);
         assertThat(reportFacts(report)).containsExactly(frozen, latest.updatedAt());
-        assertThat(jdbc.queryForObject("select count(*) from audit_events where action='REPORT_UPDATED' and resource_id=?",
-                Integer.class, report.toString())).isOne();
+        assertThat(
+                jdbc.queryForObject("select count(*) from audit_events where action='REPORT_UPDATED' and resource_id=?",
+                        Integer.class, report.toString())).isOne();
     }
 
     @Test
@@ -244,9 +279,14 @@ class ProcessingPostgresIT {
         var source = create(owner);
         UUID report = source.reportId();
         String oldTag = ownerTag(report);
+        var manager = as(operator, source.incidentId());
+        fixClock(frozen.plusSeconds(60));
+        var note = comments.post(manager, new Draft("Comprobar categoría", Visibility.INTERNAL));
+        fixClock(frozen);
         String body = "{\"categoryId\":\"" + category + "\"}";
         String tag = correct(report, oldTag, body, 200).getHeader("ETag");
         assertThat(tag).isNotEqualTo(oldTag);
+        assertThat(operational.get(manager.actor(), 0, source.incidentId()).updatedAt()).isAfter(note.createdAt());
         assertThat(correct(report, tag, body, 200).getHeader("ETag")).isEqualTo(tag);
         var classified = reports.get(operator.user().id(), 0, report);
         assertThat(classified.version()).isEqualTo(source.version());
@@ -260,9 +300,13 @@ class ProcessingPostgresIT {
         var requested = processing.review(operator.user().id(), 0, report,
                 review("REQUEST_INFORMATION", "Indica el portal", 0));
         assertThat(requested.reviewedAt()).isAfter(parent.updatedAt());
+        fixClock(frozen.plusSeconds(120));
+        var reminder = comments.post(manager, new Draft("Pendiente de respuesta", Visibility.INTERNAL));
+        fixClock(frozen);
         var response = processing.respond(owner.user().id(), 0, report,
                 new InformationResponseRequest("Frente al portal doce", 1L));
         var rejected = processing.review(operator.user().id(), 0, report, review("REJECT", "Fuera de alcance", 2));
+        assertThat(response.respondedAt()).isAfter(reminder.createdAt());
         assertThat(response.respondedAt()).isAfter(requested.reviewedAt());
         assertThat(rejected.reviewedAt()).isAfter(response.respondedAt());
         assertThat(reportFacts(report)).hasSize(6).doesNotHaveDuplicates().isSorted();
@@ -1157,10 +1201,11 @@ class ProcessingPostgresIT {
         UUID userId = coordinator.user().id();
         UUID membership = jdbc.queryForObject("select id from department_memberships where user_id=?", UUID.class,
                 userId);
+        var adminScope = new Scope(account("ADMIN").user().id(), 0, unit);
         var results = compete(
                 () -> processing.prioritize(userId, 0, parent,
                         new PriorityRequest(IncidentPriority.LOW, "Cambio local", 3L)),
-                () -> memberships.end(membership, java.time.Instant.now()));
+                () -> memberships.end(adminScope, membership));
         assertThat(results.getLast()).isEqualTo(200);
         assertThat(results.getFirst()).isIn(200, 404);
         assertThat(count("priority_decisions")).isEqualTo(results.getFirst() == 200 ? 2 : 1);
@@ -1243,7 +1288,11 @@ class ProcessingPostgresIT {
         mvc.perform(get("/api/v1/incidents").param("unassigned", "false").param("pageSize", "1").header("Authorization",
                 bearer(operator))).andExpect(status().isOk()).andExpect(jsonPath("$.pagination.totalItems").value(1));
         for (String state : List.of("WORK_ASSIGNED", "IN_PROGRESS", "RESOLVED", "CLOSED")) {
-            jdbc.update("update incidents set status=? where id=?", state, parent);
+            jdbc.update("""
+                    update incidents set status=?, updated_at=now(),
+                    resolved_at=case when ? in ('RESOLVED','CLOSED') then now() end,
+                    closed_at=case when ?='CLOSED' then now() end where id=?
+                    """, state, state, state, parent);
             assertStatus(() -> processing.refer(actor, 0, parent, referral(department(), 3)), 409);
             assertStatus(() -> processing.prioritize(actor, 0, parent,
                     new PriorityRequest(IncidentPriority.LOW, "Ajuste municipal", 3L)), 409);
@@ -1396,7 +1445,7 @@ class ProcessingPostgresIT {
         UUID membership = jdbc.queryForObject(
                 "select id from department_memberships where user_id=? and department_id=?", UUID.class,
                 nextCoordinator.user().id(), next);
-        memberships.end(membership, java.time.Instant.now());
+        memberships.end(new Scope(account("ADMIN").user().id(), 0, next), membership);
         assertThat(onlyMarker(nextCoordinator, viewport)).isEqualTo(onlyMarker(citizen, viewport));
     }
 
@@ -1418,6 +1467,195 @@ class ProcessingPostgresIT {
         UUID key = UUID.randomUUID();
         return jdbc.queryForObject("insert into departments(name,code) values(?,?) returning id", UUID.class,
                 "Unidad " + key, "U" + key.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT));
+    }
+
+    /** Dos altas concurrentes producen un episodio. O08 conserva los demás permisos y el aceptante histórico. */
+    @Test
+    void municipalRevocationRetainsOtherRolesAndProtectsAssignedWork() throws Exception {
+        UUID unit = department(), other = department(), parent = current().incidentId(),
+                manager = account("ADMIN").user().id();
+        var scope = new Scope(manager, 0, unit);
+        var technician = account(null);
+        UUID episode = technician(technician, unit);
+        UUID elsewhere = technician(technician, other);
+        coordinate(technician, unit);
+        var team = memberships.create(scope, new CreateDepartmentRequest(" Brigada A ", " br-a ", null, null));
+        var extra = memberships.create(scope, new CreateDepartmentRequest("Brigada B", "BR-B", null, null));
+        assertThat(team.code()).isEqualTo("BR-A");
+        assertThat(team.eligible()).isFalse();
+        assertThat(team.id().version()).isEqualTo(7);
+        var attempts = compete(() -> memberships.join(scope, team.id(), episode),
+                () -> memberships.join(scope, team.id(), episode));
+        assertThat(attempts).containsExactlyInAnyOrder(200, 409);
+        var member = memberships.members(scope, team.id(), 1, 1, true, true).items().getFirst();
+        memberships.join(scope, extra.id(), episode);
+        assertStatus(() -> memberships.join(scope, extra.id(), elsewhere), 404);
+        assertStatus(() -> memberships.join(scope, extra.id(),
+                jdbc.queryForObject(
+                        "select id from department_memberships where user_id=? and role_code='DEPARTMENT_COORDINATOR'",
+                        UUID.class, technician.user().id())),
+                422);
+        processing.review(manager, 0, id, validate(0));
+        processing.prioritize(manager, 0, parent, priority(1));
+        processing.refer(manager, 0, parent, referral(unit, 2));
+        String assign = """
+                insert into assignments(incident_id,department_id,department_membership_id,team_id,assigned_by,reason,assigned_at)
+                values(?,?,?,?,?,'Reparación urgente',now()) returning id
+                """;
+        UUID direct = jdbc.queryForObject(assign, UUID.class, parent, unit, episode, null, manager);
+        jdbc.update("update incidents set status='WORK_ASSIGNED' where id=?", parent);
+        assertStatus(() -> memberships.end(scope, episode), 409);
+        assertThatThrownBy(() -> jdbc.queryForObject(assign, UUID.class, parent, unit, null, team.id(), manager))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        jdbc.update(
+                "update assignments set ended_at=now(),ended_by=?,outcome='REASSIGNED',end_reason='Turno de brigada' where id=?",
+                manager, direct);
+        for (Object[] targets : List.of(new Object[] { episode, team.id() }, new Object[] { null, null },
+                new Object[] { elsewhere, null })) {
+            assertThatThrownBy(
+                    () -> jdbc.queryForObject(assign, UUID.class, parent, unit, targets[0], targets[1], manager))
+                            .isInstanceOf(DataIntegrityViolationException.class);
+        }
+        UUID work = jdbc.queryForObject(assign, UUID.class, parent, unit, null, team.id(), manager);
+        jdbc.update("update assignments set accepted_by=?, accepted_at=now() where id=?", technician.user().id(), work);
+        assertStatus(() -> memberships.edit(scope, team.id(), new EditTeamRequest(0L, null, null, null, false)), 409);
+        assertStatus(() -> memberships.leave(scope, team.id(), member.id()), 409);
+        assertStatus(() -> memberships.end(scope, episode), 409);
+        assertThat(memberships.members(scope, extra.id(), 1, 20, true, true).items()).hasSize(1);
+        var substitute = account(null);
+        UUID substituteEpisode = technician(substitute, unit);
+        jdbc.update("update users set email_verified=false where id=?", substitute.user().id());
+        assertStatus(() -> memberships.join(scope, team.id(), substituteEpisode), 422);
+        jdbc.update("update users set email_verified=true,active=false where id=?", substitute.user().id());
+        assertStatus(() -> memberships.join(scope, team.id(), substituteEpisode), 422);
+        jdbc.update("update users set active=true where id=?", substitute.user().id());
+        var second = memberships.join(scope, team.id(), substituteEpisode);
+        jdbc.update("update users set email_verified=false where id=?", substitute.user().id());
+        assertStatus(() -> memberships.end(scope, episode), 409);
+        jdbc.update("update users set email_verified=true, active=false where id=?", substitute.user().id());
+        assertStatus(() -> memberships.end(scope, episode), 409);
+        jdbc.update("update users set active=true where id=?", substitute.user().id());
+        var ended = memberships.end(scope, episode);
+        assertThat(ended.endedBy()).isEqualTo(manager);
+        assertThat(memberships.member(scope, team.id(), member.id()).leftAt()).isEqualTo(ended.leftAt());
+        assertThat(memberships.members(scope, extra.id(), 1, 1, false, false).items().getFirst().leftAt())
+                .isEqualTo(ended.leftAt());
+        assertThat(memberships.member(scope, team.id(), second.id()).eligible()).isTrue();
+        assertThat(jdbc.queryForObject("select accepted_by from assignments where id=? and ended_at is null",
+                UUID.class, work)).isEqualTo(technician.user().id());
+        assertThat(
+                jdbc.queryForObject("select count(*) from department_memberships where user_id=? and left_at is null",
+                        Integer.class, technician.user().id())).isEqualTo(2);
+        UUID newEpisode = technician(technician, unit);
+        assertThat(memberships.members(scope, extra.id(), 1, 20, true, null).items()).isEmpty();
+        var rejoined = memberships.join(scope, team.id(), newEpisode);
+        assertThat(rejoined.id()).isNotEqualTo(member.id());
+        assertThat(rejoined.joinedAt()).isAfter(ended.leftAt());
+        assertThat(compete(() -> memberships.leave(scope, team.id(), rejoined.id()),
+                () -> memberships.leave(scope, team.id(), second.id()))).containsExactlyInAnyOrder(200, 409);
+        assertThat(memberships.members(scope, team.id(), 1, 20, true, true).pagination().totalItems()).isOne();
+    }
+
+    /** Comprueba los permisos HTTP reales, padres, filtros, privacidad y precondición de edición. */
+    @Test
+    void municipalCatalogChecksScopeVersionsFiltersAndHistoricalNames() throws Exception {
+        UUID unit = department(), other = department();
+        var coordinator = account(null);
+        coordinate(coordinator, unit);
+        var admin = account("ADMIN");
+        var scope = new Scope(admin.user().id(), 0, unit);
+        String collection = "/api/v1/departments/" + unit + "/teams";
+        String payload = "{\"name\":\"Brigada A\",\"code\":\"BA\"}";
+        mvc.perform(post(collection).contentType(APPLICATION_JSON).content(payload))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(collection).header("Authorization", bearer(operator)).contentType(APPLICATION_JSON)
+                .content(payload)).andExpect(status().isForbidden());
+        for (String invalid : List.of("{\"name\":\"Brigada A\",\"code\":\"BA\",\"other\":0}",
+                "{\"name\":12,\"code\":\"BA\"}", "{\"name\":\"Brigada A\",\"name\":\"Doble\",\"code\":\"BA\"}")) {
+            mvc.perform(post(collection).header("Authorization", bearer(coordinator)).contentType(APPLICATION_JSON)
+                    .content(invalid)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(post(collection).header("Authorization", bearer(coordinator)).contentType(APPLICATION_JSON)
+                .content("{\"name\":\"Brigada\",\"code\":\"BA\",\"description\":\"a\\u0000b\"}"))
+                .andExpect(status().isUnprocessableContent());
+        String location = mvc
+                .perform(post(collection).header("Authorization", bearer(coordinator)).contentType(APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.eligible").value(false)).andReturn().getResponse().getHeader("Location");
+        UUID team = UUID.fromString(location.substring(location.lastIndexOf('/') + 1));
+        mvc.perform(get(location).header("Authorization", bearer(operator))).andExpect(status().isOk());
+        mvc.perform(get(location.replace(unit.toString(), other.toString())).header("Authorization", bearer(admin)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(collection).header("Authorization", bearer(owner))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/users").header("Authorization", bearer(coordinator)))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(location).header("Authorization", bearer(coordinator)).contentType(APPLICATION_JSON)
+                .content("{\"expectedVersion\":0,\"active\":false}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        mvc.perform(patch(location).header("Authorization", bearer(admin)).contentType(APPLICATION_JSON)
+                .content("{\"expectedVersion\":0,\"active\":true}")).andExpect(status().isConflict());
+        assertStatus(() -> memberships.create(scope, new CreateDepartmentRequest("brigada a", "XX", null, true)), 409);
+        assertStatus(() -> memberships.create(scope, new CreateDepartmentRequest("Otra", "ba", null, true)), 409);
+        memberships.create(new Scope(admin.user().id(), 0, other),
+                new CreateDepartmentRequest("Brigada A", "ba", null, true));
+        mvc.perform(get(collection).param("eligible", "yes").header("Authorization", bearer(operator)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(collection).param("extra", "true").header("Authorization", bearer(operator)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(collection).param("active", "false").param("pageSize", "1").header("Authorization",
+                bearer(operator))).andExpect(status().isOk()).andExpect(jsonPath("$.pagination.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(team.toString()));
+        memberships.create(scope, new CreateDepartmentRequest("Zonas verdes", "ZV", null, true));
+        memberships.create(scope, new CreateDepartmentRequest("Alumbrado", "AL", null, true));
+        mvc.perform(get(collection).param("pageSize", "1").param("page", "2").header("Authorization", bearer(operator)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.totalItems").value(3))
+                .andExpect(jsonPath("$.pagination.totalPages").value(3))
+                .andExpect(jsonPath("$.items[0].id").value(team.toString()));
+        mvc.perform(get(collection).param("pageSize", "1").param("page", "2").param("active", "true")
+                .header("Authorization", bearer(operator))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagination.totalItems").value(2))
+                .andExpect(jsonPath("$.items[0].name").value("Zonas verdes"));
+        UUID episode = technician(owner, unit);
+        mvc.perform(get("/api/v1/departments/" + unit + "/technicians").param("eligible", "true")
+                .header("Authorization", bearer(coordinator))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(episode.toString()))
+                .andExpect(jsonPath("$.items[0].email").doesNotExist())
+                .andExpect(jsonPath("$.items[0].roles").doesNotExist());
+        memberships.edit(scope, team, new EditTeamRequest(1L, null, null, null, true));
+        String member = mvc
+                .perform(post(location + "/members").header("Authorization", bearer(coordinator))
+                        .contentType(APPLICATION_JSON).content("{\"departmentMembershipId\":\"" + episode + "\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+        mvc.perform(post(member.replace(unit.toString(), other.toString()) + "/termination").header("Authorization",
+                bearer(operator))).andExpect(status().isNotFound());
+        mvc.perform(get(member).header("Authorization", bearer(operator))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").doesNotExist());
+        mvc.perform(post(member + "/termination").header("Authorization", bearer(coordinator)))
+                .andExpect(status().isOk());
+        mvc.perform(post(member + "/termination").header("Authorization", bearer(coordinator)))
+                .andExpect(status().isConflict());
+        assertThat(memberships.join(scope, team, episode).id().toString())
+                .isNotEqualTo(member.substring(member.lastIndexOf('/') + 1));
+        String termination = "/api/v1/departments/" + unit + "/memberships/" + episode + "/termination";
+        mvc.perform(post(termination).header("Authorization", bearer(coordinator))).andExpect(status().isForbidden());
+        mvc.perform(post(termination.replace(unit.toString(), other.toString())).header("Authorization", bearer(admin)))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(termination).header("Authorization", bearer(admin))).andExpect(status().isOk());
+        mvc.perform(post(termination).header("Authorization", bearer(admin))).andExpect(status().isConflict());
+        jdbc.update("insert into user_roles values (?,'OPERATOR')", coordinator.user().id());
+        String remote = collection.replace(unit.toString(), other.toString());
+        mvc.perform(get(remote).header("Authorization", bearer(coordinator))).andExpect(status().isOk());
+        mvc.perform(post(remote).header("Authorization", bearer(coordinator)).contentType(APPLICATION_JSON)
+                .content(payload)).andExpect(status().isForbidden());
+    }
+
+    /** Prepara un episodio técnico concreto para los casos de organización. */
+    private UUID technician(TokenDTO account, UUID department) {
+        return jdbc.queryForObject("""
+                insert into department_memberships(id,user_id,department_id,role_code,joined_at)
+                values(uuidv7(),?,?,'TECHNICIAN',now()) returning id
+                """, UUID.class, account.user().id(), department);
     }
 
     private void coordinate(TokenDTO who, UUID unit) {
@@ -1536,5 +1774,1165 @@ class ProcessingPostgresIT {
     private static void assertStatus(Runnable task, int status) {
         assertThatThrownBy(task::run).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.status().value()).isEqualTo(status));
+    }
+
+    @Autowired
+    WorkService work;
+    @Autowired
+    UserService users;
+
+    /** Prepara la versión 3 sin omitir validación, prioridad ni derivación. */
+    private UUID route(ReportDTO source, UUID unit) {
+        UUID actor = operator.user().id();
+        processing.review(actor, 0, source.reportId(), validate(0));
+        processing.prioritize(actor, 0, source.incidentId(), priority(1));
+        processing.refer(actor, 0, source.incidentId(), referral(unit, 2));
+        return source.incidentId();
+    }
+
+    /** Contexto de un actor de prueba con token recién emitido. */
+    private WorkService.Scope as(TokenDTO actor, UUID parent) {
+        return new WorkService.Scope(actor.user().id(), 0, parent);
+    }
+
+    /** Solicitud individual con referencia opcional a la asignación sustituida. */
+    private WorkRequest direct(TokenDTO tech, long version, UUID previous) {
+        return new WorkRequest(version, previous, tech.user().id(), null, null, "Reparación de calzada");
+    }
+
+    /** Acción técnica o de supervisión. */
+    private WorkRequest action(long version, UUID previous, IncidentStatus target) {
+        return new WorkRequest(version, previous, null, null, target, "Intervención comprobada");
+    }
+
+    /** Ejecuta la ruta HTTP y comprueba la referencia recuperable de los hechos. */
+    private String send(TokenDTO actor, String url, String body, int expected) throws Exception {
+        var response = mvc
+                .perform(post(url).header("Authorization", bearer(actor)).contentType(APPLICATION_JSON).content(body))
+                .andExpect(status().is(expected)).andReturn().getResponse();
+        if (expected == 201) {
+            String location = response.getHeader("Location");
+            assertThat(location).startsWith(url + "/");
+            mvc.perform(get(location).header("Authorization", bearer(operator))).andExpect(status().isOk());
+            return location.substring(location.lastIndexOf('/') + 1);
+        }
+        return response.getContentAsString();
+    }
+
+    /** Validación uniforme de UUID en filtros y rutas de las tres colecciones operativas. */
+    @Test
+    void municipalRoutesRejectShortUuidGroups() throws Exception {
+        String incident = "/api/v1/incidents/1-1-1-1-1";
+        for (String path : List.of(incident + "/assignments", incident + "/comments",
+                incident + "/assignments/" + UUID.randomUUID() + "/attachments")) {
+            mvc.perform(get(path).header("Authorization", bearer(operator))).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        }
+        mvc.perform(get("/api/v1/incidents/assigned-to-me").param("departmentId", "1-1-1-1-1").header("Authorization",
+                bearer(operator))).andExpect(status().isBadRequest());
+    }
+
+    /** Ciclo individual completo, con pérdida de ámbito y expediente cerrado terminal. */
+    @Test
+    void workHttpCycleAndStrictVariants() throws Exception {
+        var admin = account("ADMIN");
+        var unrelated = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(owner, unit);
+        technician(unrelated, unit);
+        String path = "/api/v1/incidents/" + parent, jobs = path + "/assignments", changes = path + "/status-changes";
+        String tag = ownerTag(id);
+        var original = current();
+        int audits = count("audit_events");
+        String body = "{\"expectedIncidentVersion\":3,\"technicianId\":\"" + owner.user().id()
+                + "\",\"reason\":\" Refuerzo de turno \"}";
+        for (String invalid : List.of(body.replace(":3", ":3.0"), body.replace(":3", ":\"3\""),
+                body.replace(":3", ":3,\"teamId\":null"), body.replace(":3", ":3,\"expectedIncidentVersion\":3"),
+                body.replace(":3", ":3,\"other\":1"), body.replace(owner.user().id().toString(), "123")))
+            send(admin, jobs, invalid, 400);
+        send(operator, jobs, body, 403);
+        send(unrelated, jobs, body, 404);
+        send(admin, jobs, body.replace(" Refuerzo de turno ", " x "), 422);
+        String job = send(admin, jobs, body, 201);
+        String accept = jobs + "/" + job + "/acceptance";
+        String start = "{\"expectedIncidentVersion\":4,\"assignmentId\":\"" + job + "\",\"toStatus\":\"IN_PROGRESS\"}";
+        send(owner, changes, start, 409);
+        send(owner, changes, start.replace(":4", ":4,\"reason\":null"), 400);
+        send(admin, accept, "{\"expectedIncidentVersion\":4}", 403);
+        send(owner, jobs + "/" + UUID.randomUUID() + "/acceptance", "{\"expectedIncidentVersion\":4}", 404);
+        mvc.perform(get("/api/v1/incidents/assigned-to-me").param("accepted", "false")
+                .param("departmentId", unit.toString()).param("sort", "priority,desc").param("pageSize", "1")
+                .header("Authorization", bearer(owner))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagination.totalItems").value(1))
+                .andExpect(jsonPath("$.data[0].currentAssignment.id").value(job))
+                .andExpect(jsonPath("$.data[0].reportCount").doesNotExist());
+        mvc.perform(get(path).header("Authorization", bearer(owner))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentAssignment.accepted").value(false));
+        mvc.perform(get(path + "/priority-decisions").header("Authorization", bearer(owner)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(jobs).header("Authorization", bearer(owner))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagination.totalItems").value(1));
+        String assignedTag = ownerTag(id);
+        send(owner, accept, "{\"expectedIncidentVersion\":4}", 200);
+        assertThat(ownerTag(id)).isEqualTo(assignedTag);
+        assertThat(send(owner, accept, "{\"expectedIncidentVersion\":4}", 409)).contains("PROCESSING_VERSION_MISMATCH");
+        assertThat(send(owner, accept, "{\"expectedIncidentVersion\":5}", 409)).contains("ALREADY_ACCEPTED");
+        send(owner, changes, start.replace(":4", ":5"), 201);
+        mvc.perform(get(changes).header("Authorization", bearer(owner))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pagination.totalItems").value(2));
+        send(owner, changes,
+                start.replace(":4", ":6,\"resolutionNotes\":\"Firme renovado\"").replace("IN_PROGRESS", "RESOLVED"),
+                201);
+        mvc.perform(get(path).header("Authorization", bearer(owner))).andExpect(status().isNotFound());
+        String close = "{\"expectedIncidentVersion\":7,\"toStatus\":\"CLOSED\",\"reason\":\"Revisión completa\"}";
+        send(admin, changes, close, 201);
+        send(admin, changes, close.replace(":7", ":8"), 409);
+        send(admin, jobs, body.replace(":3", ":8"), 409);
+        assertThat(operational.get(admin.user().id(), 0, parent).status()).isEqualTo(IncidentStatus.CLOSED);
+        assertThat(ownerTag(id)).isNotEqualTo(tag);
+        assertThat(current().version()).isEqualTo(original.version());
+        assertThat(current().updatedAt()).isEqualTo(original.updatedAt());
+        assertThat(count("audit_events")).isEqualTo(audits);
+        assertThat(count("incident_status_changes")).isEqualTo(5);
+    }
+
+    /** Cambiar de destino no transfiere la aceptación ni descongela el enrutamiento. */
+    @Test
+    void workReassignmentAndWithdrawalFreezeRouting() throws Exception {
+        var admin = account("ADMIN");
+        var first = account(null);
+        var second = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(first, unit);
+        technician(second, unit);
+        technician(admin, unit);
+        var supervisor = as(admin, parent);
+        assertStatus(() -> work.assign(supervisor, direct(admin, 3, null)), 403);
+        assertThat(compete(() -> work.assign(supervisor, direct(first, 3, null)),
+                () -> work.assign(supervisor, direct(first, 3, null)))).containsExactlyInAnyOrder(200, 409);
+        UUID a = operational.get(supervisor.actor(), 0, parent).currentAssignment().id();
+        assertStatus(() -> work.assign(supervisor, direct(first, 4, a)), 409);
+        var b = work.assign(supervisor, direct(second, 4, a));
+        work.accept(as(second, parent), b.id(), action(5, null, null));
+        var c = work.assign(supervisor, direct(first, 6, b.id()));
+        assertThat(c.acceptedAt()).isNull();
+        assertThat(count("incident_status_changes")).isEqualTo(2);
+        work.accept(as(first, parent), c.id(), action(7, null, null));
+        work.change(as(first, parent), action(8, c.id(), IncidentStatus.IN_PROGRESS));
+        var d = work.assign(supervisor, direct(second, 9, c.id()));
+        assertThat(d.acceptedBy()).isNull();
+        assertStatus(() -> work.withdraw(supervisor, c.id(), action(10, null, null)), 409);
+        assertThat(work.withdraw(supervisor, d.id(), action(10, null, null)).outcome()).isEqualTo("WITHDRAWN");
+        assertStatus(() -> processing.refer(supervisor.actor(), 0, parent, referral(unit, 11)), 409);
+        assertStatus(() -> processing.prioritize(supervisor.actor(), 0, parent, priority(11)), 409);
+        assertThat(count("assignments")).isEqualTo(4);
+        assertThat(count("incident_status_changes")).isEqualTo(5);
+    }
+
+    /** La baja de los dos últimos miembros se serializa y solo retira una vez el trabajo colectivo. */
+    @Test
+    void workCollectiveAcceptanceAndUrgentWithdrawal() throws Exception {
+        var admin = account("ADMIN");
+        var a = account(null);
+        var b = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        var org = new Scope(admin.user().id(), 0, unit);
+        UUID team = memberships.create(org, new CreateDepartmentRequest("Brigada", "BR", null, null)).id();
+        memberships.join(org, team, technician(a, unit));
+        memberships.join(org, team, technician(b, unit));
+        var job = work.assign(as(admin, parent), new WorkRequest(3, null, null, team, null, "Turno de tarde"));
+        assertThat(compete(() -> work.accept(as(a, parent), job.id(), action(4, null, null)),
+                () -> work.accept(as(b, parent), job.id(), action(4, null, null)))).containsExactlyInAnyOrder(200, 409);
+        var off = new AdminUpdateUserRequest(false);
+        assertThat(compete(() -> users.updateUser(org.actor(), 0, a.user().id(), off),
+                () -> users.updateUser(org.actor(), 0, b.user().id(), off))).containsOnly(200);
+        assertThat(jdbc.queryForObject("select outcome from assignments where accepted_at is not null", String.class))
+                .isEqualTo("WITHDRAWN");
+        assertThat(operational.get(org.actor(), 0, parent).version()).isEqualTo(6);
+        users.updateUser(org.actor(), 0, a.user().id(), new AdminUpdateUserRequest(true));
+        assertStatus(() -> operational.get(a.user().id(), 0, parent), 401);
+        assertStatus(() -> operational.get(a.user().id(), 1, parent), 404);
+        assertThat(count("incident_status_changes")).isEqualTo(3);
+    }
+
+    /** Una resolución anterior no habilita el cierre de la última por su propio autor. */
+    @Test
+    void workReopenLateReviewAndSeparationWithBackwardsClock() {
+        var admin = account("ADMIN");
+        var tech = account("ADMIN");
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var manager = as(admin, parent);
+        var executor = as(tech, parent);
+        var late = create(owner);
+        fixClock(Instant.now().minusSeconds(60));
+        var first = work.assign(manager, direct(tech, 3, null));
+        work.accept(executor, first.id(), action(4, null, null));
+        work.change(executor, action(5, first.id(), IncidentStatus.IN_PROGRESS));
+        duplicates.associate(operator.user().id(), 0, late.reportId(), move(late, parent, 6));
+        var resolution = work.change(executor, action(7, first.id(), IncidentStatus.RESOLVED));
+        assertStatus(() -> work.change(executor, action(8, null, IncidentStatus.CLOSED)), 403);
+        assertStatus(() -> work.change(manager, action(8, null, IncidentStatus.CLOSED)), 409);
+        var next = create(owner);
+        assertStatus(() -> duplicates.associate(operator.user().id(), 0, next.reportId(), move(next, parent, 8)), 409);
+        processing.review(operator.user().id(), 0, late.reportId(), review("VALIDATE", null, 1));
+        var resolved = operational.get(manager.actor(), 0, parent);
+        assertThat(resolved.resolvedAt()).isEqualTo(resolution.changedAt());
+        assertThat(resolved.status()).isEqualTo(IncidentStatus.RESOLVED);
+        work.change(executor, action(9, null, IncidentStatus.ASSIGNED_TO_DEPARTMENT));
+        assertThat(operational.get(manager.actor(), 0, parent).resolvedAt()).isNull();
+        duplicates.associate(operator.user().id(), 0, next.reportId(), move(next, parent, 10));
+        var second = work.assign(manager, direct(tech, 11, null));
+        work.accept(executor, second.id(), action(12, null, null));
+        work.change(executor, action(13, second.id(), IncidentStatus.IN_PROGRESS));
+        var latest = work.change(executor, action(14, second.id(), IncidentStatus.RESOLVED));
+        assertThat(latest.changedAt()).isAfter(resolution.changedAt());
+        processing.review(operator.user().id(), 0, next.reportId(), review("REJECT", "Duplicado sin objeto", 1));
+        work.change(manager, action(16, null, IncidentStatus.CLOSED));
+        var closed = operational.get(manager.actor(), 0, parent);
+        assertThat(closed.resolvedAt()).isEqualTo(latest.changedAt());
+        assertThat(closed.closedAt()).isAfter(latest.changedAt());
+    }
+
+    /** Inyecta fallos SQL antes y después del cambio de trabajo y comprueba el rollback completo. */
+    @Test
+    void workRollbackReplacementStateAndAccount() {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        var other = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        technician(other, unit);
+        var supervisor = as(admin, parent);
+        var job = work.assign(supervisor, direct(tech, 3, null));
+        jdbc.execute("alter table assignments add constraint fail_new check(ended_at is not null) not valid");
+        try {
+            assertThatThrownBy(() -> work.assign(supervisor, direct(other, 4, job.id())))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        } finally {
+            jdbc.execute("alter table assignments drop constraint fail_new");
+        }
+        assertThat(operational.get(supervisor.actor(), 0, parent).currentAssignment().id()).isEqualTo(job.id());
+        jdbc.execute("alter table incident_status_changes add constraint fail_fact check(false) not valid");
+        try {
+            assertThatThrownBy(() -> work.withdraw(supervisor, job.id(), action(4, null, null)))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            assertThatThrownBy(
+                    () -> users.updateUser(supervisor.actor(), 0, tech.user().id(), new AdminUpdateUserRequest(false)))
+                            .isInstanceOf(DataIntegrityViolationException.class);
+        } finally {
+            jdbc.execute("alter table incident_status_changes drop constraint fail_fact");
+        }
+        assertThat(operational.get(tech.user().id(), 0, parent).version()).isEqualTo(4);
+        assertThat(count("assignments")).isOne();
+        assertThat(count("incident_status_changes")).isEqualTo(2);
+    }
+
+    /** La misma baja cubre varias unidades y conserva la aceptación del equipo con relevo. */
+    @Test
+    void workWithdrawalAcrossDepartmentsAndSurvivingTeam() {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        var other = account(null);
+        UUID unit = department(), second = department();
+        var org = new Scope(admin.user().id(), 0, unit);
+        UUID team = memberships.create(org, new CreateDepartmentRequest("Guardia", "GR", null, null)).id();
+        memberships.join(org, team, technician(tech, unit));
+        memberships.join(org, team, technician(other, unit));
+        technician(tech, second);
+        UUID a = route(current(), unit), b = route(create(owner), second), c = route(create(owner), unit);
+        work.assign(as(admin, a), direct(tech, 3, null));
+        work.assign(as(admin, b), direct(tech, 3, null));
+        var teamJob = work.assign(as(admin, c), new WorkRequest(3, null, null, team, null, "Turno nocturno"));
+        fixClock(teamJob.assignedAt().plusSeconds(120));
+        var accepted = work.accept(as(tech, c), teamJob.id(), action(4, null, null));
+        fixClock(teamJob.assignedAt());
+        users.updateUser(org.actor(), 0, tech.user().id(), new AdminUpdateUserRequest(false));
+        assertThat(jdbc.queryForObject("select count(*) from assignments where outcome='WITHDRAWN'", Integer.class))
+                .isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(distinct ended_at) from assignments", Integer.class)).isOne();
+        var securityTime = jdbc.queryForObject("select updated_at from users where id=?", java.sql.Timestamp.class,
+                tech.user().id());
+        assertThat(securityTime.toInstant()).isAfter(accepted.acceptedAt());
+        assertThat(jdbc.queryForList("select distinct ended_at from assignments where outcome='WITHDRAWN'",
+                java.sql.Timestamp.class)).containsExactly(securityTime);
+        assertThat(operational.get(other.user().id(), 0, c).currentAssignment().accepted()).isTrue();
+        users.updateUser(org.actor(), 0, tech.user().id(), new AdminUpdateUserRequest(true));
+        assertThat(operational.assigned(tech.user().id(), 1, 1, 20, null, null, null, true, null).data())
+                .extracting(row -> row.incidentId()).containsExactly(c);
+        work.change(as(other, c), action(5, teamJob.id(), IncidentStatus.IN_PROGRESS));
+        work.change(as(other, c), action(6, teamJob.id(), IncidentStatus.RESOLVED));
+    }
+
+    /** Cada par compite sobre la misma versión. Un único cambio efectivo decide el estado siguiente. */
+    @Test
+    void workCompetesWithRoutingAndExecution() throws Exception {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        var next = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        technician(next, unit);
+        var manager = as(admin, parent);
+        var executor = as(tech, parent);
+        var job = work.assign(manager, direct(tech, 3, null));
+        assertThat(compete(() -> processing.refer(manager.actor(), 0, parent, referral(unit, 4)),
+                () -> processing.prioritize(manager.actor(), 0, parent, priority(4)))).containsOnly(409);
+        var acceptance = compete(() -> work.accept(executor, job.id(), action(4, null, null)),
+                () -> work.withdraw(manager, job.id(), action(4, null, null)));
+        assertThat(acceptance).contains(200).containsAnyOf(404, 409);
+        var snapshot = operational.get(manager.actor(), 0, parent);
+        assertThat(snapshot.version()).isEqualTo(5);
+        if (snapshot.currentAssignment() == null) {
+            var repeat = work.assign(manager, direct(tech, 5, null));
+            work.accept(executor, repeat.id(), action(6, null, null));
+        }
+        var active = operational.get(manager.actor(), 0, parent);
+        UUID key = active.currentAssignment().id();
+        long version = active.version();
+        var start = compete(() -> work.change(executor, action(version, key, IncidentStatus.IN_PROGRESS)),
+                () -> work.assign(manager, direct(next, version, key)));
+        assertThat(start).contains(200).containsAnyOf(404, 409);
+        var progress = operational.get(manager.actor(), 0, parent);
+        assertThat(progress.version()).isEqualTo(version + 1);
+        if (start.getFirst() != 200) {
+            var replacement = progress.currentAssignment();
+            assertThat(replacement.accepted()).isFalse();
+            work.accept(as(next, parent), replacement.id(), action(version + 1, null, null));
+            work.change(as(next, parent), action(version + 2, replacement.id(), IncidentStatus.IN_PROGRESS));
+        }
+        var executing = operational.get(manager.actor(), 0, parent);
+        var actor = start.getFirst() == 200 ? executor : as(next, parent);
+        UUID last = executing.currentAssignment().id();
+        var resolution = compete(() -> work.change(actor, action(executing.version(), last, IncidentStatus.RESOLVED)),
+                () -> work.withdraw(manager, last, action(executing.version(), null, null)));
+        assertThat(resolution).contains(200).containsAnyOf(404, 409);
+        var result = operational.get(manager.actor(), 0, parent);
+        assertThat(result.currentAssignment()).isNull();
+        assertThat(result.version()).isEqualTo(executing.version() + 1);
+        assertThat(result.status()).isEqualTo(
+                resolution.getFirst() == 200 ? IncidentStatus.RESOLVED : IncidentStatus.ASSIGNED_TO_DEPARTMENT);
+    }
+
+    /** La retirada del último ejecutor y la revocación del episodio no dejan adscripciones huérfanas. */
+    @Test
+    void workTeamTopologyRacesAndSelfAssignment() throws Exception {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        var org = new Scope(admin.user().id(), 0, unit);
+        var manager = as(admin, parent);
+        UUID team = memberships.create(org, new CreateDepartmentRequest("Equipo Norte", "EN", null, null)).id();
+        var self = memberships.join(org, team, technician(admin, unit));
+        var request = new WorkRequest(3, null, null, team, null, "Turno de noche");
+        assertStatus(() -> work.assign(manager, request), 403);
+        memberships.leave(org, team, self.id());
+        UUID episode = technician(tech, unit);
+        var member = memberships.join(org, team, episode);
+        var race = compete(() -> memberships.leave(org, team, member.id()), () -> work.assign(manager, request));
+        if (race.getFirst() == 200) {
+            assertThat(race.getLast()).isEqualTo(422);
+            assertThat(count("assignments")).isZero();
+        } else {
+            assertThat(race).containsExactly(409, 200);
+            var current = operational.get(manager.actor(), 0, parent).currentAssignment();
+            work.withdraw(manager, current.id(), action(4, null, null));
+            memberships.leave(org, team, member.id());
+        }
+        var result = compete(() -> memberships.end(org, episode), () -> memberships.join(org, team, episode));
+        assertThat(result.getFirst()).isEqualTo(200);
+        assertThat(result.getLast()).isIn(200, 409, 422);
+        assertThat(memberships.members(org, team, 1, 20, true, null).items()).isEmpty();
+    }
+
+    /** La baja siempre prevalece sobre una acción técnica, salvo el trabajo ya resuelto. */
+    @Test
+    void workUrgentDeactivationAgainstEveryExecutionStep() throws Exception {
+        var admin = account("ADMIN");
+        UUID unit = department();
+        for (int step = 0; step < 4; step++) {
+            var tech = account(null);
+            technician(tech, unit);
+            UUID parent = route(create(owner), unit);
+            var manager = as(admin, parent);
+            var executor = as(tech, parent);
+            var job = step == 0 ? null : work.assign(manager, direct(tech, 3, null));
+            if (step > 1)
+                work.accept(executor, java.util.Objects.requireNonNull(job).id(), action(4, null, null));
+            if (step > 2)
+                work.change(executor,
+                        action(5, java.util.Objects.requireNonNull(job).id(), IncidentStatus.IN_PROGRESS));
+            Callable<?> operation = switch (step) {
+            case 0 -> () -> work.assign(manager, direct(tech, 3, null));
+            case 1 -> () -> work.accept(executor, java.util.Objects.requireNonNull(job).id(), action(4, null, null));
+            case 2 -> () -> work.change(executor,
+                    action(5, java.util.Objects.requireNonNull(job).id(), IncidentStatus.IN_PROGRESS));
+            default -> () -> work.change(executor,
+                    action(6, java.util.Objects.requireNonNull(job).id(), IncidentStatus.RESOLVED));
+            };
+            var race = compete(operation,
+                    () -> users.updateUser(manager.actor(), 0, executor.actor(), new AdminUpdateUserRequest(false)));
+            assertThat(race.getLast()).isEqualTo(200);
+            assertThat(race.getFirst()).isIn(200, step == 0 ? 422 : 401);
+            var result = operational.get(manager.actor(), 0, parent);
+            assertThat(result.currentAssignment()).isNull();
+            assertThat(result.status()).isEqualTo(step == 3 && race.getFirst() == 200 ? IncidentStatus.RESOLVED
+                    : IncidentStatus.ASSIGNED_TO_DEPARTMENT);
+            if (step == 0) {
+                var retry = compete(
+                        () -> users.updateUser(manager.actor(), 0, executor.actor(), new AdminUpdateUserRequest(true)),
+                        () -> work.assign(manager, direct(tech, result.version(), null)));
+                assertThat(retry.getFirst()).isEqualTo(200);
+                assertThat(retry.getLast()).isIn(200, 422);
+                assertThat(operational.get(manager.actor(), 0, parent).currentAssignment() != null)
+                        .isEqualTo(retry.getLast() == 200);
+            }
+        }
+    }
+
+    /** El bloqueo del expediente decide si el tardío entra antes de resolver. El cierre espera revisión completa. */
+    @Test
+    void workResolutionAndClosureSerializeWithLateReports() throws Exception {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var manager = as(admin, parent);
+        var executor = as(tech, parent);
+        var job = work.assign(manager, direct(tech, 3, null));
+        work.accept(executor, job.id(), action(4, null, null));
+        work.change(executor, action(5, job.id(), IncidentStatus.IN_PROGRESS));
+        var pending = create(owner);
+        UUID reviewer = operator.user().id();
+        duplicates.associate(reviewer, 0, pending.reportId(), move(pending, parent, 6));
+        var late = create(owner);
+        var race = compete(() -> duplicates.associate(reviewer, 0, late.reportId(), move(late, parent, 7)),
+                () -> work.change(executor, action(7, job.id(), IncidentStatus.RESOLVED)));
+        assertThat(race).containsExactlyInAnyOrder(200, 409);
+        if (race.getFirst() == 200) {
+            work.change(executor, action(8, job.id(), IncidentStatus.RESOLVED));
+            processing.review(reviewer, 0, late.reportId(), review("VALIDATE", null, 1));
+        }
+        long previous = operational.get(manager.actor(), 0, parent).version();
+        var reviewRace = compete(() -> work.change(manager, action(previous, null, IncidentStatus.CLOSED)),
+                () -> processing.review(reviewer, 0, pending.reportId(),
+                        review("REQUEST_INFORMATION", "Lugar preciso", 1)));
+        assertThat(reviewRace).containsExactly(409, 200);
+        var replyRace = compete(() -> work.change(manager, action(previous + 1, null, IncidentStatus.CLOSED)),
+                () -> processing.respond(owner.user().id(), 0, pending.reportId(),
+                        new InformationResponseRequest("Calle central", 2L)));
+        assertThat(replyRace).containsExactly(409, 200);
+        processing.review(reviewer, 0, pending.reportId(), review("VALIDATE", null, 3));
+        var extra = create(owner);
+        long closing = operational.get(manager.actor(), 0, parent).version();
+        assertThat(compete(() -> work.change(manager, action(closing, null, IncidentStatus.CLOSED)),
+                () -> duplicates.associate(reviewer, 0, extra.reportId(), move(extra, parent, closing))))
+                        .containsExactly(200, 409);
+        assertThat(operational.get(manager.actor(), 0, parent).status()).isEqualTo(IncidentStatus.CLOSED);
+        assertThat(reports.get(reviewer, 0, extra.reportId()).incidentId()).isEqualTo(extra.incidentId());
+    }
+
+    /** El interés propio y la competencia de departamento se evalúan de nuevo con cada escritura. */
+    @Test
+    void workContextualSupervisionAndHistoricalChildren() throws Exception {
+        var admin = account("ADMIN");
+        var coord = account(null);
+        var other = account(null);
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        coordinate(coord, unit);
+        coordinate(other, department());
+        technician(tech, unit);
+        technician(owner, unit);
+        var manager = as(coord, parent);
+        assertStatus(() -> work.assign(as(other, parent), direct(tech, 3, null)), 404);
+        var job = work.assign(manager, direct(tech, 3, null));
+        var own = create(coord);
+        duplicates.associate(operator.user().id(), 0, own.reportId(), move(own, parent, 4));
+        jdbc.update("insert into user_roles values (?, 'ADMIN')", manager.actor());
+        assertStatus(() -> work.withdraw(manager, job.id(), action(5, null, null)), 403);
+        var replacement = work.assign(as(admin, parent), direct(owner, 5, job.id()));
+        String url = "/api/v1/incidents/" + parent + "/assignments";
+        mvc.perform(get(url + "/" + job.id()).header("Authorization", bearer(owner))).andExpect(status().isNotFound());
+        mvc.perform(get(url + "/" + job.id()).header("Authorization", bearer(coord))).andExpect(status().isOk());
+        mvc.perform(get(url).param("pageSize", "1").param("page", "2").header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.totalItems").value(2))
+                .andExpect(jsonPath("$.data[0].id").value(job.id().toString()));
+        mvc.perform(get(url).header("Authorization", bearer(tech))).andExpect(status().isNotFound());
+        mvc.perform(get(url).param("extra", "1").header("Authorization", bearer(admin)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/incidents/assigned-to-me").header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.totalItems").value(0));
+        String body = "{\"expectedIncidentVersion\":6,\"reason\":\"Retirada de prueba\"}";
+        send(admin, url + "/" + replacement.id() + "/termination", body, 200);
+        assertThat(operational.get(manager.actor(), 0, parent).currentAssignment()).isNull();
+    }
+
+    @Autowired
+    CommentService comments;
+    @Autowired
+    WorkEvidenceService evidence;
+    @Autowired
+    AttachmentService citizenPhotos;
+    @MockitoBean
+    ObjectStorageService storage;
+
+    /** Almacén aislado que comprueba la ausencia de transacciones durante I/O. */
+    private ConcurrentHashMap<String, byte[]> bucket() {
+        var objects = new ConcurrentHashMap<String, byte[]>();
+        doAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            objects.put(call.getArgument(0), call.getArgument(1));
+            return null;
+        }).when(storage).upload(anyString(), any(), anyString());
+        when(storage.download(anyString())).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return objects.get(call.<String>getArgument(0));
+        });
+        doAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            objects.remove(call.<String>getArgument(0));
+            return null;
+        }).when(storage).delete(anyString());
+        return objects;
+    }
+
+    /** Imagen de entrada pequeña y válida generada sin servicios externos. */
+    private MockMultipartFile photo() throws Exception {
+        var output = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(3, 3, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "png", output);
+        return new MockMultipartFile("file", "../zona.png", "image/png", output.toByteArray());
+    }
+
+    /** La misma asignación autoriza el mapa, el reporte validado y sus fotos, sin ampliar escrituras. */
+    @Test
+    void stageThreeTechnicalScopeAcrossResources() throws Exception {
+        bucket();
+        var tech = account(null);
+        var admin = account("ADMIN");
+        var stranger = account(null);
+        UUID unit = department();
+        technician(tech, unit);
+        var source = reports.create(owner.user().id(), 0, new CreateReportRequest("Aviso de acceso",
+                "Pavimento municipal hundido", new CoordinatesDTO(36.7213, -4.4212, null), null));
+        var uploaded = citizenPhotos.attachPhoto(owner.user().id(), 0, source.reportId(), photo(),
+                "Antes de la reparación");
+        UUID parent = route(source, unit);
+        var job = work.assign(as(admin, parent), direct(tech, 3, null));
+        var late = create(stranger);
+        duplicates.associate(operator.user().id(), 0, late.reportId(), move(late, parent, 4));
+        String report = "/api/v1/reports/" + source.reportId();
+        String photos = report + "/attachments/" + uploaded.id();
+        mvc.perform(get(report).header("Authorization", bearer(tech))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reporter").doesNotExist());
+        mvc.perform(get(photos).header("Authorization", bearer(tech))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.uploadedBy").doesNotExist());
+        mvc.perform(get(photos + "/content").header("Authorization", bearer(tech))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/incidents/" + parent + "/reports").header("Authorization", bearer(tech)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.totalItems").value(1));
+        assertStatus(() -> reports.get(tech.user().id(), 0, late.reportId()), 404);
+        mvc.perform(delete(photos).header("Authorization", bearer(tech))).andExpect(status().isForbidden());
+        var box = new MapQuery(36.719, -4.424, 36.724, -4.419, 18, null, null);
+        var exact = onlyMarker(tech, box);
+        assertThat(exact.coordinatePrecision()).isEqualTo("EXACT");
+        assertThat(exact.canAccessPrivateDetail()).isTrue();
+        assertThat(onlyMarker(owner, box).canAccessPrivateDetail()).isFalse();
+        assertThat(maps.find(tech.user().id(), 0, new MapQuery(36.719, -4.424, 36.724, -4.419, 13, null, null))
+                .totalIncidents()).isOne();
+        when(storage.download(anyString())).thenAnswer(call -> {
+            work.withdraw(as(admin, parent), job.id(), action(5, null, null));
+            return new byte[(int) uploaded.sizeBytes()];
+        });
+        mvc.perform(get(photos + "/content").header("Authorization", bearer(tech))).andExpect(status().isNotFound());
+        assertThat(onlyMarker(tech, box)).isEqualTo(onlyMarker(stranger, box));
+        assertThat(onlyMarker(tech, box).coordinatePrecision()).isEqualTo("APPROXIMATE");
+        assertStatus(() -> reports.get(tech.user().id(), 0, source.reportId()), 404);
+        assertThat(reports.get(stranger.user().id(), 0, late.reportId()).reporter()).isNotNull();
+    }
+
+    /** Comunicaciones institucionales desde la asociación, autoría reservada y origen archivado. */
+    @Test
+    void stageThreeCommentsAndArchive() throws Exception {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = current().incidentId();
+        technician(tech, unit);
+        var manager = as(admin, parent);
+        comments.post(manager, new Draft("Nota inicial", Visibility.INTERNAL));
+        assertStatus(() -> comments.post(manager, new Draft("Aviso previo", Visibility.PUBLIC)), 409);
+        mvc.perform(get(path("comments")).header("Authorization", bearer(owner))).andExpect(status().isForbidden());
+        assertThat(operational.get(manager.actor(), 0, parent).version()).isZero();
+        route(current(), unit);
+        var first = comments.post(manager, new Draft("  Inicio previsto  ", Visibility.PUBLIC));
+        assertThatThrownBy(
+                () -> jdbc.update("update incident_comments set visibility='INTERNAL' where id=?", first.id()))
+                        .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("delete from incident_comments where id=?", first.id()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        var job = work.assign(manager, direct(tech, 3, null));
+        var late = create(owner);
+        var source = late.incidentId();
+        comments.post(as(admin, source), new Draft("Contexto de origen", Visibility.INTERNAL));
+        duplicates.associate(manager.actor(), 0, late.reportId(), move(late, parent, 4));
+        processing.review(manager.actor(), 0, late.reportId(), review("VALIDATE", null, 1));
+        assertThat(jdbc.queryForObject("select merged_into_id from incidents where id=?", UUID.class, source))
+                .isEqualTo(parent);
+        assertStatus(() -> comments.list(as(admin, source), 1, 20), 404);
+        String url = "/api/v1/incidents/" + parent + "/comments";
+        var comment = send(tech, url, "{\"body\":\"Sin acceso al tramo\",\"visibility\":\"INTERNAL\"}", 201);
+        mvc.perform(get(url + "/" + comment).header("Authorization", bearer(tech))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.authorId").value(tech.user().id().toString()));
+        send(tech, url, "{\"body\":\"Aviso externo\",\"visibility\":\"PUBLIC\"}", 403);
+        send(admin, url, "{\"body\":\"Texto\",\"visibility\":\"INTERNAL\",\"authorId\":null}", 400);
+        comments.post(manager, new Draft("🚦".repeat(4000), Visibility.INTERNAL));
+        for (String invalid : List.of("🚦".repeat(4001), "  ", "a\u0000b", "a\u0007b"))
+            assertStatus(() -> comments.post(manager, new Draft(invalid, Visibility.PUBLIC)), 422);
+        for (String invalid : List.of(" ", "\u2003", "m".repeat(4001))) {
+            assertThatThrownBy(() -> jdbc.update("""
+                    insert into incident_comments(incident_id,author_id,visibility,body,created_at)
+                    values(?,?,'PUBLIC',?,now())
+                    """, parent, manager.actor(), invalid)).isInstanceOf(DataIntegrityViolationException.class);
+        }
+        var second = comments.post(manager, new Draft("Intervención en curso", Visibility.PUBLIC));
+        var notices = comments.notices(owner.user().id(), 0, late.reportId(), 1, 1);
+        assertThat(notices.pagination().totalItems()).isOne();
+        assertThat(notices.data().getFirst().id()).isEqualTo(second.id());
+        assertThat(comments.notices(owner.user().id(), 0, id, 1, 1).data().getFirst().id()).isEqualTo(first.id());
+        var visible = mvc.perform(get(path("comments")).header("Authorization", bearer(owner)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(visible).doesNotContain("authorId", admin.user().id().toString(), "Sin acceso al tramo");
+        assertThat(operational.get(manager.actor(), 0, parent).version()).isEqualTo(6);
+        jdbc.update("insert into user_roles values (?, 'OPERATOR')", owner.user().id());
+        assertStatus(() -> comments.post(as(owner, parent), new Draft("Interés propio", Visibility.PUBLIC)), 403);
+        assertThat(compete(() -> comments.post(as(tech, parent), new Draft("Cambio de turno", Visibility.INTERNAL)),
+                () -> work.withdraw(manager, job.id(), action(6, null, null))).getLast()).isEqualTo(200);
+        assertStatus(() -> comments.list(as(tech, parent), 1, 20), 404);
+    }
+
+    /** Una incorporación tardía solo ve comunicaciones publicadas después, incluso si retrocede el reloj. */
+    @Test
+    void lateAssociationAfterClockRollbackExcludesEarlierNotices() {
+        var admin = account("ADMIN");
+        UUID parent = route(current(), department());
+        var manager = as(admin, parent);
+        var late = create(owner);
+        Instant initial = clock.instant();
+        fixClock(initial.plusSeconds(60));
+        var previous = comments.post(manager, new Draft("Aviso para los titulares iniciales", Visibility.PUBLIC));
+        fixClock(initial);
+        var associated = duplicates.associate(manager.actor(), 0, late.reportId(), move(late, parent, 3));
+        assertThat(associated.associatedAt()).isAfter(previous.createdAt());
+        processing.review(manager.actor(), 0, late.reportId(), review("VALIDATE", null, 1));
+        var next = comments.post(manager, new Draft("Aviso después de la incorporación", Visibility.PUBLIC));
+        assertThat(comments.notices(owner.user().id(), 0, late.reportId(), 1, 20).data())
+                .extracting(notice -> notice.id()).containsExactly(next.id());
+    }
+
+    @Autowired
+    private es.grupo18.urbanpulse.organization.service.DepartmentMembershipService departmentMemberships;
+
+    /** La asignación individual y el fin del episodio encierran todos sus hechos incluso al atrasar el reloj. */
+    @Test
+    void directWorkUsesDepartmentEpisodeTime() {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        var org = new Scope(admin.user().id(), 0, unit);
+        var baseline = current().updatedAt();
+        var joined = baseline.plusSeconds(120);
+        fixClock(joined);
+        var role = es.grupo18.urbanpulse.identity.model.RoleCode.TECHNICIAN;
+        var episode = departmentMemberships.assign(tech.user().id(), unit, role).getId();
+        fixClock(baseline);
+        var job = work.assign(as(admin, parent), direct(tech, 3, null));
+        assertThat(job.assignedAt()).isAfter(joined);
+        assertThat(work.accept(as(tech, parent), job.id(), action(4, null, null)).acceptedAt()).isAfter(job.assignedAt());
+        fixClock(joined.plusSeconds(120));
+        var ended = work.withdraw(as(admin, parent), job.id(), action(5, null, null));
+        fixClock(baseline);
+        var revoked = memberships.end(org, episode);
+        assertThat(revoked.leftAt()).isAfter(ended.endedAt());
+        var rejoined = departmentMemberships.assign(tech.user().id(), unit, role);
+        assertThat(rejoined.getId()).isNotEqualTo(episode);
+        assertThat(rejoined.getJoinedAt()).isAfter(revoked.leftAt());
+        assertThat(jdbc.queryForObject("select department_membership_id from assignments where id=?",
+                UUID.class, job.id())).isEqualTo(episode);
+    }
+
+    /** Un equipo conserva su aceptación cuando cambia la composición y el reloj retrocede. */
+    @Test
+    void collectiveWorkUsesCurrentMembershipTime() throws Exception {
+        bucket();
+        var admin = account("ADMIN");
+        var first = account(null);
+        var next = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        var org = new Scope(admin.user().id(), 0, unit);
+        UUID firstEpisode = technician(first, unit), nextEpisode = technician(next, unit);
+        var baseline = current().updatedAt();
+        fixClock(baseline.plusSeconds(60));
+        UUID team = memberships.create(org, new CreateDepartmentRequest("Brigada", "BG", null, true)).id();
+        var original = memberships.join(org, team, firstEpisode);
+        fixClock(baseline);
+        var job = work.assign(as(admin, parent), new WorkRequest(3, null, null, team, null, "Turno municipal"));
+        assertThat(job.assignedAt()).isAfter(original.joinedAt());
+        fixClock(baseline.plusSeconds(120));
+        var accepted = work.accept(as(first, parent), job.id(), action(4, null, null));
+        fixClock(baseline.plusSeconds(180));
+        var successor = memberships.join(org, team, nextEpisode);
+        fixClock(baseline);
+        var left = memberships.leave(org, team, original.id());
+        assertThat(left.leftAt()).isAfter(accepted.acceptedAt());
+        var actor = as(next, parent);
+        var notice = comments.post(actor, new Draft("Inspección en curso", Visibility.INTERNAL));
+        assertThat(notice.createdAt()).isAfter(successor.joinedAt());
+        var photo = evidence.upload(actor, job.id(), photo(), null);
+        assertThat(photo.createdAt()).isAfter(notice.createdAt());
+        var started = work.change(actor, action(5, job.id(), IncidentStatus.IN_PROGRESS));
+        assertThat(started.changedAt()).isAfter(photo.createdAt());
+        var resolved = work.change(actor, action(6, job.id(), IncidentStatus.RESOLVED));
+        assertThat(memberships.end(org, nextEpisode).leftAt()).isAfter(resolved.changedAt());
+        assertThat(jdbc.queryForObject("select accepted_by from assignments where id=?", UUID.class, job.id()))
+                .isEqualTo(first.user().id());
+        var patch = new EditTeamRequest(0L, null, null, null, false);
+        assertThat(memberships.edit(org, team, patch).updatedAt()).isAfter(resolved.changedAt());
+    }
+
+    /** La prioridad y las derivaciones posteriores al comentario respetan el historial público del reporte. */
+    @Test
+    void noticesPrecedePriorityReferralAndTransfer() {
+        var admin = account("ADMIN");
+        UUID parent = current().incidentId(), unit = department();
+        var manager = as(admin, parent);
+        processing.review(manager.actor(), 0, id, validate(0));
+        var baseline = current().updatedAt();
+        fixClock(baseline.plusSeconds(90));
+        var first = comments.post(manager, new Draft("Aviso de inspección", Visibility.PUBLIC));
+        fixClock(baseline);
+        var priority = processing.prioritize(manager.actor(), 0, parent, priority(1));
+        assertThat(priority.decidedAt()).isAfter(first.createdAt());
+        fixClock(baseline.plusSeconds(180));
+        var second = comments.post(manager, new Draft("Derivación prevista", Visibility.PUBLIC));
+        fixClock(baseline);
+        var routed = processing.refer(manager.actor(), 0, parent, referral(unit, 2));
+        assertThat(routed.updatedAt()).isAfter(second.createdAt());
+        assertThat(processing.refer(manager.actor(), 0, parent, referral(unit, 3)).updatedAt()).isEqualTo(routed.updatedAt());
+        fixClock(baseline.plusSeconds(240));
+        var third = comments.post(manager, new Draft("Cambio de unidad", Visibility.PUBLIC));
+        fixClock(baseline);
+        assertThat(processing.refer(manager.actor(), 0, parent, referral(department(), 3)).updatedAt())
+                .isAfter(third.createdAt());
+        assertThat(count("department_referrals")).isEqualTo(2);
+        assertThat(count("incident_status_changes")).isOne();
+    }
+
+    /** La retirada urgente espera una reasociación que ya ha modificado el padre y conserva su nueva fecha. */
+    @Test
+    void queuedWithdrawalFollowsCommittedReassociation() throws Exception {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var job = work.assign(as(admin, parent), direct(tech, 3, null));
+        var late = create(owner);
+        var baseline = job.assignedAt();
+        var tx = new TransactionTemplate(transactions);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var queued = tx.execute(outer -> {
+                fixClock(baseline.plusSeconds(180));
+                var moved = duplicates.associate(operator.user().id(), 0, late.reportId(), move(late, parent, 4));
+                fixClock(baseline);
+                var result = pool.submit(() -> users.updateUser(admin.user().id(), 0, tech.user().id(),
+                        new AdminUpdateUserRequest(false)));
+                awaitBlockedWriter();
+                assertThat(moved.associatedAt()).isAfter(baseline);
+                return result;
+            });
+            queued.get(10, TimeUnit.SECONDS);
+        }
+        Instant movedAt = reports.get(owner.user().id(), 0, late.reportId()).associatedAt();
+        Instant ended = jdbc.queryForObject("select ended_at from assignments where id=?", java.sql.Timestamp.class,
+                job.id()).toInstant();
+        assertThat(ended).isAfter(movedAt);
+        assertThat(jdbc.queryForObject("select updated_at from users where id=?", java.sql.Timestamp.class,
+                tech.user().id()).toInstant()).isEqualTo(ended);
+    }
+
+    /** Observa la espera real del otro escritor antes de permitir el commit de esta transacción. */
+    private void awaitBlockedWriter() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        do {
+            if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                    select exists(select from pg_stat_activity
+                        where pg_backend_pid()=any(pg_blocking_pids(pid)))
+                    """, Boolean.class))) {
+                return;
+            }
+        } while (System.nanoTime() < deadline);
+        throw new AssertionError("El segundo escritor no llegó a esperar el bloqueo");
+    }
+
+    /** La baja que espera una aceptación relee el hecho confirmado bajo el bloqueo de topología. */
+    @Test
+    void queuedTeamLeaveFollowsAcceptance() throws Exception {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        var relief = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        var org = new Scope(admin.user().id(), 0, unit);
+        UUID team = memberships.create(org, new CreateDepartmentRequest("Guardia", "BG", null, true)).id();
+        var member = memberships.join(org, team, technician(tech, unit));
+        memberships.join(org, team, technician(relief, unit));
+        var job = work.assign(as(admin, parent), new WorkRequest(3, null, null, team, null, "Turno municipal"));
+        var baseline = job.assignedAt();
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var queued = new TransactionTemplate(transactions).execute(tx -> {
+                fixClock(baseline.plusSeconds(120));
+                work.accept(as(tech, parent), job.id(), action(4, null, null));
+                fixClock(baseline);
+                var result = pool.submit(() -> memberships.leave(org, team, member.id()));
+                awaitBlockedWriter();
+                return result;
+            });
+            var left = queued.get(10, TimeUnit.SECONDS);
+            var active = operational.get(relief.user().id(), 0, parent).currentAssignment();
+            assertThat(active.id()).isEqualTo(job.id());
+            assertThat(left.leftAt()).isAfter(active.acceptedAt());
+        }
+    }
+
+    /** Las retiradas ordinarias y urgentes respetan las evidencias aun con el reloj atrasado. */
+    @Test
+    void withdrawalAfterClockRollbackFollowsLastPhoto() throws Exception {
+        bucket();
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var manager = as(admin, parent);
+        var executor = as(tech, parent);
+        Instant initial = clock.instant();
+        var first = work.assign(manager, direct(tech, 3, null));
+        work.accept(executor, first.id(), action(4, null, null));
+        fixClock(initial.plusSeconds(60));
+        var uploaded = evidence.upload(executor, first.id(), photo(), null);
+        fixClock(initial);
+        var withdrawn = work.withdraw(manager, first.id(), action(5, null, null));
+        assertThat(withdrawn.endedAt()).isAfter(uploaded.createdAt());
+
+        var second = work.assign(manager, direct(tech, 6, null));
+        work.accept(executor, second.id(), action(7, null, null));
+        var last = evidence.upload(executor, second.id(), photo(), null);
+        fixClock(initial.plusSeconds(120));
+        evidence.delete(executor, second.id(), last.id());
+        fixClock(initial);
+        users.updateUser(manager.actor(), 0, tech.user().id(), new AdminUpdateUserRequest(false));
+        Instant ended = jdbc
+                .queryForObject("select ended_at from assignments where id=?", java.sql.Timestamp.class, second.id())
+                .toInstant();
+        assertThat(ended).isAfter(initial.plusSeconds(120).truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+        users.updateUser(manager.actor(), 0, tech.user().id(), new AdminUpdateUserRequest(true));
+        assertThat(jdbc
+                .queryForObject("select updated_at from users where id=?", java.sql.Timestamp.class, tech.user().id())
+                .toInstant()).isAfter(ended);
+    }
+
+    /** La proyección pública distingue retiradas y reaperturas, incluso con dos resoluciones. */
+    @Test
+    void stageThreePublicTracking() {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var manager = as(admin, parent);
+        var actor = as(tech, parent);
+        var job = work.assign(manager, direct(tech, 3, null));
+        work.accept(actor, job.id(), action(4, null, null));
+        work.withdraw(manager, job.id(), action(5, null, null));
+        for (int version : List.of(6, 11)) {
+            var next = work.assign(manager, direct(tech, version, null));
+            work.accept(actor, next.id(), action(version + 1, null, null));
+            work.change(actor, action(version + 2, next.id(), IncidentStatus.IN_PROGRESS));
+            work.change(actor, action(version + 3, next.id(), IncidentStatus.RESOLVED));
+            work.change(manager, action(version + 4, null,
+                    version == 6 ? IncidentStatus.ASSIGNED_TO_DEPARTMENT : IncidentStatus.CLOSED));
+        }
+        var page = reports.history(owner.user().id(), 0, id, 1, 100);
+        assertThat(page.data()).extracting(e -> e.eventType()).containsExactly("CREATED", "REVIEWED",
+                "PRIORITY_CHANGED", "DEPARTMENT_REFERRED", "WORK_ASSIGNED", "ASSIGNED_TO_DEPARTMENT", "WORK_ASSIGNED",
+                "IN_PROGRESS", "RESOLVED", "REOPENED", "WORK_ASSIGNED", "IN_PROGRESS", "RESOLVED", "CLOSED");
+        assertThat(page.data().subList(4, 14)).allMatch(e -> e.actor() == null && e.details().isEmpty());
+        assertThat(reports.history(owner.user().id(), 0, id, 7, 2).data()).isEqualTo(page.data().subList(12, 14));
+        assertThat(current().closedAt()).isAfter(current().resolvedAt());
+        assertStatus(() -> comments.post(manager, new Draft("Después del cierre", Visibility.INTERNAL)), 409);
+    }
+
+    /** Rutas privadas de evidencia, cinco plazas y lectura histórica limitada al trabajo. */
+    @Test
+    void stageThreeWorkPhotosRolesAndLifecycle() throws Exception {
+        var objects = bucket();
+        var admin = account("ADMIN");
+        var tech = account(null);
+        var other = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        var org = new Scope(admin.user().id(), 0, unit);
+        UUID team = memberships.create(org, new CreateDepartmentRequest("Equipo Sur", "SUR", null, null)).id();
+        var member = memberships.join(org, team, technician(tech, unit));
+        memberships.join(org, team, technician(other, unit));
+        var manager = as(admin, parent);
+        var one = as(tech, parent);
+        var two = as(other, parent);
+        var job = work.assign(manager, new WorkRequest(3, null, null, team, null, "Turno de obra"));
+        var image = photo();
+        String path = "/api/v1/incidents/" + parent + "/assignments/" + job.id() + "/attachments";
+        assertStatus(() -> evidence.upload(one, job.id(), image, null), 409);
+        assertStatus(() -> evidence.upload(manager, job.id(), image, null), 403);
+        work.accept(one, job.id(), action(4, null, null));
+        var response = mvc
+                .perform(multipart(path).file(image).param("description", "Bordillo reparado").header("Authorization",
+                        bearer(other)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.storageKey").doesNotExist())
+                .andExpect(jsonPath("$.fileName").value("zona.png"))
+                .andExpect(jsonPath("$.uploadedBy").value(two.actor().toString())).andReturn().getResponse();
+        String location = response.getHeader("Location");
+        UUID key = UUID.fromString(location.substring(location.lastIndexOf('/') + 1));
+        mvc.perform(get(location + "/content").header("Authorization", bearer(tech))).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        assertStatus(() -> evidence.delete(one, job.id(), key), 403);
+        assertStatus(() -> evidence.delete(as(operator, parent), job.id(), key), 403);
+        assertStatus(() -> evidence.detail(one, UUID.randomUUID(), key), 404);
+        mvc.perform(get(location).header("Authorization", bearer(owner))).andExpect(status().isNotFound());
+        var spoofed = new MockMultipartFile("file", "image.jpg", "image/jpeg", image.getBytes());
+        assertStatus(() -> evidence.upload(two, job.id(), spoofed, null), 422);
+        for (int i = 1; i < 4; i++)
+            evidence.upload(one, job.id(), image, null);
+        var gate = new CyclicBarrier(2);
+        doAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            objects.put(call.getArgument(0), call.getArgument(1));
+            gate.await(10, TimeUnit.SECONDS);
+            return null;
+        }).when(storage).upload(anyString(), any(), anyString());
+        assertThat(compete(() -> evidence.upload(one, job.id(), image, null),
+                () -> evidence.upload(two, job.id(), image, null))).containsExactlyInAnyOrder(200, 409);
+        assertThat(objects).hasSize(5);
+        assertThat(evidence.list(manager, job.id())).hasSize(5);
+        mvc.perform(delete(location).header("Authorization", bearer(other))).andExpect(status().isNoContent());
+        mvc.perform(delete(location).header("Authorization", bearer(other))).andExpect(status().isNotFound());
+        assertThat(objects).hasSize(5);
+        memberships.leave(org, team, member.id());
+        assertStatus(() -> evidence.list(one, job.id()), 404);
+        var preserved = evidence.list(two, job.id()).getFirst();
+        assertThat(operational.get(manager.actor(), 0, parent).version()).isEqualTo(5);
+        var next = work.assign(manager, direct(other, 5, job.id()));
+        assertStatus(() -> evidence.content(two, job.id(), preserved.id()), 404);
+        assertThat(evidence.list(two, next.id())).isEmpty();
+        assertThat(evidence.content(manager, job.id(), preserved.id()).data()).isNotEmpty();
+        assertStatus(() -> evidence.delete(manager, job.id(), preserved.id()), 409);
+    }
+
+    /** Una autorización previa al PUT caduca durante retirada o revocación. */
+    @Test
+    void stageThreeRevocationDuringPutAndGet() throws Exception {
+        var objects = bucket();
+        var admin = account("ADMIN");
+        var tech = account(null);
+        var substitute = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        technician(substitute, unit);
+        var manager = as(admin, parent);
+        var actor = as(tech, parent);
+        var job = work.assign(manager, direct(tech, 3, null));
+        work.accept(actor, job.id(), action(4, null, null));
+        var image = photo();
+        var first = evidence.upload(actor, job.id(), image, null);
+        when(storage.download(anyString())).thenAnswer(call -> {
+            work.assign(manager, direct(substitute, 5, job.id()));
+            return objects.get(call.<String>getArgument(0));
+        });
+        assertStatus(() -> evidence.content(actor, job.id(), first.id()), 404);
+        var next = operational.get(manager.actor(), 0, parent).currentAssignment().id();
+        var second = as(substitute, parent);
+        work.accept(second, next, action(6, null, null));
+        doAnswer(call -> {
+            objects.put(call.getArgument(0), call.getArgument(1));
+            users.updateUser(manager.actor(), 0, second.actor(), new AdminUpdateUserRequest(false));
+            return null;
+        }).when(storage).upload(anyString(), any(), anyString());
+        assertStatus(() -> evidence.upload(second, next, image, null), 401);
+        assertThat(objects).hasSize(1);
+        assertThat(evidence.list(manager, next)).isEmpty();
+        assertThat(evidence.list(manager, job.id())).containsExactly(first);
+    }
+
+    /** Un fallo en almacenamiento o en la inserción mantiene el trabajo y la versión. */
+    @Test
+    void stageThreeStorageAndSqlFailures() throws Exception {
+        var objects = bucket();
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var manager = as(admin, parent);
+        var actor = as(tech, parent);
+        var job = work.assign(manager, direct(tech, 3, null));
+        work.accept(actor, job.id(), action(4, null, null));
+        var image = photo();
+        jdbc.execute("alter table work_evidence add constraint fail_photo check (false) not valid");
+        try {
+            assertThatThrownBy(() -> evidence.upload(actor, job.id(), image, null))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            assertThat(objects).isEmpty();
+            doThrow(new IllegalStateException("synthetic cleanup")).when(storage).delete(anyString());
+            assertThatThrownBy(() -> evidence.upload(actor, job.id(), image, null))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        } finally {
+            jdbc.execute("alter table work_evidence drop constraint fail_photo");
+        }
+        doThrow(new IllegalStateException("synthetic transport")).when(storage).upload(anyString(), any(), anyString());
+        assertStatus(() -> evidence.upload(actor, job.id(), image, null), 503);
+        assertThat(evidence.list(manager, job.id())).isEmpty();
+        work.change(actor, action(5, job.id(), IncidentStatus.IN_PROGRESS));
+        work.change(actor, action(6, job.id(), IncidentStatus.RESOLVED));
+    }
+
+    /** Un PUT en vuelo pierde su autorización si termina el episodio, se resuelve o se reasigna el trabajo. */
+    @Test
+    void stageThreePutLosesTeamResolutionOrAssignment() throws Exception {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        var alternate = account(null);
+        UUID unit = department();
+        var org = new Scope(admin.user().id(), 0, unit);
+        var team = memberships.create(org, new CreateDepartmentRequest("Centro", "CTR", null, null));
+        var member = memberships.join(org, team.id(), technician(tech, unit));
+        technician(alternate, unit);
+        var altEpisode = jdbc.queryForObject(
+                "select id from department_memberships where user_id=? and department_id=? and role_code='TECHNICIAN'",
+                UUID.class, alternate.user().id(), unit);
+        memberships.join(org, team.id(), altEpisode);
+        var image = photo();
+        for (int variant = 0; variant < 3; variant++) {
+            var objects = bucket();
+            UUID parent = route(create(owner), unit);
+            var manager = as(admin, parent);
+            var executor = as(variant == 0 ? tech : alternate, parent);
+            var job = work.assign(manager, new WorkRequest(3, null, null, team.id(), null, "Turno urbano"));
+            work.accept(executor, job.id(), action(4, null, null));
+            work.change(executor, action(5, job.id(), IncidentStatus.IN_PROGRESS));
+            var stored = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            doAnswer(call -> {
+                objects.put(call.getArgument(0), call.getArgument(1));
+                stored.countDown();
+                assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+                return null;
+            }).when(storage).upload(anyString(), any(), anyString());
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var confirm = pool.submit(() -> {
+                    try {
+                        evidence.upload(executor, job.id(), image, null);
+                        return 201;
+                    } catch (ApiException ex) {
+                        return ex.status().value();
+                    }
+                });
+                try {
+                    assertThat(stored.await(10, TimeUnit.SECONDS)).isTrue();
+                    if (variant == 0)
+                        memberships.end(org, member.departmentMembershipId());
+                    if (variant == 1)
+                        work.change(executor, action(6, job.id(), IncidentStatus.RESOLVED));
+                    if (variant == 2)
+                        work.assign(manager, direct(alternate, 6, job.id()));
+                } finally {
+                    release.countDown();
+                }
+                assertThat(confirm.get(15, TimeUnit.SECONDS)).isEqualTo(404);
+            }
+            assertThat(evidence.list(manager, job.id())).isEmpty();
+            assertThat(objects).isEmpty();
+        }
+    }
+
+    /** Una baja confirmada durante la descarga impide devolver los bytes; el objeto sigue almacenado. */
+    @Test
+    void stageThreeDeletedDuringDownloadAndSupervisorInterest() throws Exception {
+        var objects = bucket();
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var manager = as(admin, parent);
+        var actor = as(tech, parent);
+        var job = work.assign(manager, direct(tech, 3, null));
+        work.accept(actor, job.id(), action(4, null, null));
+        var photo = evidence.upload(actor, job.id(), photo(), null);
+        coordinate(owner, unit);
+        assertStatus(() -> evidence.delete(as(owner, parent), job.id(), photo.id()), 403);
+        when(storage.download(anyString())).thenAnswer(call -> {
+            evidence.delete(manager, job.id(), photo.id());
+            return objects.get(call.<String>getArgument(0));
+        });
+        assertStatus(() -> evidence.content(actor, job.id(), photo.id()), 404);
+        assertThat(objects).hasSize(1);
+        assertThat(jdbc.queryForObject("select deleted_by from work_evidence where id=?", UUID.class, photo.id()))
+                .isEqualTo(manager.actor());
+        assertThat(operational.get(manager.actor(), 0, parent).version()).isEqualTo(5);
+    }
+
+    /** La validación tardía usa la fecha de asociación y el expediente de destino para todo el seguimiento. */
+    @Test
+    void stageThreeTrackingOfLateAndRejectedReports() {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var manager = as(admin, parent);
+        var actor = as(tech, parent);
+        var job = work.assign(manager, direct(tech, 3, null));
+        work.accept(actor, job.id(), action(4, null, null));
+        var pending = create(tech);
+        duplicates.associate(manager.actor(), 0, pending.reportId(), move(pending, parent, 5));
+        assertThat(reports.get(actor.actor(), 0, pending.reportId()).reporter()).isNotNull();
+        assertThat(reports.history(actor.actor(), 0, pending.reportId(), 1, 100).data())
+                .noneMatch(e -> e.eventType().equals("WORK_ASSIGNED"));
+        work.change(actor, action(6, job.id(), IncidentStatus.IN_PROGRESS));
+        var rejected = create(owner);
+        duplicates.associate(manager.actor(), 0, rejected.reportId(), move(rejected, parent, 7));
+        processing.review(manager.actor(), 0, rejected.reportId(), review("REJECT", "Otra actuación", 1));
+        work.change(actor, action(9, job.id(), IncidentStatus.RESOLVED));
+        processing.review(manager.actor(), 0, pending.reportId(), review("VALIDATE", null, 1));
+        assertThat(reports.history(actor.actor(), 0, pending.reportId(), 1, 100).data()).extracting(e -> e.eventType())
+                .contains("IN_PROGRESS", "RESOLVED")
+                .doesNotContain("WORK_ASSIGNED", "DEPARTMENT_REFERRED", "PRIORITY_CHANGED");
+        assertThat(reports.history(owner.user().id(), 0, rejected.reportId(), 1, 100).data())
+                .extracting(e -> e.eventType()).doesNotContain("WORK_ASSIGNED", "IN_PROGRESS", "RESOLVED");
+        assertStatus(() -> reports.get(actor.actor(), 0, rejected.reportId()), 404);
+    }
+
+    /** El cierre y la colaboración se ordenan sobre el mismo padre, sin incrementar la versión por comentar. */
+    @Test
+    void stageThreeCommentsSerializeWithClosure() throws Exception {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var manager = as(admin, parent);
+        var actor = as(tech, parent);
+        var job = work.assign(manager, direct(tech, 3, null));
+        work.accept(actor, job.id(), action(4, null, null));
+        work.change(actor, action(5, job.id(), IncidentStatus.IN_PROGRESS));
+        work.change(actor, action(6, job.id(), IncidentStatus.RESOLVED));
+        var race = compete(() -> comments.post(as(operator, parent), new Draft("Parte definitivo", Visibility.PUBLIC)),
+                () -> work.change(manager, action(7, null, IncidentStatus.CLOSED)));
+        assertThat(race.getLast()).isEqualTo(200);
+        assertThat(race.getFirst()).isIn(200, 409);
+        assertThat(comments.notices(owner.user().id(), 0, id, 1, 20).pagination().totalItems())
+                .isEqualTo(race.getFirst() == 200 ? 1 : 0);
+        assertThat(operational.get(manager.actor(), 0, parent).version()).isEqualTo(8);
+        assertStatus(() -> comments.post(manager, new Draft("Otro parte", Visibility.INTERNAL)), 409);
     }
 }

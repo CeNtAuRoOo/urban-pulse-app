@@ -79,7 +79,7 @@ class MapPerformancePostgresIT {
     @BeforeEach
     void fixtures() {
         jdbc.execute(
-                "truncate department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
+                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
         jdbc.execute("drop table if exists map_cases");
         jdbc.execute("create table map_cases(id uuid primary key, reporter_user_id uuid,title text,description text,"
                 + "latitude float8,longitude float8,status text,category_id uuid,created_at timestamptz,updated_at timestamptz)");
@@ -211,6 +211,53 @@ class MapPerformancePostgresIT {
                         """,
                 Long.class, reader);
         assertThat(publicCalls(PROVINCE)).isEqualTo(cells);
+    }
+
+    /** Mide el predicado de elegibilidad con 10 000 expedientes y 1 000 trabajos en la misma celda. */
+    @Test
+    void technicalMarkersShareThePublicClusterWithoutDoubleCounting() {
+        UUID unit = jdbc.queryForObject(
+                "insert into departments(name,code) values('Unidad cartográfica','MC-TEC') returning id", UUID.class);
+        UUID episode = jdbc.queryForObject("""
+                insert into department_memberships(id,user_id,department_id,role_code,joined_at)
+                values(uuidv7(),?,?,'TECHNICIAN',now()) returning id
+                """, UUID.class, reader, unit);
+        UUID team = jdbc.queryForObject("""
+                insert into teams(department_id,name,code,active,created_at,updated_at)
+                values(?,'Equipo cartográfico','MAP',true,now(),now()) returning id
+                """, UUID.class, unit);
+        jdbc.update("""
+                insert into team_memberships(team_id,department_id,department_membership_id,joined_at,joined_by)
+                values(?,?,?,now(),?)
+                """, team, unit, episode, operator);
+        jdbc.update("""
+                insert into map_cases select uuidv7(),?, 'Aviso sintético','Descripción sintética',
+                    36.7213,-4.4214,'VALIDATED',?,now(),now() from generate_series(1,10000)
+                """, owner, category);
+        persistCases("true");
+        jdbc.update("""
+                update incidents set assigned_department_id=?,status='WORK_ASSIGNED',priority='HIGH'
+                where id in (select id from incidents order by id limit 1000)
+                """, unit);
+        jdbc.update(
+                """
+                        insert into assignments(incident_id,department_id,assigned_by,assigned_at,reason,department_membership_id,team_id)
+                        select id,?, ?,now(),'Turno sintético',case when n%2=0 then cast(? as uuid) end,
+                            case when n%2=1 then cast(? as uuid) end from
+                            (select id,row_number() over(order by id) n from incidents where status='WORK_ASSIGNED') w
+                        """,
+                unit, operator, episode, team);
+        analyze();
+        jdbc.execute("analyze assignments");
+        var plan = jdbc.queryForList("""
+                explain (analyze,buffers) select incident_id from active_work_technicians where user_id=?
+                """, String.class, reader);
+        assertThat(plan).anyMatch(line -> line.contains("actual") && line.contains("rows=1000"));
+        // PostgreSQL elige los índices según la distribución. El plan de esta prueba solo contiene datos sintéticos.
+        System.out.println("Plan de elegibilidad sintético: " + String.join("\n", plan));
+        assertThat(maps.find(reader, 0, PROVINCE).totalIncidents()).isEqualTo(10000);
+        var filtered = new MapQuery(36, -6, 38, -3, 8, IncidentStatus.WORK_ASSIGNED, category);
+        assertThat(maps.find(reader, 0, filtered).totalIncidents()).isEqualTo(1000);
     }
 
     /**

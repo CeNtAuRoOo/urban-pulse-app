@@ -7,6 +7,7 @@ BEGIN
     IF current_setting('urbanpulse.environment', true) IS DISTINCT FROM 'compose-dev'
        OR current_database() <> 'urban-pulse' OR current_user <> 'urbanpulse'
        OR current_setting('server_version_num')::int / 10000 <> 18
+       OR to_regclass('public.assignments') IS NULL
        OR NOT EXISTS (SELECT FROM public.flyway_schema_history WHERE version='1' AND success) THEN
         RAISE EXCEPTION 'El destino debe ser PostgreSQL 18 del Compose de desarrollo con V1 aplicada';
     END IF;
@@ -672,6 +673,97 @@ BEGIN
     END IF;
 END
 $municipal$;
+
+-- Ocho expedientes ya validados y priorizados del conjunto provincial.
+-- El técnico vuelve a Parques mediante otro episodio, sin reutilizar el de baja.
+DO $trabajo$
+DECLARE
+    unidad uuid := '029b0000-0000-7000-8000-000000000202';
+    operador uuid := '029b0000-0000-7000-8000-000000000003';
+    tecnico uuid := '029b0000-0000-7000-8000-000000000005';
+    coordinador uuid := '029b0000-0000-7000-8000-000000000006';
+    episodio uuid := '029b0000-0000-7000-8000-000000000304';
+    equipo uuid := '039b0000-0000-7000-8000-000000000001';
+    base timestamptz := now() - interval '12 hours';
+    expediente uuid;
+    trabajo uuid;
+    estado text;
+    fin text;
+    motivo text;
+    ultima timestamptz;
+    pasos integer;
+BEGIN
+    INSERT INTO department_memberships(id,user_id,department_id,role_code,joined_at)
+    VALUES (episodio,tecnico,unidad,'TECHNICIAN',base - interval '3 days');
+    INSERT INTO teams(id,department_id,name,code,active,created_at,updated_at)
+    VALUES (equipo,unidad,'Brigada de jardines','JARDINES',true,base - interval '2 days',base - interval '2 days'),
+           ('039b0000-0000-7000-8000-000000000002',unidad,'Riego de apoyo','RIEGO',true,base,base);
+    INSERT INTO team_memberships(id,team_id,department_id,department_membership_id,joined_at,joined_by)
+    VALUES ('049b0000-0000-7000-8000-000000000001',equipo,unidad,episodio,base - interval '1 day',coordinador);
+
+    FOR caso IN 1..8 LOOP
+        expediente := ('129b0000-0000-7000-8000-' || lpad((1000 + caso * 20)::text,12,'0'))::uuid;
+        trabajo := ('059b0000-0000-7000-8000-' || lpad(caso::text,12,'0'))::uuid;
+        INSERT INTO department_referrals(incident_id,to_department_id,referred_by_user_id,previous_category_id,
+                                         category_id,reason,referred_at)
+        SELECT id,unidad,operador,category_id,category_id,'Inspección de espacio verde',base
+        FROM incidents WHERE id=expediente;
+        INSERT INTO assignments(id,incident_id,department_id,team_id,department_membership_id,
+                                assigned_by,reason,assigned_at,accepted_by,accepted_at)
+        VALUES (trabajo,expediente,unidad,CASE WHEN caso IN (2,3) THEN equipo END,
+                CASE WHEN caso NOT IN (2,3) THEN episodio END,coordinador,'Inspección sobre el terreno',
+                base + interval '1 hour',CASE WHEN caso>=2 THEN tecnico END,
+                CASE WHEN caso>=2 THEN base + interval '2 hours' END);
+        INSERT INTO incident_status_changes(incident_id,changed_by_user_id,from_status,to_status,changed_at,assignment_id,reason)
+        VALUES (expediente,operador,'PENDING','ASSIGNED_TO_DEPARTMENT',base,NULL,NULL),
+               (expediente,coordinador,'ASSIGNED_TO_DEPARTMENT','WORK_ASSIGNED',base + interval '1 hour',
+                trabajo,'Inspección sobre el terreno');
+        estado := 'WORK_ASSIGNED';
+        pasos := 2;
+        ultima := base + interval '1 hour';
+        IF caso >= 2 THEN
+            ultima := base + interval '2 hours';
+            pasos := 3;
+        END IF;
+        IF caso >= 3 THEN
+            estado := 'IN_PROGRESS';
+            ultima := base + interval '3 hours';
+            pasos := 4;
+            INSERT INTO incident_status_changes(incident_id,changed_by_user_id,from_status,to_status,changed_at,assignment_id)
+            VALUES (expediente,tecnico,'WORK_ASSIGNED',estado,ultima,trabajo);
+        END IF;
+        IF caso >= 4 THEN
+            fin := CASE caso WHEN 4 THEN 'WITHDRAWN' WHEN 5 THEN 'REASSIGNED' ELSE 'RESOLVED' END;
+            motivo := CASE caso WHEN 4 THEN 'Acceso temporalmente cerrado' WHEN 5 THEN 'Intervención de la brigada' END;
+            ultima := base + interval '4 hours';
+            pasos := 5;
+            UPDATE assignments SET outcome=fin,ended_at=ultima,
+                ended_by=CASE WHEN caso >= 6 THEN tecnico ELSE coordinador END,end_reason=motivo WHERE id=trabajo;
+            estado := CASE caso WHEN 4 THEN 'ASSIGNED_TO_DEPARTMENT' WHEN 5 THEN 'WORK_ASSIGNED' ELSE 'RESOLVED' END;
+            IF caso = 5 THEN
+                trabajo := '059b0000-0000-7000-8000-000000000009';
+                INSERT INTO assignments(id,incident_id,department_id,team_id,assigned_by,reason,assigned_at)
+                VALUES (trabajo,expediente,unidad,equipo,coordinador,motivo,ultima);
+            END IF;
+            INSERT INTO incident_status_changes(incident_id,changed_by_user_id,from_status,to_status,changed_at,
+                                                assignment_id,reason,resolution_notes)
+            VALUES (expediente,CASE WHEN caso >= 6 THEN tecnico ELSE coordinador END,'IN_PROGRESS',estado,ultima,
+                    trabajo,motivo,CASE WHEN caso >= 6 THEN 'Zona reparada y revisada' END);
+        END IF;
+        IF caso >= 7 THEN
+            estado := CASE WHEN caso=7 THEN 'CLOSED' ELSE 'ASSIGNED_TO_DEPARTMENT' END;
+            ultima := base + interval '5 hours';
+            pasos := 6;
+            INSERT INTO incident_status_changes(incident_id,changed_by_user_id,from_status,to_status,changed_at,reason)
+            VALUES (expediente,coordinador,'RESOLVED',estado,ultima,
+                    CASE WHEN caso=7 THEN 'Reparación comprobada' ELSE 'Hace falta otra revisión' END);
+        END IF;
+        UPDATE incidents SET status=estado,assigned_department_id=unidad,version=version+pasos,updated_at=ultima,
+            resolved_at=CASE WHEN estado IN ('RESOLVED','CLOSED') THEN base + interval '4 hours' END,
+            closed_at=CASE WHEN estado='CLOSED' THEN ultima END WHERE id=expediente;
+    END LOOP;
+END
+$trabajo$;
 
 CREATE TABLE public.dev_seed_completed (loaded_at timestamptz PRIMARY KEY);
 INSERT INTO public.dev_seed_completed VALUES (now());

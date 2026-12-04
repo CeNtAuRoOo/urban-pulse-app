@@ -70,6 +70,35 @@ public class Incident {
     private Instant resolvedAt;
     private Instant closedAt;
 
+    /**
+     * Aplica una transición de trabajo bajo bloqueo. La aceptación y la reasignación sin cambio de estado solo avanzan
+     * la versión y el instante del agregado.
+     *
+     * @param next estado autorizado por la operación
+     * @param at   instante compartido con los hechos de trabajo
+     */
+    public void work(IncidentStatus next, Instant at) {
+        boolean allowed = switch (status) {
+        case ASSIGNED_TO_DEPARTMENT -> next == IncidentStatus.WORK_ASSIGNED;
+        case WORK_ASSIGNED -> next == IncidentStatus.WORK_ASSIGNED || next == IncidentStatus.IN_PROGRESS
+                || next == IncidentStatus.ASSIGNED_TO_DEPARTMENT;
+        case IN_PROGRESS -> next == IncidentStatus.RESOLVED || next == IncidentStatus.WORK_ASSIGNED
+                || next == IncidentStatus.ASSIGNED_TO_DEPARTMENT;
+        case RESOLVED -> next == IncidentStatus.CLOSED || next == IncidentStatus.ASSIGNED_TO_DEPARTMENT;
+        default -> false;
+        };
+        if (!allowed || !at.isAfter(updatedAt))
+            throw new ApiException(HttpStatus.CONFLICT, "WORK_STATE", "Transición de trabajo incompatible.");
+        status = next;
+        updatedAt = at;
+        if (next == IncidentStatus.RESOLVED)
+            resolvedAt = at;
+        if (next == IncidentStatus.ASSIGNED_TO_DEPARTMENT)
+            resolvedAt = null;
+        if (next == IncidentStatus.CLOSED)
+            closedAt = at;
+    }
+
     @Version
     @Column(nullable = false)
     private long version;

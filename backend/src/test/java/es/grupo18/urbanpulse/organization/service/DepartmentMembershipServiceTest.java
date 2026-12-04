@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.organization.service;
 
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -55,12 +54,14 @@ class DepartmentMembershipServiceTest {
     @Mock
     private DepartmentMembershipRepository memberships;
 
+    @Mock
+    private java.time.Clock clock;
+
     @InjectMocks
     private DepartmentMembershipService service;
 
     private UUID userId;
     private UUID departmentId;
-    private UUID membershipId;
     private User user;
     private Department department;
     private Role role;
@@ -71,9 +72,9 @@ class DepartmentMembershipServiceTest {
      */
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(clock.instant()).thenReturn(java.time.Instant.parse("2026-06-01T10:00:00Z"));
         userId = UUID.randomUUID();
         departmentId = UUID.randomUUID();
-        membershipId = UUID.randomUUID();
         user = mock(User.class);
         department = mock(Department.class);
         role = mock(Role.class);
@@ -201,39 +202,6 @@ class DepartmentMembershipServiceTest {
         when(users.findForEmailVerification(userId)).thenReturn(Optional.empty());
 
         assertThrows(EntityNotFoundException.class, () -> service.assign(userId, departmentId, RoleCode.TECHNICIAN));
-    }
-
-    /**
-     * Comprueba que finalizar una pertenencia persiste la fecha de baja sin eliminar la entidad.
-     */
-    @Test
-    void endFinalizesAndPersistsMembership() {
-        DepartmentMembership membership = mock(DepartmentMembership.class);
-        Instant leftAt = Instant.parse("2026-06-01T09:00:00Z");
-
-        when(memberships.findOwnerId(membershipId)).thenReturn(Optional.of(userId));
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
-        when(memberships.findForUpdate(membershipId)).thenReturn(Optional.of(membership));
-        when(memberships.saveAndFlush(membership)).thenReturn(membership);
-
-        DepartmentMembership result = service.end(membershipId, leftAt);
-
-        assertNotNull(result);
-        verify(membership).end(leftAt);
-        verify(memberships).saveAndFlush(membership);
-    }
-
-    /**
-     * Comprueba que finalizar una pertenencia inexistente devuelve un error 404 de dominio sin intentar modificar
-     * ninguna entidad.
-     */
-    @Test
-    void endThrowsWhenMembershipDoesNotExist() {
-        when(memberships.findOwnerId(membershipId)).thenReturn(Optional.empty());
-
-        assertThrows(EntityNotFoundException.class, () -> service.end(membershipId, Instant.now()));
-
-        verify(memberships, never()).saveAndFlush(any());
     }
 
     @Test

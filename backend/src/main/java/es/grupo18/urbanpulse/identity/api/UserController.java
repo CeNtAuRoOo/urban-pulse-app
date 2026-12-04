@@ -88,15 +88,18 @@ public class UserController {
     /**
      * Actualiza el estado de actividad de un usuario. Esta operación está restringida a usuarios con el rol ADMIN.
      *
+     * @param jwt     credencial del administrador
      * @param userId  identificador del usuario que se desea modificar
      * @param request datos necesarios para actualizar su estado
      * @return DTO con los datos actualizados del usuario
      */
     @PatchMapping("/{userId}")
     @PreAuthorize("hasRole('ADMIN') and hasAuthority('EMAIL_VERIFIED')")
-    public UserDTO updateUser(@PathVariable UUID userId, @Valid @RequestBody AdminUpdateUserRequest request) {
+    public UserDTO updateUser(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID userId,
+            @Valid @RequestBody AdminUpdateUserRequest request) {
 
-        return userService.updateUser(userId, request);
+        return userService.updateUser(DatabaseJwtAuthenticationConverter.subject(jwt),
+                DatabaseJwtAuthenticationConverter.version(jwt), userId, request);
     }
 
     /**

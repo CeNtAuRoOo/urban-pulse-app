@@ -3,10 +3,12 @@ package es.grupo18.urbanpulse.attachment.model;
 /**
  * Define los formatos de evidencia en UrbanPulse.
  */
-
 public enum ContentType {
 
-    IMAGE_JPEG("image/jpeg"), IMAGE_PNG("image/png");
+    /** Fotografía recodificada como JPEG. */
+    IMAGE_JPEG("image/jpeg"),
+    /** Imagen recodificada como PNG. */
+    IMAGE_PNG("image/png");
 
     private final String mimeType;
 

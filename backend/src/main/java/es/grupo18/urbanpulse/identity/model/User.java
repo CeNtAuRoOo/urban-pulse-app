@@ -16,6 +16,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
+import jakarta.persistence.PostUpdate;
 import jakarta.persistence.Table;
 
 import lombok.AccessLevel;
@@ -25,6 +26,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.UuidGenerator;
 
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
 /**
  * Representa una cuenta de usuario de UrbanPulse. Almacena sus datos de identidad, credenciales, estado de la cuenta,
@@ -100,6 +102,10 @@ public class User {
      */
     @Column(nullable = false)
     private Instant updatedAt;
+
+    /** Instante compartido con los trabajos retirados en esta transacción. */
+    @jakarta.persistence.Transient
+    private Instant statusTime;
 
     /**
      * Asignaciones de roles globales asociadas al usuario. La relación se establece mediante el atributo user de
@@ -180,7 +186,13 @@ public class User {
      */
     @PreUpdate
     void updated() {
-        updatedAt = Instant.now();
+        updatedAt = statusTime == null ? BusinessTime.after(Instant.now(), updatedAt) : statusTime;
+    }
+
+    /** Conserva la fecha de seguridad hasta que Hibernate ejecute realmente la escritura. */
+    @PostUpdate
+    void clearStatusTime() {
+        statusTime = null;
     }
 
     /**
@@ -194,12 +206,19 @@ public class User {
         this.displayName = DisplayNames.requireValid(displayName);
     }
 
+    /** Recupera el acceso sin rehabilitar los tokens emitidos antes de la baja. */
+    public void reactivate() {
+        active = true;
+    }
+
     /**
-     * Modifica el estado de actividad de la cuenta.
+     * Revoca los tokens en el mismo instante que las retiradas.
      *
-     * @param active true para activar la cuenta; false para desactivarla
+     * @param at instante de seguridad
      */
-    public void setActive(boolean active) {
-        this.active = active;
+    public void deactivate(Instant at) {
+        statusTime = java.util.Objects.requireNonNull(at);
+        tokenVersion = Math.incrementExact(tokenVersion);
+        active = false;
     }
 }

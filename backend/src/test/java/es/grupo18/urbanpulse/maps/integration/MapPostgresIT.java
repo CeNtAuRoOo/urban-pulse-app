@@ -90,7 +90,7 @@ class MapPostgresIT {
     @BeforeEach
     void cleanIncidents() {
         jdbc.execute(
-                "truncate department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
+                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
     }
 
     @Test
@@ -500,7 +500,7 @@ class MapPostgresIT {
             var migration = org.flywaydb.core.Flyway.configure()
                     .dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()).schemas("map_upgrade")
                     .defaultSchema("map_upgrade").load();
-            assertThat(migration.migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(migration.migrate().migrationsExecuted).isOne();
             UUID author = UUID.randomUUID(), id = UUID.randomUUID();
             isolated.update(
                     "insert into map_upgrade.users(id,display_name,email,password_hash,created_at,updated_at) "
@@ -601,7 +601,7 @@ class MapPostgresIT {
                 "Categoría " + id);
         jdbc.update("""
                 update incidents set category_id=?, assigned_department_id=?, priority='HIGH', status=?,
-                       resolved_at=now(), closed_at=case when ? then now() end where id=?
+                       updated_at=now(), resolved_at=now(), closed_at=case when ? then now() end where id=?
                 """, category, department, status.name(), status == IncidentStatus.CLOSED, id);
     }
 

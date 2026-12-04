@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Instalación consolidada sin Spring: integridad y conservación de datos válidos.
+ * Comprueba la instalación del esquema y sus restricciones sin iniciar Spring.
  */
 @Testcontainers
 class ProcessingMigrationPostgresIT {
@@ -49,11 +49,12 @@ class ProcessingMigrationPostgresIT {
     }
 
     @Test
-    void installsFinalV1AndPreservesReviewsPhotosAndResponseInvariants() {
+    void rerunningFlywayPreservesReviewsPhotosAndResponseInvariants() {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         var jdbc = new JdbcTemplate(source);
-        Flyway.configure().dataSource(source).target("1").load().migrate();
-        UUID user = UUID.randomUUID(), report = UUID.randomUUID(), legacy = UUID.randomUUID();
+        var flyway = Flyway.configure().dataSource(source).load();
+        assertThat(flyway.migrate().migrationsExecuted).isOne();
+        UUID user = UUID.randomUUID(), report = UUID.randomUUID(), initialReview = UUID.randomUUID();
         jdbc.update(
                 "insert into users(id,display_name,email,password_hash,created_at,updated_at) values(?,'Usuario','migration@example.org',repeat('x',60),now(),now())",
                 user);
@@ -66,15 +67,57 @@ class ProcessingMigrationPostgresIT {
                 report, parent, user);
         jdbc.update(
                 "insert into report_reviews(id,report_id,reviewed_by_user_id,decision,reason,reviewed_at,resulting_status) values(?,?,?,'VALIDATE',null,now(),'VALIDATED')",
-                legacy, report, user);
+                initialReview, report, user);
         jdbc.update(
                 "insert into attachments(id,report_id,uploaded_by,original_filename,content_type,storage_key,size_bytes,created_at) values(uuidv7(),?,?,'photo.jpg','IMAGE_JPEG','opaque',42,now())",
                 report, user);
-        Flyway.configure().dataSource(source).load().migrate();
+        UUID department = jdbc.queryForObject("insert into departments(name,code) values('Unidad','UN') returning id",
+                UUID.class);
+        UUID category = jdbc.queryForObject("insert into categories(name) values('Alumbrado') returning id",
+                UUID.class);
+        jdbc.update(
+                "update incidents set status='ASSIGNED_TO_DEPARTMENT',category_id=?,assigned_department_id=?,priority='HIGH' where id=?",
+                category, department, parent);
+        jdbc.update("update reports set status='VALIDATED',updated_at=now(),version=1 where id=?", report);
+        UUID referral = jdbc.queryForObject(
+                """
+                        insert into department_referrals(incident_id,to_department_id,referred_by_user_id,category_id,reason,referred_at)
+                        values(?,?,?,?,'Competencia de alumbrado',now()) returning id
+                        """,
+                UUID.class, parent, department, user, category);
+        var referralBefore = jdbc.queryForMap("select * from department_referrals where id=?", referral);
+        var incidentBefore = jdbc.queryForMap("select * from incidents where id=?", parent);
+        var reportBefore = jdbc.queryForMap("select * from reports where id=?", report);
+        var mapBefore = jdbc.queryForObject("select map_in_malaga_v1(36.7213,-4.4214)", Boolean.class);
+        UUID transition = jdbc.queryForObject("""
+                insert into incident_status_changes(incident_id,changed_by_user_id,from_status,to_status,changed_at)
+                values(?,?,'PENDING','ASSIGNED_TO_DEPARTMENT',now()) returning id
+                """, UUID.class, parent, user);
+        UUID comment = jdbc.queryForObject("""
+                insert into incident_comments(incident_id,author_id,visibility,body,created_at)
+                values(?,?,'PUBLIC','Derivado a alumbrado',now()) returning id
+                """, UUID.class, parent, user);
+        var notice = jdbc.queryForMap("select * from incident_comments where id=?", comment);
+        var before = jdbc.queryForMap(
+                "select incident_id,changed_by_user_id,from_status,to_status,changed_at from incident_status_changes where id=?",
+                transition);
+        assertThat(flyway.migrate().migrationsExecuted).isZero();
+        assertThat(jdbc.queryForMap("select * from incident_comments where id=?", comment)).isEqualTo(notice);
+        assertThat(jdbc.queryForMap("select * from department_referrals where id=?", referral))
+                .isEqualTo(referralBefore);
+        assertThat(jdbc.queryForMap("select * from incidents where id=?", parent)).isEqualTo(incidentBefore);
+        assertThat(jdbc.queryForMap("select * from reports where id=?", report)).isEqualTo(reportBefore);
+        assertThat(jdbc.queryForObject("select map_in_malaga_v1(36.7213,-4.4214)", Boolean.class)).isEqualTo(mapBefore);
+        assertThat(jdbc.queryForMap(
+                "select incident_id,changed_by_user_id,from_status,to_status,changed_at from incident_status_changes where id=?",
+                transition)).isEqualTo(before);
+        assertThat(jdbc.queryForObject(
+                "select assignment_id is null and reason is null and resolution_notes is null from incident_status_changes where id=?",
+                Boolean.class, transition)).isTrue();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
                 String.class)).containsExactly("1");
-        assertThat(jdbc.queryForObject("select reason from report_reviews where id=?", String.class, legacy)).isNull();
-        assertThat(jdbc.queryForObject("select resulting_status from report_reviews where id=?", String.class, legacy))
+        assertThat(jdbc.queryForObject("select reason from report_reviews where id=?", String.class, initialReview)).isNull();
+        assertThat(jdbc.queryForObject("select resulting_status from report_reviews where id=?", String.class, initialReview))
                 .isEqualTo("VALIDATED");
         assertThat(jdbc.queryForObject("select count(*) from attachments", Integer.class)).isEqualTo(1);
         assertThatThrownBy(() -> jdbc.update(
@@ -89,7 +132,7 @@ class ProcessingMigrationPostgresIT {
                 "insert into report_status_changes(id,report_id,from_status,to_status,changed_at) values(uuidv7(),?,'REPORTED','AWAITING_INFORMATION',now())",
                 report);
         String response = "insert into report_information_responses(id,report_id,review_id,responded_by_user_id,message,responded_at) values(uuidv7(),?,?,?,?,now())";
-        assertThatThrownBy(() -> jdbc.update(response, report, legacy, user, "Mensaje"))
+        assertThatThrownBy(() -> jdbc.update(response, report, initialReview, user, "Mensaje"))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbc.update(response, UUID.randomUUID(), request, user, "Mensaje"))
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -107,26 +150,26 @@ class ProcessingMigrationPostgresIT {
         assertThat(jdbc.update(response, report, request, user, "🚦".repeat(2000))).isEqualTo(1);
         assertThatThrownBy(() -> jdbc.update(response, report, request, user, "Segunda respuesta"))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        Flyway.configure().dataSource(source).load().validate();
+        flyway.validate();
     }
 
     /**
-     * Sustituye el ensayo histórico V1/V5/V2; V1 actual no actualiza bases anteriores.
+     * Comprueba que una única migración instala el esquema completo desde cero.
      */
     @Test
     void reinstallIsIdempotentAndAllConstraintsAreValidated() {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isOne();
         var jdbc = new JdbcTemplate(source);
         assertThat(jdbc.queryForObject(
                 "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name not in ('flyway_schema_history','spatial_ref_sys')",
-                Integer.class)).isEqualTo(18);
+                Integer.class)).isEqualTo(23);
         assertThat(jdbc.queryForObject(
                 "select count(*) from pg_constraint where connamespace='public'::regnamespace and not convalidated",
                 Integer.class)).isZero();
-        assertThat(jdbc.queryForList("select version from flyway_schema_history where success", String.class))
-                .containsExactly("1");
+        assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
+                String.class)).containsExactly("1");
         assertThat(jdbc.queryForList(
                 "select proname from pg_proc where pronamespace='public'::regnamespace and proname like 'map_%'",
                 String.class)).containsExactlyInAnyOrder("map_xy_v1", "map_lat_v1", "map_lon_v1", "map_outline_v1",
@@ -140,5 +183,64 @@ class ProcessingMigrationPostgresIT {
             assertThat(jdbc.queryForObject("select count(*) from " + table, Integer.class)).isZero();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
+    }
+
+    /** La matriz, el trabajo del mismo expediente y las fechas se comprueban también al escribir SQL directo. */
+    @Test
+    void migrationRejectsInvalidWorkFactsAndChronology() {
+        var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        Flyway.configure().dataSource(source).load().migrate();
+        var jdbc = new JdbcTemplate(source);
+        UUID user = jdbc.queryForObject("""
+                insert into users(id,display_name,email,password_hash,created_at,updated_at)
+                values(uuidv7(),'Persona','work@example.test',repeat('x',60),now(),now()) returning id
+                """, UUID.class);
+        UUID unit = jdbc.queryForObject("insert into departments(name,code) values('Obras','OB') returning id",
+                UUID.class);
+        UUID category = jdbc.queryForObject("insert into categories(name) values('Vía pública') returning id",
+                UUID.class);
+        UUID team = jdbc.queryForObject("""
+                insert into teams(department_id,name,code,active,created_at,updated_at)
+                values(?,'Turno A','TA',true,now(),now()) returning id
+                """, UUID.class, unit);
+        var parents = jdbc.queryForList(
+                """
+                        insert into incidents(id,latitude,longitude,assigned_department_id,category_id,priority,status,created_at,updated_at)
+                        select uuidv7(),0,0,?,?,'HIGH','ASSIGNED_TO_DEPARTMENT',now(),now() from generate_series(1,2) returning id
+                        """,
+                UUID.class, unit, category);
+        UUID work = jdbc.queryForObject("""
+                insert into assignments(incident_id,department_id,team_id,assigned_by,reason,assigned_at)
+                values(?,?,?,?,'Reparación',now()) returning id
+                """, UUID.class, parents.getFirst(), unit, team, user);
+        for (String change : java.util.List.of("accepted_at=now()", "ended_at=now()", "reason='ab'",
+                "end_reason='Motivo sin fin'", "outcome='RESOLVED'", "reason=repeat('🚦',1001)")) {
+            assertThatThrownBy(() -> jdbc.update("update assignments set " + change + " where id=?", work))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        }
+        String transition = """
+                insert into incident_status_changes(incident_id,assignment_id,changed_by_user_id,from_status,to_status,changed_at,reason,resolution_notes)
+                values(?,?,?, ?,?,now(),?,?)
+                """;
+        assertThat(jdbc.update(transition, parents.getFirst(), work, user, "ASSIGNED_TO_DEPARTMENT", "WORK_ASSIGNED",
+                "Reparación", null)).isOne();
+        assertThatThrownBy(() -> jdbc.update(transition, parents.getLast(), work, user, "WORK_ASSIGNED", "IN_PROGRESS",
+                null, null)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update(transition, parents.getFirst(), work, user, "WORK_ASSIGNED",
+                "WORK_ASSIGNED", null, null)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(
+                () -> jdbc.update(transition, parents.getFirst(), work, user, "IN_PROGRESS", "RESOLVED", null, null))
+                        .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(
+                () -> jdbc.update(transition, parents.getFirst(), null, user, "RESOLVED", "CLOSED", null, null))
+                        .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("update incidents set status='RESOLVED' where id=?", parents.getFirst()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(
+                () -> jdbc.update("update incidents set resolved_at=created_at where id=?", parents.getFirst()))
+                        .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update(
+                "update assignments set accepted_at=assigned_at-interval '1 second',accepted_by=? where id=?", user,
+                work)).isInstanceOf(DataIntegrityViolationException.class);
     }
 }

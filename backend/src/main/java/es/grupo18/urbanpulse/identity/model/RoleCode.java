@@ -6,7 +6,16 @@ package es.grupo18.urbanpulse.identity.model;
  */
 public enum RoleCode {
 
-    CITIZEN, OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN;
+    /** Rol base para la comunicación y el seguimiento de reportes propios. */
+    CITIZEN,
+    /** Revisión y derivación municipal con ámbito global. */
+    OPERATOR,
+    /** Administración global y supervisión del trabajo municipal. */
+    ADMIN,
+    /** Coordinación durante un episodio vigente en el departamento responsable. */
+    DEPARTMENT_COORDINATOR,
+    /** Competencia departamental para ejecutar asignaciones individuales o de equipo. */
+    TECHNICIAN;
 
     /**
      * Comprueba si el rol tiene ámbito global.

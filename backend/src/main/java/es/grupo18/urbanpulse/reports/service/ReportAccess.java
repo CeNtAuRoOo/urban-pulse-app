@@ -25,7 +25,8 @@ public class ReportAccess {
 
     /**
      * Coordina la autorización con el bloqueo del expediente y de su reporte.
-     * @param reports persistencia y bloqueo de reportes
+     *
+     * @param reports   persistencia y bloqueo de reportes
      * @param incidents expedientes y bloqueo del padre
      */
     public ReportAccess(ReportRepository reports, IncidentRepository incidents) {
@@ -34,7 +35,8 @@ public class ReportAccess {
     }
 
     /**
-     * Comprueba la titularidad o competencia global y la lectura departamental de reportes validados.
+     * Autoriza al titular y al personal global. Para los reportes validados admite también la lectura por coordinación
+     * o ejecución vigente.
      *
      * @param actor cuenta revalidada
      * @param id    reporte solicitado
@@ -64,7 +66,8 @@ public class ReportAccess {
         if (!canIdentifyReporter(actor, report)) {
             var department = report.getIncident().getAssignedDepartment();
             if (report.getStatus() != ReportStatus.VALIDATED || department == null
-                    || !incidents.coordinates(actor.getId(), department.getId())) {
+                    || !(incidents.coordinates(actor.getId(), department.getId())
+                            || incidents.executes(actor.getId(), report.getIncident().getId()))) {
                 throw notFound();
             }
             if (lock) {
@@ -76,6 +79,7 @@ public class ReportAccess {
 
     /**
      * Señala el cambio de padre durante la adquisición de los bloqueos.
+     *
      * @return conflicto que exige releer el reporte
      */
     private static ApiException associationChanged() {
