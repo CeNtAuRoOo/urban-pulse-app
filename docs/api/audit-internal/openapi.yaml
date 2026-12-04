@@ -34,8 +34,9 @@ paths:
       operationId: getAuditHistoryContext
       summary: Autorizar el reporte y obtener el contexto mínimo de su historial
       description: >-
-        Reutiliza ReportAccess. Titular y personal global autorizado pueden consultar;
-        la coordinación ajena exige competencia vigente y reporte VALIDATED, sin identificar al titular.
+        ReportAccess autoriza al titular y al personal global. La coordinación vigente y el técnico con
+        asignación actual, individual o de equipo, solo acceden a reportes VALIDATED en su ámbito.
+        Estas competencias ocultan al titular ajeno y mantienen auditRead=false por sí solas.
         AUDITOR por sí solo no amplía acceso. Etiquetas actuales de destinos históricos desde
         associatedAt inclusive, resueltas en lote, máximo 1000; exceso produce 503.
       tags: [Contexto interno]

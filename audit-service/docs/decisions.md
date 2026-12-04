@@ -4,7 +4,7 @@ Revisión: 2026-12-02. Propuesta implementada; [DD-009 revisado](../../docs/desi
 
 ## Análisis y evolución
 
-Se revisaron las convenciones del repositorio, DD-001/002/003, ADR-005/006/009/014, las API públicas, SecurityConfig, DatabaseJwtAuthenticationConverter, IncidentAccess, ReportAccess, ReportService, auditoría, migraciones y pruebas. DD-005/006/007/008 no estaban disponibles; no se presupone su contenido. DD-009 se recibió como adjunto fechado 30/11/2026.
+Se revisaron las convenciones del repositorio, DD-001/002/003, ADR-005/006/009/014, las API públicas, SecurityConfig, DatabaseJwtAuthenticationConverter, IncidentAccess, ReportAccess, ReportService, auditoría, migraciones y pruebas. DD-005/006/007/008 no estaban disponibles durante el análisis inicial. Se incorporaron después y se tuvieron en cuenta en la revisión de DD-009 del 03/12/2026. DD-009 se recibió como adjunto fechado 30/11/2026.
 
 La primera implementación tenía dos pools JDBC y validación JWT local con una clave compartida. La indicación posterior del equipo sustituye esas decisiones: se elimina completamente la conexión de identidad, sus vistas, fixtures SQL y credenciales, así como el decodificador y el generador JWT. El backend conserva la única decisión de autenticación y autorización. Auditoría solo conoce capacidades del contrato REST y su propia base.
 
@@ -24,7 +24,7 @@ Las dos primeras requieren el Bearer original del usuario y `X-UrbanPulse-Servic
 
 El contexto contiene includeIncidentEvents, identifyReporter y, solo si corresponde, visibleReporter (id/displayName). Las etiquetas actuales de destinos históricos se resuelven en una consulta desde associatedAt inclusive, sin HTTP por evento. Máximo 1000 etiquetas; un contexto excesivo se rechaza, no se recorta para autorizar. Ausencia de etiqueta para un evento sintético/histórico conserva el UUID y muestra «Departamento no disponible».
 
-ADMIN habilita auditoría general en el backend actual. El contrato y los dobles prueban también AUDITOR; su incorporación al catálogo y gestión de identidad sigue pendiente. AUDITOR no concede acceso funcional por sí solo. La titularidad, personal global y coordinación se resuelven con ReportAccess en el backend.
+ADMIN habilita auditoría general en el backend actual. El contrato y los dobles prueban también AUDITOR; su incorporación al catálogo y gestión de identidad sigue pendiente. AUDITOR no concede acceso funcional por sí solo. ReportAccess resuelve la titularidad, el acceso global, la coordinación y el trabajo técnico vigente. La vía técnica exige un reporte validado y una asignación individual o de equipo elegible. Al cambiar la composición se vuelve a comprobar el permiso.
 
 ## Flujo y fallos
 

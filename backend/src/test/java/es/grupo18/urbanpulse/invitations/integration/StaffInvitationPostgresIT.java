@@ -147,6 +147,8 @@ class StaffInvitationPostgresIT {
     void setup() {
         jdbc.execute("""
                 TRUNCATE TABLE
+                    incident_comments, work_evidence,
+                    assignments, team_memberships, teams,
                     reports,
                     report_information_responses,
                     report_status_changes,
@@ -304,30 +306,31 @@ class StaffInvitationPostgresIT {
         assertThat(departmentService.findById(department).code()).isEqualTo("MUNIC");
     }
 
+    /** Verifica la espera en el bloqueo común antes de volver a validar el departamento. */
     @Test
     void redemptionWaitsForDepartmentPatchAndRejectsCommittedDeactivation() throws Exception {
         var invitation = issue(RoleCode.TECHNICIAN);
         String secret = code();
-        CountDownLatch locked = new CountDownLatch(1);
+        var locked = new java.util.concurrent.CompletableFuture<Integer>();
         CountDownLatch release = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<?> patch = executor.submit(() -> new TransactionTemplate(manager).executeWithoutResult(tx -> {
                 departmentService.patch(department, new PatchDepartmentRequest(null, null, null, false));
-                locked.countDown();
+                locked.complete(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
                 await(release);
             }));
             try {
-                assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+                int patchPid = locked.get(10, TimeUnit.SECONDS);
                 Future<?> redemption = executor
                         .submit(() -> fails(422, "INVALID_DEPARTMENT", () -> service.redeem(citizen, 0, secret)));
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
                 boolean waiting;
                 do {
                     waiting = jdbc.queryForObject("""
-                            select exists(select 1 from pg_stat_activity
-                            where datname=current_database() and wait_event_type='Lock'
-                            and query like '%departments%' and pid <> pg_backend_pid())
-                            """, Boolean.class);
+                            select exists(select 1 from pg_locks
+                            where locktype='advisory' and classid=182011 and objid=1 and objsubid=2
+                            and not granted and ? = any(pg_blocking_pids(pid)))
+                            """, Boolean.class, patchPid);
                     if (!waiting)
                         Thread.sleep(20);
                 } while (!waiting && System.nanoTime() < deadline);

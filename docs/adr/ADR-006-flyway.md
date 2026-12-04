@@ -24,7 +24,9 @@ DDL automático de Hibernate, scripts manuales y migraciones SQL versionadas. La
 
 ## Decisión
 
-Flyway instala el esquema. Hibernate usa validate. La V1 consolidada pertenece al arranque desde cero. El reordenamiento autorizado del bloque geográfico conserva su SQL y cambia el checksum. Antes del primer despliegue se autorizó consolidar Report, Incident y su tramitación en V1. Solo se recrean bases descartables. Desde el primer despliegue, V1 queda congelada y los cambios posteriores requieren migraciones sucesivas.
+Hasta el primer despliegue, Flyway instala todo el esquema desde cero con [V1\_\_initial_schema.sql](../../backend/src/main/resources/db/migration/V1__initial_schema.sql). La migración incluye la organización municipal, el ciclo de trabajo, los comentarios y las evidencias. Hibernate comprueba los mapeos con `validate`.
+
+Consolidar cambios en V1 modifica su checksum. Solo se pueden recrear las bases desechables de desarrollo y pruebas. A partir del primer despliegue, se conserva la versión aplicada y cada cambio se incorpora mediante una migración nueva.
 
 ## Consecuencias
 

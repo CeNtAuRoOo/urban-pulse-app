@@ -26,6 +26,7 @@ public class ReportBodyLimitFilter extends OncePerRequestFilter {
 
     /**
      * Aplica el límite de bytes antes de deserializar el reporte.
+     *
      * @param problems respuestas HTTP para cuerpos excesivos
      */
     public ReportBodyLimitFilter(ProblemDetailFactory problems) {
@@ -41,10 +42,15 @@ public class ReportBodyLimitFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (("POST".equals(request.getMethod()) || "PATCH".equals(request.getMethod()))
+                && path.matches("/api/v1/departments/[^/]+/(teams|memberships)(/.*)?")) {
+            return false;
+        }
         return !("POST".equals(request.getMethod()) && path.equals("/api/v1/reports"))
                 && !("POST".equals(request.getMethod())
                         && path.matches("/api/v1/reports/[^/]+/(reviews|information-responses)"))
-                && !("POST".equals(request.getMethod()) && path.matches("/api/v1/incidents/[^/]+/priority-decisions"))
+                && !("POST".equals(request.getMethod()) && path.matches(
+                        "/api/v1/incidents/[^/]+/(priority-decisions|status-changes|comments|assignments(/[^/]+/(acceptance|termination))?)"))
                 && !("PUT".equals(request.getMethod())
                         && path.matches("/api/v1/(reports/[^/]+/incident|incidents/[^/]+/department)"))
                 && !("PATCH".equals(request.getMethod()) && path.matches("/api/v1/reports/[^/]+"));

@@ -48,3 +48,7 @@ Las respuestas siguen un `ProblemDetail` uniforme: `400` para JSON no interpreta
 ## Validación
 
 Las suites de autenticación, verificación, invitaciones y administración comprueban revocación, cambio de contraseña, canjes concurrentes y conservación del último ADMIN. El control por departamento depende del recurso y del caso de uso. [ADR-005](../adr/ADR-005-jwt-spring-security.md) · [ADR-007](../adr/ADR-007-invitaciones-personal.md) · [Contrato](../api/README.md) · [Evolución](../pending.md#seguridad).
+
+## Vigencia del permiso municipal
+
+La invitación concede un episodio departamental. La coordinación administra adscripciones dentro de su departamento y ADMIN puede revocar el episodio. La salida de un equipo conserva el permiso técnico. La baja de cuenta se coordina con la retirada de trabajos sin relevo. [Pertenencias](../adr/ADR-013-pertenencias-usuarios-departamentos.md) · [Protocolo de bloqueo](../architecture.md).

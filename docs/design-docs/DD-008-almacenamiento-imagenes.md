@@ -11,7 +11,7 @@
 
 ## 1. Resumen ejecutivo
 
-UrbanPulse ya almacena las fotografías de los reportes en Neon Object Storage, según ADR-004, ADR-015 y DD-003. Proponemos mantener este proveedor y ampliar el sistema para permitir que los técnicos adjunten fotografías del trabajo realizado. Las nuevas evidencias estarán vinculadas a la ejecución del expediente, sin confundirse con los adjuntos del ciudadano. Reutilizaremos el bucket privado, el SDK compatible con S3 y las garantías actuales de validación y consistencia. El principal riesgo es ampliar los permisos de los técnicos sin exponer reportes o fotografías ajenos a su trabajo.
+El backend utiliza el almacén privado de fotografías de los reportes también para la ejecución municipal. Las decisiones de implementación se detallan en las secciones 7.2 a 7.5. El estado de este documento corresponde a su revisión de diseño.
 
 ## 2. Contexto y problema
 
@@ -19,7 +19,7 @@ El [ADR-004](../adr/ADR-004-neon-object-storage.md) seleccionó Neon Object Stor
 
 Las fotografías del trabajo municipal no son necesariamente evidencias del reporte ciudadano. La escritura sobre los adjuntos del reporte se congela fuera de `REPORTED` y `AWAITING_INFORMATION`; el rol `TECHNICIAN` por sí solo no concede acceso a expedientes ni a fotos de terceros. Reutilizar la ruta actual ampliando sus permisos mezclaría la procedencia de las evidencias y rompería estas reglas.
 
-El enunciado pide almacenamiento externo y cita Cloudinary como ejemplo. Como Neon ya cubre ese requisito, no planteamos cambiar de proveedor. Mantendremos los límites actuales y el borrado lógico, y diseñaremos la ampliación para las fotografías de los trabajos técnicos. DD-003 seguirá siendo la referencia del flujo ciudadano. El registro de cambios se integrará con el microservicio de [DD-009](DD-009-auditoría.md).
+El enunciado pide almacenamiento externo y cita Cloudinary como ejemplo. Como Neon ya cubre ese requisito, no planteamos cambiar de proveedor. Las fotografías de trabajo comparten los límites y el borrado lógico de las fotografías ciudadanas. DD-003 documenta el flujo del reporte. El registro de cambios se integrará con el microservicio de [DD-009](DD-009-auditoría.md).
 
 ## 3. Objetivos, no objetivos y alcance
 
@@ -37,31 +37,31 @@ El enunciado pide almacenamiento externo y cita Cloudinary como ejemplo. Como Ne
 - N3. Definir aquí todo el ciclo de asignación, aceptación, resolución o la arquitectura del futuro servicio de auditoría.
 - N4. Migrar objetos a otro proveedor o implementar el purgado físico.
 
-**Dentro del alcance:** integración de almacenamiento vigente; diseño de evidencias de ejecución, sus referencias, permisos, contratos candidatos y pruebas.
+**Dentro del alcance:** integración de almacenamiento vigente; diseño de evidencias de ejecución, sus referencias, permisos, contratos de la API y pruebas.
 
 **Fuera del alcance:** migración de objetos existentes, cambios de proveedor, retención física y reconciliación productiva (S03), diseño completo de F01 y otros microservicios.
 
 ## 4. Requisitos y drivers arquitectónicos
 
-Los RF proceden del enunciado; los RQ, RC y prioridades son propuestas. Se mantendrán los límites de DD-003 para reportes y se propone aplicarlos también a las evidencias técnicas.
+Los RF proceden del enunciado; los RQ, RC y prioridades son propuestas. Los límites de DD-003 se aplican tanto a los reportes como a las evidencias técnicas.
 
-| ID    | Tipo        | Necesidad / escenario                        | Criterio de aceptación y evidencia                                                                                                         | Prioridad |
-| ----- | ----------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
-| RF05  | Funcional   | Fotografías válidas y almacenamiento externo | Pruebas de JPEG/PNG, tamaño y dimensiones; metadatos SQL sin binario; objeto privado                                                       | Alta      |
-| RF06  | Funcional   | Consultar evidencias autorizadas             | Titular y personal con permiso obtienen solo recursos de su ámbito                                                                         | Alta      |
-| RF13  | Funcional   | Aportar evidencia del trabajo técnico        | Técnico autorizado sube foto vinculada a trabajo propio o de equipo; se registra autor y procedencia                                       | Alta      |
-| RF02  | Funcional   | Acceso por rol y asignación                  | Técnico sin asignación, con pertenencia revocada o de otro equipo no obtiene ni modifica evidencia ajena; pruebas de concurrencia          | Alta      |
-| RF26  | Funcional   | Indisponibilidad del almacén                 | Fallo de subida no elimina ni impide crear reporte previamente registrado; error explícito y reintento autorizado                          | Alta      |
-| RQ-E1 | Calidad     | Subidas concurrentes                         | Máximo vigente de 5 activas por reporte; se propone el mismo máximo por trabajo técnico; test concurrente, sin éxito por encima del límite | Alta      |
-| RQ-E2 | Calidad     | PUT correcto y confirmación SQL fallida      | No queda evidencia activa; se intenta compensación y se registra su fallo si no prospera                                                   | Alta      |
-| RQ-E3 | Calidad     | Carga de imágenes cercanas al límite         | Medir p95/p99, memoria y errores en pruebas de carga; umbral/SLO pendiente tras línea base                                                 | Media     |
-| RC-E1 | Restricción | Privacidad y compatibilidad                  | Bucket privado, backend autenticado, sin bytes en SQL ni claves públicas; regresión de ADR-004/015                                         | Alta      |
+| ID    | Tipo        | Necesidad / escenario                        | Criterio de aceptación y evidencia                                                                                                | Prioridad |
+| ----- | ----------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| RF05  | Funcional   | Fotografías válidas y almacenamiento externo | Pruebas de JPEG/PNG, tamaño y dimensiones; metadatos SQL sin binario; objeto privado                                              | Alta      |
+| RF06  | Funcional   | Consultar evidencias autorizadas             | Titular y personal con permiso obtienen solo recursos de su ámbito                                                                | Alta      |
+| RF13  | Funcional   | Aportar evidencia del trabajo técnico        | Técnico autorizado sube foto vinculada a trabajo propio o de equipo; se registra autor y procedencia                              | Alta      |
+| RF02  | Funcional   | Acceso por rol y asignación                  | Técnico sin asignación, con pertenencia revocada o de otro equipo no obtiene ni modifica evidencia ajena; pruebas de concurrencia | Alta      |
+| RF26  | Funcional   | Indisponibilidad del almacén                 | Fallo de subida no elimina ni impide crear reporte previamente registrado; error explícito y reintento autorizado                 | Alta      |
+| RQ-E1 | Calidad     | Subidas concurrentes                         | Cinco fotografías activas por reporte y cinco por asignación. Dos subidas simultáneas al último hueco producen una sola alta.     | Alta      |
+| RQ-E2 | Calidad     | PUT correcto y confirmación SQL fallida      | No queda evidencia activa; se intenta compensación y se registra su fallo si no prospera                                          | Alta      |
+| RQ-E3 | Calidad     | Carga de imágenes cercanas al límite         | Medir p95/p99, memoria y errores en pruebas de carga; umbral/SLO pendiente tras línea base                                        | Media     |
+| RC-E1 | Restricción | Privacidad y compatibilidad                  | Bucket privado, backend autenticado, sin bytes en SQL ni claves públicas; regresión de ADR-004/015                                | Alta      |
 
 ## 5. Arquitectura actual y dependencias
 
 - **C4 Contexto/Contenedores:** [contexto](../diagrams/images/c4-context.svg), [contenedores](../diagrams/images/c4-containers.svg), [draw.io](../diagrams/c4.drawio).
-- **Flujo actual:** el cliente Expo crea el reporte mediante REST y después adjunta la imagen. Spring Boot valida acceso, sanea, ejecuta PUT en el bucket compatible S3 y confirma metadatos y auditoría en PostgreSQL. La descarga pasa por el backend autenticado. DD-003 es la referencia detallada del flujo.
-- **Dependencias:** `attachment`, `shared.storage`, `reports`, `incidents`, `AuditEvent`, JWT, SDK AWS S3, Flyway y PostgreSQL. F01 ([pendientes](../pending.md)) define el futuro trabajo técnico y autorización de asignaciones; S03 conserva pendientes de retención/huérfanos. El uso del SDK AWS no implica que el proveedor sea Amazon S3.
+- **Flujo actual:** el cliente de la API crea el reporte mediante REST y después adjunta la imagen. Spring Boot valida acceso, sanea, ejecuta PUT en el bucket compatible S3 y confirma metadatos y auditoría en PostgreSQL. La descarga pasa por el backend autenticado. DD-003 es la referencia detallada del flujo.
+- **Dependencias:** `attachment`, `shared.storage`, `reports`, `incidents`, `AuditEvent`, JWT, SDK AWS S3, Flyway y PostgreSQL. F01 ([pendientes](../pending.md)) recoge la ejecución y autorización implementadas; S03 conserva pendientes de retención/huérfanos. El uso del SDK AWS no implica que el proveedor sea Amazon S3.
 
 ## 6. Alternativas consideradas
 
@@ -74,7 +74,7 @@ Los RF proceden del enunciado; los RQ, RC y prioridades son propuestas. Se mante
 
 **Criterios de comparación:** privacidad, separación de responsabilidades, trazabilidad, compatibilidad, esfuerzo de migración, coste de operación y disponibilidad.
 
-Elegimos A. No hay ningún requisito nuevo de transformación de imágenes que justifique cambiar Neon. Vincularemos las evidencias técnicas al trabajo, separadas de `Attachment`, y reutilizaremos el saneamiento y almacenamiento existentes. Así se conservan los contratos del reporte y se evita una migración de objetos. La comparación se basa en los requisitos y el código, no en mediciones comparativas de costes o rendimiento.
+Elegimos A. No hay ningún requisito nuevo de transformación de imágenes que justifique cambiar Neon. Cada evidencia técnica referencia su asignación en `work_evidence`. Ambos flujos comparten el saneamiento de imágenes y el cliente de almacenamiento. Así se conservan los contratos del reporte y se evita una migración de objetos. La comparación se basa en los requisitos y el código, no en mediciones comparativas de costes o rendimiento.
 
 ## 7. Diseño propuesto
 
@@ -82,7 +82,7 @@ Elegimos A. No hay ningún requisito nuevo de transformación de imágenes que j
 
 - **L1:** sin cambio de proveedor ni de actores respecto al C4 existente; el técnico utiliza el servicio mediante UrbanPulse.
 - **L2:** mismos contenedores: frontend Expo, backend Spring Boot, PostgreSQL y bucket privado Neon. No se añade infraestructura. El C4 existente sirve de referencia. Los cambios de auditoría se recogen en DD-009.
-- **L3:** mantener `AttachmentController`, `AttachmentService`, `ImageSanitizer`, `AttachmentRepository`, `ObjectStorageService` para reportes. Proponer un componente de evidencias de trabajo que reutilice `ImageSanitizer` y `ObjectStorageService`; su ubicación exacta se acordará con el módulo F01. No ampliar indiscriminadamente `ReportAccess`.
+- **L3:** mantener `AttachmentController`, `AttachmentService`, `ImageSanitizer`, `AttachmentRepository`, `ObjectStorageService` para reportes. `WorkEvidenceController` y `WorkEvidenceService` reutilizan el saneamiento y el almacén en el módulo `attachment`. La autorización del trabajo utiliza `MunicipalContext`.
 
 ```mermaid
 sequenceDiagram
@@ -92,7 +92,7 @@ sequenceDiagram
   participant D as PostgreSQL
   participant S as Neon Object Storage
   T->>F: Adjuntar evidencia a trabajo asignado
-  F->>B: POST de evidencia (contrato candidato)
+  F->>B: POST de evidencia de la asignación aceptada
   B->>D: Validar asignación activa y permisos
   B->>B: Validar y sanear fotografía
   B->>S: PUT clave opaca
@@ -101,10 +101,14 @@ sequenceDiagram
     B-->>F: 503, trabajo permanece
   else Objeto almacenado
     S-->>B: OK
-    B->>D: Bloquear y revalidar ámbito, estado y límite, y persistir autor y evento pendiente de auditoría
+    B->>D: Bloquear y revalidar ámbito, estado y límite, y persistir autor y metadatos del trabajo
     alt Confirmación SQL correcta
       D-->>B: Commit
       B-->>F: 201
+    else Resultado de confirmación incierto
+      B->>D: Consultar referencia en otra transacción
+      B->>B: Conservar objeto y registrar incertidumbre
+      B-->>F: Error de confirmación
     else Fallo o cambio de asignación
       D-->>B: Rollback
       B->>S: DELETE compensatorio
@@ -128,17 +132,17 @@ El prefijo sigue siendo `/api/v1`. [Contrato actual de evidencias](../api/openap
 | `GET /reports/{reportId}/attachments/{attachmentId}/content` | Descargar contenido privado                                |
 | `DELETE /reports/{reportId}/attachments/{attachmentId}`      | Baja lógica, 204; repetición 404                           |
 
-**Ampliación propuesta, pendiente de contrato F01:** usar una colección de evidencias subordinada al trabajo/asignación. Los nombres siguientes ilustran el contrato, no son rutas existentes ni definitivas; el recurso padre deberá coincidir con el identificador de trabajo acordado en F01.
+**Contrato implementado bajo /api/v1.** La ruta identifica el expediente y la asignación. El servidor comprueba además que cada fotografía pertenezca al trabajo indicado.
 
-| Operación candidata                                                       | Resultado                                                |
-| ------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `POST /work-assignments/{assignmentId}/attachments`                       | Multipart, 201 + Location                                |
-| `GET /work-assignments/{assignmentId}/attachments`                        | Metadatos activos, 200                                   |
-| `GET /work-assignments/{assignmentId}/attachments/{attachmentId}`         | Metadatos de una evidencia, 200                          |
-| `GET /work-assignments/{assignmentId}/attachments/{attachmentId}/content` | Bytes privados, 200                                      |
-| `DELETE /work-assignments/{assignmentId}/attachments/{attachmentId}`      | Baja lógica, 204 cuando el estado y permisos lo permitan |
+| Operación implementada                                                                      | Resultado                                                |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `POST /incidents/{incidentId}/assignments/{assignmentId}/attachments`                       | Multipart, 201 + Location                                |
+| `GET /incidents/{incidentId}/assignments/{assignmentId}/attachments`                        | Metadatos activos, 200                                   |
+| `GET /incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}`         | Metadatos de una evidencia, 200                          |
+| `GET /incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}/content` | Bytes privados, 200                                      |
+| `DELETE /incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}`      | Baja lógica, 204 cuando el estado y permisos lo permitan |
 
-Ejemplo del DTO propuesto para una evidencia técnica:
+Ejemplo del DTO para una evidencia técnica:
 
 ```json
 {
@@ -148,41 +152,42 @@ Ejemplo del DTO propuesto para una evidencia técnica:
   "fileName": "reparacion.jpg",
   "contentType": "image/jpeg",
   "sizeBytes": 245870,
+  "description": null,
   "createdAt": "2026-11-30T10:00:00Z"
 }
 ```
 
-No se devuelven claves de almacenamiento ni URLs públicas. Los campos definitivos y su visibilidad se acordarán al concretar el contrato F01. Las respuestas privadas tendrán `Cache-Control: no-store`. Se conservarán el formato de errores y los códigos del proyecto: 400 para petición inválida, 401/403 para autenticación y autorización, 404 para recurso inexistente o fuera del ámbito, 409 para estado congelado o límite, 413 para tamaño, 422 para formato o descripción y 503 para fallo externo. POST no es idempotente por defecto. Si se pierde la respuesta de una subida, se consultará la colección antes de reintentar para evitar crear otra evidencia por error. Al implementar el nuevo flujo se actualizarán el fragmento OpenAPI correspondiente y la versión consolidada del contrato.
+No se devuelven claves de almacenamiento ni URLs públicas. El personal autorizado recibe el UUID del autor. Las respuestas privadas incluyen `Cache-Control: no-store`. La API utiliza los códigos del proyecto, con 400 para petición inválida, 401/403 para autenticación y autorización, 404 para recurso inexistente o fuera del ámbito, 409 para estado congelado o límite, 413 para tamaño, 422 para formato o descripción y 503 para fallo externo. POST no es idempotente por defecto. Si se pierde la respuesta de una subida, se consultará la colección antes de reintentar para evitar crear otra evidencia por error. [Operaciones de evidencias](../api/openapi/paths/evidencias.yaml).
 
 ### 7.3. Modelo y gestión de datos
 
 Se conserva `Attachment.report_id` obligatorio, autor, `storage_key` única, metadatos y `deletedAt`, según [DD-003](DD-003-evidencias.md). La reasociación del reporte mantiene sus fotografías y la procedencia sin mover objetos, tal como se describe en [DD-002](DD-002-expediente.md) y [DD-006](DD-006-duplicados.md).
 
-Se propone una entidad lógica separada `WorkEvidence` vinculada obligatoriamente al trabajo/asignación y al autor real, con los mismos metadatos básicos y baja lógica. La incidencia se obtiene a través de la asignación. La elección de tabla y nombre definitivos se coordinará con F01; no se crean reportes ciudadanos ficticios, no se hace nullable la FK actual y no se cambia `Attachment` para duplicar `incidentId`.
+V1 define `work_evidence` con FK a `assignments`. La incidencia se obtiene a través de la asignación. WorkEvidence proyecta los metadatos y excluye la clave interna y la información de baja.
 
 ```mermaid
 erDiagram
   INCIDENT ||--o{ REPORT : agrupa
   REPORT ||--o{ ATTACHMENT : evidencia_ciudadana
   USER ||--o{ ATTACHMENT : aporta
-  INCIDENT ||--o{ WORK_ASSIGNMENT : trabajo_propuesto
-  WORK_ASSIGNMENT ||--o{ WORK_EVIDENCE : evidencia_propuesta
+  INCIDENT ||--o{ ASSIGNMENT : trabajo
+  ASSIGNMENT ||--o{ WORK_EVIDENCE : evidencia
   USER ||--o{ WORK_EVIDENCE : autor_real
 ```
 
-`WORK_ASSIGNMENT` y `WORK_EVIDENCE` son conceptos propuestos, no tablas verificadas en la implementación. Las referencias históricas deben sobrevivir a reasignaciones y cambios de equipo. Una clave opaca única no colisionará entre reportes y trabajos. Se mantienen los cinco adjuntos activos por reporte; se propone un límite separado de cinco fotos activas por trabajo, no cinco por incidencia normalizada. Su aplicación exacta dependerá de qué representa el recurso trabajo en F01. La baja lógica conserva fila y objeto. No se elimina físicamente el binario en esta ampliación. La retención definitiva, el purgado y la reconciliación de huérfanos siguen pendientes S03. No hay migración de objetos entre proveedores al conservar Neon; puede requerirse una migración Flyway aditiva de metadatos para las nuevas evidencias, sin reescribir V1 aplicada.
+La clave privada usa el prefijo work/ y un UUID opaco. Cada asignación admite cinco fotografías activas con independencia del límite del reporte. La baja conserva la fila y el objeto. Retención, purgado y reconciliación permanecen en S03.
 
 ### 7.4. Fallos, concurrencia y resiliencia
 
-Se conservarán las garantías de DD-003: subida fuera de la transacción SQL, revalidación bajo bloqueo antes del commit, límite concurrente y compensación si falla la confirmación. En los trabajos se bloquearán la cuenta, el expediente y la asignación en el orden que defina F01. Justo antes de confirmar se comprobarán la pertenencia activa, el permiso de escritura, el estado del trabajo y el número de evidencias. Los bloqueos deberán coordinarse con la reasignación y finalización del trabajo; se probarán las carreras entre estas operaciones. No se mantendrán transacciones abiertas durante la transferencia de archivos. Registrar el evento de auditoría en la transacción de metadatos: con DD-009 se insertará en la Outbox dentro de la misma transacción, sin esperar al broker ni al servicio receptor.
+La aplicación valida, sanea y transfiere sin mantener una transacción SQL. La confirmación adquiere el bloqueo compartido de organización y bloquea la cuenta y el expediente. Comprueba la asignación aceptada, la elegibilidad actual y las plazas antes de insertar. El bloqueo del expediente serializa las altas con la retirada, sustitución y resolución. La integración de auditoría está pendiente.
 
-Si falla el PUT, se informará del error sin perder el trabajo ni el reporte. Si falla el commit, se intentará eliminar únicamente el objeto recién creado; si falla esa compensación, se registrará el error para su futura reconciliación. No existe una transacción atómica entre PostgreSQL y el almacén. Mantendremos los límites actuales del SDK (60 s por llamada y 30 s por intento, documentados en DD-003), que no constituyen un SLO HTTP. El reintento manual requerirá que el trabajo siga autorizado. El borrado lógico ordinario no elimina el objeto del proveedor.
+Un fallo de PUT devuelve 503. Tras un rollback confirmado se intenta borrar exclusivamente la clave recién creada. Si falla la compensación se registra la clave opaca y se conserva el error original. Ante un resultado incierto se consulta la referencia en otra transacción y se conserva el objeto. El almacén y PostgreSQL tienen confirmaciones independientes. Los tiempos de espera del SDK no constituyen un SLO HTTP.
 
 ### 7.5. Seguridad
 
 Las fotografías actuales conservan sus permisos y congelación: titular y personal global según estado; coordinador vigente lee reportes `VALIDATED` de su departamento con redacción donde procede; técnico sin otro permiso no adquiere acceso a fotografías de ciudadanos por pertenecer a un departamento. Un marcador público nunca concede acceso.
 
-Para evidencias técnicas, propuesta de mínimo privilegio: `TECHNICIAN` solo lee y añade fotografías de trabajos con asignación activa a sí mismo o a un equipo al que pertenece de forma vigente. Operador/administrador y coordinador acceden según ámbito operativo y reglas F01. La baja lógica de una evidencia durante la ejecución se propone limitada a su autor autorizado y al personal con competencia expresa; bloquear escritura al finalizar el trabajo, sin habilitar acceso histórico indiscriminado al técnico anterior. La política exacta de estados, lectura histórica y baja se revisará con F01 antes de implementar. La autorización se comprueba en backend, no solo en la interfaz; no se otorgan permisos generales sobre reportes ajenos.
+El técnico elegible lee las fotografías de su trabajo activo y puede subirlas después de la aceptación. Puede retirar las propias mientras conserve esa competencia. ADMIN y coordinación competente pueden retirar durante el trabajo aceptado sin interés propio. OPERATOR tiene lectura. Personal global y coordinación conservan lectura histórica en su ámbito. La descarga revalida permiso y vigencia de la foto antes de responder. El técnico también puede consultar fotos de reportes validados del expediente activo con la autoría redactada.
 
 Mantener JPEG/PNG, 10 MiB de entrada y resultado, multipart 11 MiB, máximo 16 millones de píxeles y 8192 por lado, nombre de hasta 128 y descripción de hasta 300 puntos Unicode, firma y decodificación completa, saneamiento de EXIF/GPS. Aplicar las mismas reglas al nuevo flujo. No confundir saneamiento con anonimización de rostros/matrículas. Bucket privado, acceso autenticado por backend, credenciales fuera del código, logs sin imágenes, URLs o secretos. Registrar actor real, referencia de trabajo e incidencia, acción e instante, y conservar los eventos actuales de alta y baja de adjuntos. El contrato de los nuevos eventos se coordinará con [DD-009](DD-009-auditoría.md), que define su entrega asíncrona e idempotente. El acceso a auditoría no concede acceso al contenido de las fotografías.
 
@@ -200,46 +205,46 @@ Reutilizar [configuración](../../backend/.env.example) y [despliegue](../deploy
 | Reutilizar bucket/SDK                                  | Evita infraestructura adicional             | Compartir recursos y dimensionar carga          | No si se mantienen garantías de ADR-004/015                             |
 | Limitar acceso técnico a asignación propia o de equipo | Mínimo privilegio                           | Dependencia del flujo de trabajo y revocación   | Coordinar con ADR-009/010; registrar cambios relevantes de autorización |
 
-Los ADR-004 y ADR-015 continúan vigentes. Una vez aprobada e implementada la ampliación, actualizaremos DD-003 con un enlace a este diseño y el nuevo flujo.
+Los ADR-004 y ADR-015 continúan vigentes. DD-003 documenta las fotografías del reporte y remite a este diseño para las de ejecución.
 
 ## 9. Plan de implementación y migración
 
-1. Validar con el equipo y el cliente la continuidad de Neon y la ampliación a evidencias técnicas.
-2. Acordar con F01 recurso padre, autorización por asignación, estados de escritura, límite por trabajo y política de lectura histórica/baja. Registrar ADR si cambia una decisión arquitectónica.
-3. Diseñar contrato aditivo y migración Flyway de metadatos; reutilizar almacenamiento y saneamiento, probar regresión de reportes y nuevas carreras de asignación.
-4. Incorporar controles de fotos en la interfaz del trabajo técnico tras implementar el backend; no habilitarlos antes. Evaluar pruebas locales y cloud autorizadas; documentar resultados.
+1. El backend comparte proveedor y saneamiento con los reportes.
+2. La asignación delimita permisos y capacidad.
+3. V1 crea tablas separadas para los metadatos técnicos y los adjuntos ciudadanos.
+4. Queda pendiente integrar los controles de fotografía en el cliente de trabajo técnico y probarlos contra la API.
 5. Desplegar incrementalmente. Revertir la nueva ruta/interfaz si falla, conservar metadatos y objetos históricos, no destruir el bucket ni borrar datos para revertir. Definir reversión de esquema compatible antes de ejecutar migraciones.
 
-**Dependencias:** F01, ADR-009/010, DD-002, normalización de reportes (DD-006), S03 y publicación de acontecimientos (DD-009). **Impacto en versiones anteriores:** sin cambio del contrato de adjuntos de reportes ni traslado de imágenes existentes. La migración de proveedor no aplica al diseño elegido; una migración de esquema aditiva podrá ser necesaria para evidencias técnicas y se concretará al definir F01.
+**Dependencias:** F01, ADR-009/010, DD-002, normalización de reportes (DD-006), S03 y publicación de acontecimientos (DD-009). **Impacto en versiones anteriores:** sin cambio del contrato de adjuntos de reportes ni traslado de imágenes existentes. Flyway V1 crea la tabla de evidencias de trabajo y sus índices.
 
 ## 10. Estrategia de verificación y evaluación
 
 | Requisito      | Prueba/experimento                                                           | Entorno y datos                                                                                             | Métrica / umbral                                                                        | Evidencia esperada                                                      |
 | -------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| RF05           | Formato, dimensiones, tamaños, EXIF/GPS y corruptos                          | `ImageSanitizerTest`, imágenes sintéticas; ampliar al nuevo flujo                                           | Límites vigentes/propuestos iguales; rechazo de inválidas                               | CI y tests                                                              |
+| RF05           | Formato, dimensiones, tamaños, EXIF/GPS y corruptos                          | `ImageSanitizerTest`, imágenes sintéticas y flujo de trabajo en `ProcessingPostgresIT`                      | Rechazo de formatos y tamaños fuera de los límites compartidos                          | CI y tests                                                              |
 | RF02/RF06/RF13 | Técnico propio, equipo vigente, otro técnico, revocado, coordinador y global | Testcontainers, JWT, asignaciones sintéticas                                                                | 0 accesos o escrituras no autorizados; autor correcto                                   | Pruebas de integración nuevas y regresión `AttachmentServicePostgresIT` |
-| RF05/RQ-E1     | Subidas simultáneas y reasignación durante PUT                               | PostgreSQL + doble S3                                                                                       | ≤5 activas por reporte y, si se aprueba, trabajo; revocación revalidada                 | CI y trazas saneadas                                                    |
+| RF05/RQ-E1     | Subidas simultáneas y reasignación durante PUT                               | PostgreSQL + doble S3                                                                                       | Hasta cinco activas por reporte o asignación. Revocación comprobada al confirmar.       | CI y trazas saneadas                                                    |
 | RF26/RQ-E2     | Fallo de PUT, commit o compensación                                          | Doble S3 y PostgreSQL                                                                                       | Reporte/trabajo permanece; sin falso éxito; compensación intentada                      | Tests y logs                                                            |
 | O2/O4          | Reasociar reporte, finalizar trabajo y borrar lógicamente                    | Integración con datos sintéticos                                                                            | FK y objeto conservados; recurso inactivo no descargable; política histórica comprobada | Tests                                                                   |
 | RQ-E3          | Carga concurrente con imágenes de distintos tamaños                          | Entorno autorizado y datos sintéticos                                                                       | p95/p99, RAM y error; umbral nuevo pendiente                                            | Informe                                                                 |
 | RC-E1          | PUT/GET/DELETE compensatorio reales                                          | `NeonAttachmentStorageIT`, perfil `neon-storage`, `NEON_STORAGE_TEST_AUTHORIZED=true`, bucket no productivo | Bytes verificados y limpieza de claves temporales; acceso privado                       | Resultado fechado sin secretos                                          |
 
-Las pruebas locales y de CI permitirán verificar el dominio, el saneamiento, los contratos y los fallos simulados. Para comprobar la conectividad, los permisos efectivos del bucket, las cuotas, la latencia y el coste serán necesarias pruebas autorizadas contra el proveedor. Las pruebas ordinarias no utilizarán credenciales remotas. Véase [DD-003](DD-003-evidencias.md) y [desarrollo](../development.md#verificación-del-backend). Las pruebas de la ampliación todavía están pendientes.
+La suite local cubre saneamiento, autorización, límites concurrentes, revocación durante la transferencia y compensación. Emplea PostgreSQL/PostGIS y un doble del almacén. La conectividad, los permisos del bucket y las mediciones de latencia, cuotas y coste requieren un entorno remoto autorizado. [Pruebas del flujo técnico](../../backend/src/test/java/es/grupo18/urbanpulse/processing/ProcessingPostgresIT.java) · [Pruebas de compensación](../../backend/src/test/java/es/grupo18/urbanpulse/attachment/service/WorkEvidenceServiceTest.java).
 
 ## 11. Riesgos, hipótesis y cuestiones abiertas
 
-| ID  | Tipo      | Descripción                                                                          | Impacto                    | Acción y responsable propuesto                                                |
-| --- | --------- | ------------------------------------------------------------------------------------ | -------------------------- | ----------------------------------------------------------------------------- |
-| H-1 | Hipótesis | Neon sigue siendo suficiente para el volumen de fotografías de ciudadanos y técnicos | Coste/capacidad            | Backend/operación: verificar cuota, latencia y permisos en entorno autorizado |
-| R-1 | Riesgo    | Fallo de compensación o caída deja objetos huérfanos                                 | Coste/consistencia         | Responsable S03: conciliación controlada y métricas                           |
-| R-2 | Riesgo    | Borrado lógico conserva objetos con datos personales                                 | Privacidad                 | Equipo/seguridad: acordar retención y purgado fuera de este alcance           |
-| R-3 | Riesgo    | Cambio de asignación durante subida o descarga                                       | Privacidad                 | Responsable F01/backend: revalidación, bloqueo y pruebas de carrera           |
-| R-4 | Riesgo    | Saneamiento concurrente agota memoria                                                | Disponibilidad             | Operación: dimensionar y medir                                                |
-| Q-1 | Pregunta  | Recurso padre definitivo, estados de escritura, política de baja y acceso histórico  | Bloquea ampliación técnica | Responsable F01 y revisor: acordar antes de implementar                       |
-| Q-2 | Pregunta  | Confirmación del máximo de cinco por trabajo y nombre del modelo/contrato            | Alcance del nuevo flujo    | Equipo/backend: validar con diseño F01                                        |
-| Q-3 | Pregunta  | SLO, cuotas, costes y condiciones de tratamiento de datos                            | Evaluación                 | Operación/seguridad: verificar cuenta y documentación del proveedor           |
+| ID  | Tipo      | Descripción                                                                          | Impacto                                     | Acción y responsable propuesto                                                |
+| --- | --------- | ------------------------------------------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------- |
+| H-1 | Hipótesis | Neon sigue siendo suficiente para el volumen de fotografías de ciudadanos y técnicos | Coste/capacidad                             | Backend/operación: verificar cuota, latencia y permisos en entorno autorizado |
+| R-1 | Riesgo    | Fallo de compensación o caída deja objetos huérfanos                                 | Coste/consistencia                          | Responsable S03: conciliación controlada y métricas                           |
+| R-2 | Riesgo    | Borrado lógico conserva objetos con datos personales                                 | Privacidad                                  | Equipo/seguridad: acordar retención y purgado fuera de este alcance           |
+| R-3 | Riesgo    | Cambio de asignación durante subida o descarga                                       | Privacidad                                  | Responsable F01/backend: revalidación, bloqueo y pruebas de carrera           |
+| R-4 | Riesgo    | Saneamiento concurrente agota memoria                                                | Disponibilidad                              | Operación: dimensionar y medir                                                |
+| Q-1 | Resuelta  | Padre, escritura y lectura histórica                                                 | Asignación vigente y supervisión por ámbito | Secciones 7.2 y 7.5                                                           |
+| Q-2 | Resuelta  | Capacidad y modelo                                                                   | Cinco activas por asignación                | WorkEvidence                                                                  |
+| Q-3 | Pregunta  | SLO, cuotas, costes y condiciones de tratamiento de datos                            | Evaluación                                  | Operación/seguridad: verificar cuenta y documentación del proveedor           |
 
-La propuesta mantiene proveedor, formatos y borrado lógico. La migración se limita a los posibles cambios de esquema del nuevo flujo; no será necesario trasladar objetos.
+La incorporación de evidencias técnicas conserva proveedor, formatos y borrado lógico. Los objetos de los reportes mantienen su clave original.
 
 ## 12. Revisión y resultado
 

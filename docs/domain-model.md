@@ -1,10 +1,17 @@
 # Modelo de dominio UrbanPulse: diseño v1 y módulos implementados
 
-> La V1 consolidada separa reportes e incidencias y mantiene el catálogo PostGIS y las funciones del mapa provincial. La reasociación agrupa reportes en una incidencia y la derivación asigna el departamento responsable. El [roadmap](incidents-implementation-roadmap.md) recoge los requisitos RF01–RF26.
+> La migración inicial V1 contiene 23 tablas de dominio en `public` y una en `cartografia`, sin contar las de extensiones, Flyway o desarrollo. Incluye PostGIS y las funciones del mapa provincial. La [matriz de requisitos](pending.md#trazabilidad-de-requisitos) recoge la cobertura de RF01–RF26.
+
+## Ciclo de la incidencia
+
+1. **Registro y seguimiento.** El informante crea un [reporte geolocalizado](design-docs/DD-002-expediente.md) que abre una incidencia operativa. Puede adjuntar [fotografías privadas](design-docs/DD-008-almacenamiento-imagenes.md), consultar sus reportes y el historial y corregirlos mientras su estado lo permita. Identidad y los catálogos determinan los permisos y la clasificación disponible.
+2. **Revisión municipal.** El personal justifica sus decisiones, puede pedir información al informante y fija la prioridad manual. La reasociación conserva cada reporte y su identidad. La derivación incorpora el expediente a la bandeja del departamento responsable.
+3. **Trabajo y supervisión.** El departamento administra sus equipos y adscripciones históricas. Asigna el trabajo a un técnico o equipo, que puede aceptarlo, iniciarlo y resolverlo. La supervisión permite reabrir o cerrar la incidencia resuelta. El expediente conserva los destinatarios y el historial de cada asignación.
+4. **Contexto y seguimiento transversal.** El mapa provincial muestra la información autorizada y el catálogo urbano admite búsquedas independientes. El alta funciona aunque no estén disponibles los proveedores externos. Las fuentes, las notificaciones, los indicadores y la asistencia requieren [contratos y datos propios](pending.md#funcionalidad).
 
 ## 1. Fuentes y criterio de interpretación
 
-El dominio de UrbanPulse parte del [enunciado](../README.md), los [ADR](adr/README.md), el [diseño OpenAPI modular](api/README.md), las entidades JPA realmente presentes y sus migraciones SQL. El contrato actual de la API es `0.9.0`; `0.2.0` fue una versión inicial de diseño, no la versión vigente. Los modelos se mantienen de forma incremental, con un alcance deliberadamente reducido en cada tag.
+El dominio de UrbanPulse parte del [enunciado](../README.md), los [ADR](adr/README.md), el [diseño OpenAPI modular](api/README.md), las entidades JPA realmente presentes y sus migraciones SQL. El contrato actual de la API es `0.10.0`; `0.2.0` fue una versión inicial de diseño, no la versión vigente. Los modelos se mantienen de forma incremental, con un alcance deliberadamente reducido en cada tag.
 
 Una **entidad de dominio** expresa identidad y reglas de negocio; una **entidad JPA** representa persistencia efectivamente implementada y un **DTO** representa datos intercambiables de la API. No se deben confundir. Una clase puede figurar en el diagrama sin código Java ni tabla; el YAML puede definir rutas de diseño que todavía no responden en la aplicación.
 
@@ -14,7 +21,7 @@ Una **entidad de dominio** expresa identidad y reglas de negocio; una **entidad 
 - [Catálogo de clases simplificadas](diagrams/clases-simplificado.drawio): una página de clases, enums, embebidos y DTO, **sin líneas de relación UML por decisión de diseño**. Relaciones y claves se estudian en el ER; [SVG exportado](diagrams/images/clases-simplificado.svg).
 - [C4 contexto y contenedores](diagrams/README.md): arquitectura exterior y almacenamiento. Reflejan correo SMTP/Mailpit y solo fotografías en el alcance inicial.
 
-Las fuentes editables distinguen V1 inicial consolidada, el núcleo de Incidencias y las entidades conceptuales. El [inventario](diagrams/README.md) relaciona cada página editable con su exportación manual y describe la comprobación visual. [Seguimiento gráfico O04](pending.md#o04).
+Las fuentes editables distinguen la V1 consolidada y las entidades conceptuales. El [inventario](diagrams/README.md) relaciona cada página editable con su exportación manual y describe la comprobación visual. [Seguimiento gráfico O04](pending.md#o04).
 
 ## 3. Conceptos principales y estado
 
@@ -38,26 +45,36 @@ La relación implementada es **Category 0..N Incident; cada Incident tiene 0..1 
 
 ### 3.2. Identidad, roles y organización — parcialmente implementado
 
-| Concepto                       | Regla o responsabilidad                                                                                                                   | Estado                                                         |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `User`                         | Una cuenta por email normalizado; rol base `CITIZEN`, `emailVerified=false` al registrarse, `tokenVersion` y preferencias de notificación | JPA y V1 implementados                                         |
-| `Role`, `RoleCode`, `UserRole` | `CITIZEN`, `OPERATOR` y `ADMIN` globales; código de rol persistido y asociación compuesta, sin `Role.scope`                               | JPA y V1 implementados                                         |
-| `EmailVerification`            | Código de ocho dígitos protegido por HMAC, caducidad, intentos y limpieza de cuentas pendientes                                           | JPA y V1 implementados                                         |
-| `StaffInvitation`              | Autorización temporal ligada a email para obtener un rol; no concede permisos antes del canje                                             | JPA y V1 implementados                                         |
-| `Department`                   | Nombre y código únicos, descripción, estado y fechas                                                                                      | JPA, V1 y administración implementados; sin DELETE             |
-| `DepartmentMembership`         | Permiso departamental `TECHNICIAN` o `DEPARTMENT_COORDINATOR`, con inicio, fin opcional e historial                                       | JPA, V1 y ciclo interno de alta/baja; sin endpoint de retirada |
-| `Team`/`TeamMembership`        | Equipos estables e historial de pertenencias/adscripciones                                                                                | Solo diseño, sin tabla                                         |
-| `AuditEvent`                   | Evento administrativo con actor, recurso, instante, detalles y correlación opcional                                                       | JPA y V1, sin endpoint público                                 |
+| Concepto                       | Regla o responsabilidad                                                                                                                   | Estado                                              |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `User`                         | Una cuenta por email normalizado; rol base `CITIZEN`, `emailVerified=false` al registrarse, `tokenVersion` y preferencias de notificación | JPA y V1 implementados                              |
+| `Role`, `RoleCode`, `UserRole` | `CITIZEN`, `OPERATOR` y `ADMIN` globales; código de rol persistido y asociación compuesta, sin `Role.scope`                               | JPA y V1 implementados                              |
+| `EmailVerification`            | Código de ocho dígitos protegido por HMAC, caducidad, intentos y limpieza de cuentas pendientes                                           | JPA y V1 implementados                              |
+| `StaffInvitation`              | Autorización temporal ligada a email para obtener un rol; no concede permisos antes del canje                                             | JPA y V1 implementados                              |
+| `Department`                   | Nombre y código únicos, descripción, estado y fechas                                                                                      | JPA, V1 y administración implementados; sin DELETE  |
+| `DepartmentMembership`         | Permiso departamental `TECHNICIAN` o `DEPARTMENT_COORDINATOR`, con inicio, fin opcional e historial                                       | Alta interna y retirada administrativa por episodio |
+| `Team`/`TeamMembership`        | Equipos estables e historial de pertenencias/adscripciones                                                                                | Catálogo y adscripciones históricas en V1           |
+| `AuditEvent`                   | Evento administrativo con actor, recurso, instante, detalles y correlación opcional                                                       | JPA y V1, sin endpoint público                      |
 
 **Ámbitos y autorización:** `OPERATOR` actúa transversalmente en operaciones globales de revisión y prioridad; `ADMIN` es global. La coordinación vigente de un departamento activo permite leer sus expedientes y reportes validados. Una pertenencia técnica por sí sola no concede estas operaciones. Un usuario puede conservar `CITIZEN` y sumar permisos. Los roles globales vigentes se leen desde PostgreSQL en cada petición con JWT, que por sí solo **no** incorpora los permisos como fuente de verdad.
 
-### 3.3. Tramitación — primera fase operativa y evolución futura
+Un equipo conserva su departamento, incluso cuando se desactiva. La unicidad del código y del nombre comprende los equipos inactivos del mismo departamento. La desactivación conserva las adscripciones abiertas. Al reactivar, cada consulta recalcula la elegibilidad con la cuenta activa y verificada, el rol base, el episodio técnico vigente y el estado del departamento. Un equipo vacío puede figurar en el catálogo.
+
+La coordinación puede finalizar una adscripción al equipo. Solo ADMIN puede revocar el permiso departamental. La revocación registra al responsable y cierra en el mismo instante todas las adscripciones abiertas de ese episodio. Una asignación individual activa o un equipo con trabajo que se quedaría sin técnicos elegibles impiden la operación completa. Otro episodio del mismo titular conserva sus permisos. Un nuevo ingreso requiere nuevas adscripciones.
+
+Las consultas paginadas aplican los filtros antes del límite y del total en una transacción de lectura repetible. ADMIN y OPERATOR consultan el catálogo histórico. La coordinación lo consulta y administra dentro de su departamento activo. En un departamento inactivo solo se admite la retirada administrativa del permiso.
+
+### 3.3. Tramitación — revisión, distribución y ejecución
 
 `ReportStatus` admite `REPORTED`, `AWAITING_INFORMATION`, `VALIDATED` y `REJECTED`. El personal global puede revisar reportes ajenos. Cada solicitud solo admite una respuesta de su informante. La primera validación confirma una categoría activa. Las siguientes conservan la clasificación histórica.
 
-`IncidentStatus` comienza en `PENDING`. La derivación inicial lo cambia a `ASSIGNED_TO_DEPARTMENT`. Las fases siguientes reservan `WORK_ASSIGNED`, `IN_PROGRESS`, `RESOLVED` y `CLOSED`. La prioridad manual exige algún reporte validado. El interés propio se determina sobre todos los reportes del expediente, excluidos los rechazados. Cada decisión guarda nivel, justificación, fecha, actor y departamento responsable en ese instante.
+`IncidentStatus` comienza en `PENDING`. La derivación inicial lo cambia a `ASSIGNED_TO_DEPARTMENT`. La ejecución y supervisión utilizan `WORK_ASSIGNED`, `IN_PROGRESS`, `RESOLVED` y `CLOSED`. La prioridad manual exige algún reporte validado. El interés propio se determina sobre todos los reportes del expediente, excluidos los rechazados. Cada decisión guarda nivel, justificación, fecha, actor y departamento responsable en ese instante.
 
-La derivación y la transferencia conservan su historial en `DepartmentReferral`. La posterior `Assignment` representa trabajo de un equipo o técnico. La autorización para consultar coordenadas cartográficas es independiente del acceso al expediente completo.
+La derivación y la transferencia conservan su historial en `DepartmentReferral`. Cada `Assignment` conserva el destinatario histórico de cada trabajo, su aceptación y su finalización. Una clave foránea compuesta comprueba el equipo o episodio técnico y su departamento. Un índice único parcial permite un solo trabajo abierto por expediente. La transición de estado puede referenciar únicamente trabajos del propio expediente. La aceptación de un equipo vincula al trabajo y conserva su primer actor aunque salga del equipo. Cualquier miembro elegible puede iniciar y resolver. Una sustitución termina la fila anterior y crea otra sin aceptación. Solo se guarda una transición si cambia el estado. La primera distribución congela la prioridad y el departamento incluso después de retirar o reabrir.
+
+La resolución finaliza el trabajo y establece `resolvedAt`. Los reportes tardíos pueden revisarse hasta el cierre. La reapertura limpia la fecha vigente y conserva todas las resoluciones en el historial. El cierre exige revisión completa y un supervisor distinto del último resolutor. La desactivación de cuenta invalida sus tokens y retira los trabajos que quedarían sin ejecutor. Reactivar conserva los episodios abiertos, sin recuperar asignaciones terminadas.
+
+La autorización para consultar coordenadas cartográficas es independiente del acceso al expediente completo.
 
 ### 3.4. Territorio y contexto urbano — persistencia parcial
 
@@ -97,4 +114,6 @@ La reasociación modifica la FK del reporte y su fecha de incorporación en una 
 
 ## Referencias entre modelo y contrato
 
-El modelo lógico distingue derivación a un departamento de asignación de trabajo a un equipo o técnico. Las restricciones de aceptación, exclusividad y finalización que todavía son de diseño se trazan en [ADR-010](adr/ADR-010-ciclo-vida-y-asignaciones.md). En la API, un DTO de lectura puede agregar entidades, omitir actores o reservar un campo opcional para una fase posterior. La presencia de un tipo en OpenAPI no crea una tabla ni concede autorización. [Contrato HTTP](api/README.md) · [Registro de pendientes](pending.md).
+El modelo lógico distingue derivación a un departamento de asignación de trabajo a un equipo o técnico. Las restricciones de aceptación, exclusividad y finalización se trazan en [ADR-010](adr/ADR-010-ciclo-vida-y-asignaciones.md). En la API, un DTO de lectura puede agregar entidades, omitir actores o reservar un campo opcional para una fase posterior. La presencia de un tipo en OpenAPI no crea una tabla ni concede autorización. [Contrato HTTP](api/README.md) · [Registro de pendientes](pending.md).
+
+Un comentario pertenece al expediente y conserva autor, texto, visibilidad e instante. Si se traslada su único reporte, el expediente de origen se archiva para conservar el comentario. Una evidencia técnica pertenece a la asignación histórica y conserva su autor y los datos de baja lógica. Cada asignación admite hasta cinco fotos activas, con un límite independiente del aplicado a cada reporte ciudadano. La resolución puede registrarse aunque no se haya aportado una fotografía.

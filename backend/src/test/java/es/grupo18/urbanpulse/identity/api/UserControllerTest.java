@@ -206,7 +206,8 @@ class UserControllerTest {
         UserDTO inactive = new UserDTO(otherId, "Administrador", "admin@example.org", true, false, Instant.now(),
                 Set.of(RoleCode.CITIZEN, RoleCode.ADMIN), List.of());
 
-        when(userService.updateUser(eq(otherId), any(AdminUpdateUserRequest.class))).thenReturn(inactive);
+        when(userService.updateUser(eq(id), eq(0L), eq(otherId), any(AdminUpdateUserRequest.class)))
+                .thenReturn(inactive);
 
         mvc.perform(patch("/api/v1/users/" + otherId).header("Authorization", bearer())
                 .contentType(MediaType.APPLICATION_JSON).content("""
@@ -215,7 +216,7 @@ class UserControllerTest {
                         }
                         """)).andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
 
-        verify(userService).updateUser(otherId, new AdminUpdateUserRequest(false));
+        verify(userService).updateUser(id, 0L, otherId, new AdminUpdateUserRequest(false));
     }
 
     @Test
@@ -352,7 +353,7 @@ class UserControllerTest {
     @Test
     void returnsLastAdministratorConflictAndNeverCachesUserDetails() throws Exception {
         state(RoleCode.CITIZEN, RoleCode.ADMIN);
-        when(userService.updateUser(eq(otherId), any())).thenThrow(
+        when(userService.updateUser(eq(id), eq(0L), eq(otherId), any())).thenThrow(
                 new es.grupo18.urbanpulse.shared.error.ApiException(org.springframework.http.HttpStatus.CONFLICT,
                         "LAST_ACTIVE_ADMIN", "Debe permanecer un administrador."));
         mvc.perform(patch("/api/v1/users/" + otherId).header("Authorization", bearer())

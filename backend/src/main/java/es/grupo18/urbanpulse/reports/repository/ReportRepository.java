@@ -56,6 +56,7 @@ public interface ReportRepository extends JpaRepository<Report, UUID>, JpaSpecif
 
     /**
      * Lee la identidad del padre antes del bloqueo para poder comprobarla de nuevo después de la espera.
+     *
      * @param id reporte a modificar
      * @return referencia escalar sin precargar entidades
      */
@@ -64,6 +65,7 @@ public interface ReportRepository extends JpaRepository<Report, UUID>, JpaSpecif
 
     /**
      * Comprueba si el expediente ya tiene un reporte en el estado indicado.
+     *
      * @param incidentId expediente bloqueado
      * @param status     estado buscado
      * @return si hay algún miembro en ese estado
@@ -71,7 +73,20 @@ public interface ReportRepository extends JpaRepository<Report, UUID>, JpaSpecif
     boolean existsByIncident_IdAndStatus(UUID incidentId, ReportStatus status);
 
     /**
+     * Comprueba en una sola consulta si queda algún reporte por revisar antes de derivar o cerrar.
+     *
+     * @param incidentId expediente bloqueado
+     * @return true si hay un reporte recibido o en espera de información
+     */
+    @Query(value = """
+            select exists(select from reports where incident_id=:incidentId
+                and status in ('REPORTED','AWAITING_INFORMATION'))
+            """, nativeQuery = true)
+    boolean hasPendingReviews(UUID incidentId);
+
+    /**
      * Detecta conflictos de interés por titularidad en los estados computables.
+     *
      * @param incidentId expediente
      * @param reporterId actor
      * @param status     estado excluido

@@ -1,7 +1,7 @@
 package es.grupo18.urbanpulse.organization.service;
 
 import java.util.List;
-import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -11,9 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import org.hibernate.exception.ConstraintViolationException;
 
+import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.organization.dto.CreateDepartmentRequest;
 import es.grupo18.urbanpulse.organization.dto.DepartmentResponse;
 import es.grupo18.urbanpulse.organization.dto.PatchDepartmentRequest;
+import es.grupo18.urbanpulse.organization.model.CatalogFields;
 import es.grupo18.urbanpulse.organization.model.Department;
 import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
 
@@ -24,13 +26,16 @@ import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
 public class DepartmentService {
 
     private final DepartmentRepository departmentRepository;
+    private final UserRepository users;
 
     /**
      * Configura la persistencia compartida con Invitaciones.
      *
+     * @param users                bloqueo transaccional de organización
      * @param departmentRepository repositorio único de departamentos
      */
-    public DepartmentService(DepartmentRepository departmentRepository) {
+    public DepartmentService(DepartmentRepository departmentRepository, UserRepository users) {
+        this.users = users;
         this.departmentRepository = departmentRepository;
     }
 
@@ -66,12 +71,10 @@ public class DepartmentService {
      */
     @Transactional
     public DepartmentResponse create(CreateDepartmentRequest request) {
-        String name = normalizeName(request.name());
-        String code = normalizeCode(request.code());
-        assertUnique(name, code, null);
+        var fields = fields(request.name(), request.code(), request.description());
+        assertUnique(fields.name(), fields.code(), null);
 
-        Department department = new Department(name, code, request.description(),
-                request.active() == null || request.active());
+        Department department = new Department(fields, request.active() == null || request.active());
         return persist(department);
     }
 
@@ -87,17 +90,19 @@ public class DepartmentService {
      */
     @Transactional
     public DepartmentResponse patch(UUID id, PatchDepartmentRequest request) {
+        if (request.active() != null) {
+            users.lockAccountAdministration();
+        }
         Department department = departmentRepository.findForUpdate(id)
                 .orElseThrow(() -> new DepartmentNotFoundException(id));
-        String name = request.name() == null ? department.getName() : normalizeName(request.name());
-        String code = request.code() == null ? department.getCode() : normalizeCode(request.code());
-        assertUnique(name, code, id);
+        var fields = fields(Objects.requireNonNullElse(request.name(), department.getName()),
+                Objects.requireNonNullElse(request.code(), department.getCode()),
+                request.description() == null ? department.getDescription() : request.description());
+        assertUnique(fields.name(), fields.code(), id);
 
-        department.setName(name);
-        department.setCode(code);
-        if (request.description() != null) {
-            department.setDescription(request.description());
-        }
+        department.setName(fields.name());
+        department.setCode(fields.code());
+        department.setDescription(fields.description());
         if (request.active() != null) {
             if (!request.active() && department.isActive() && departmentRepository.hasOpenIncidents(id)) {
                 throw new es.grupo18.urbanpulse.shared.error.ApiException(org.springframework.http.HttpStatus.CONFLICT,
@@ -165,30 +170,13 @@ public class DepartmentService {
         }
     }
 
-    /**
-     * Recorta los extremos sin alterar espacios interiores; admite de 2 a 120 puntos de código Unicode.
-     *
-     * @param name nombre no nulo validado en la entrada
-     * @return nombre normalizado
-     * @throws InvalidDepartmentException si la longitud tras trim no es válida
-     */
-    private String normalizeName(String name) {
-        String normalized = name.trim();
-        int length = normalized.codePointCount(0, normalized.length());
-        if (length < 2 || length > 120) {
-            throw new InvalidDepartmentException("El nombre debe contener entre 2 y 120 caracteres");
+    /** Aplica las reglas comunes de catálogo y conserva el error público del departamento. */
+    private static CatalogFields fields(String name, String code, String description) {
+        try {
+            return new CatalogFields(name, code, description);
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidDepartmentException(ex.getMessage());
         }
-        return normalized;
-    }
-
-    /**
-     * Canonicaliza el código sin depender del locale del servidor.
-     *
-     * @param code código no nulo validado en la entrada
-     * @return código recortado y en mayúsculas con Locale.ROOT
-     */
-    private String normalizeCode(String code) {
-        return code.trim().toUpperCase(Locale.ROOT);
     }
 
     /**

@@ -4,12 +4,15 @@ Registro de cambios relevantes de UrbanPulse, inspirado en [Keep a Changelog](ht
 
 ## Sin publicar
 
+- Audit Service consume mensajes sintéticos mediante RabbitMQ, conserva los eventos en PostgreSQL y delega la autorización por REST. El historial delegado aplica los permisos de trabajo técnico vigentes. La publicación desde el backend y la sustitución del historial local quedan pendientes. [Alcance](audit-service/README.md).
+
 - Los avisos ciudadanos se registran y revisan en `/reports`. Cada alta abre una incidencia operativa con identidad, ubicación y versión propias. La prioridad y la clasificación común corresponden al expediente.
 - Las evidencias y el historial individual utilizan el ID del reporte. El mapa publica un único punto por expediente con la precisión autorizada. La confirmación de un duplicado traslada el reporte y conserva el origen si tiene historial operativo.
 - Las incidencias admiten derivación y transferencia antes de distribuir trabajo. La coordinación vigente permite consultar reportes validados y modificar la prioridad en el departamento responsable.
-- La API 0.9.0 publica 55 operaciones bajo /api/v1. El cambio de contrato requiere adaptar el cliente Expo y los escenarios en línea de k6. [API](docs/api/README.md) · [Modelo](docs/domain-model.md).
-- Corrección de la coherencia temporal de los agregados mediante BusinessTime, conservando las versiones independientes y las garantías de concurrencia.
-- Documentación, fuentes .drawio y exportaciones SVG sincronizadas con el nuevo modelo. Regresión completa del backend: 455 pruebas Java superadas y cuatro trabajos equivalentes a CI local completados correctamente.
+- La API 0.10.0 publica 83 operaciones bajo /api/v1. El cambio de contrato requiere adaptar el cliente Expo y los escenarios en línea de k6. [API](docs/api/README.md) · [Modelo](docs/domain-model.md).
+- Las asignaciones y las bajas respetan las fechas de las pertenencias que habilitan el trabajo. Si el reloj retrocede, la prioridad y la derivación siguen quedando después de los comentarios ya publicados.
+- La migración inicial V1 incluye equipos y adscripciones históricas, asignaciones, comentarios y evidencias de trabajo. El mapa y el seguimiento aplican el ámbito técnico vigente. La revisión de un reporte sigue su propio ciclo.
+- La aceptación colectiva permite que otro miembro vigente complete el trabajo. La supervisión puede retirarlo, reabrir una incidencia resuelta o cerrarla tras revisar los reportes tardíos.
 
 ## 2026-11-17 — Catálogo consultable de Contexto Urbano
 

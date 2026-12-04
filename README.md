@@ -1,6 +1,6 @@
 # UrbanPulse
 
-UrbanPulse permite comunicar problemas urbanos y seguir su tramitación municipal. Cada reporte ciudadano conserva sus datos, fotografías y revisiones. La incidencia agrupa los reportes del mismo problema y conserva la ubicación operativa y la prioridad. El backend ofrece también identidad, catálogos, Mapas y consulta de activos urbanos. El cliente Expo y los escenarios k6 requieren adaptación al contrato de reportes.
+UrbanPulse permite comunicar problemas urbanos y seguir su tramitación municipal. Cada reporte ciudadano conserva sus datos, fotografías y revisiones. La incidencia agrupa los reportes del mismo problema y conserva la ubicación operativa y la prioridad. La API permite asignar tareas, aceptar el trabajo, documentar la ejecución y verificar el cierre. El backend ofrece también identidad, catálogos, Mapas y consulta de activos urbanos. El cliente Expo y los escenarios k6 requieren adaptación al contrato de reportes.
 
 ## Desarrollo local
 
@@ -11,5 +11,5 @@ Desde la raíz, prepara las variables privadas del backend y el cliente según l
 El [microservicio de auditoría independiente](audit-service/README.md) tiene su propio `compose.audit.yaml`, contratos y pruebas. Esta primera entrega funciona con mensajes sintéticos y un doble HTTP de autorización en Compose. El backend ya ofrece el contrato interno de autenticación y contexto; la publicación de negocio y el frontend siguen pendientes.
 
 - [Documentación](docs/README.md) y [contrato API](docs/api/README.md).
-- [Requisitos y primera entrega funcional](docs/incidents-implementation-roadmap.md) y [pendientes](docs/pending.md).
+- [Cobertura de RF01–RF26](docs/pending.md#trazabilidad-de-requisitos) y [pendientes](docs/pending.md).
 - [Contribución](CONTRIBUTING.md), [seguridad](SECURITY.md) e [historial de cambios](CHANGELOG.md).

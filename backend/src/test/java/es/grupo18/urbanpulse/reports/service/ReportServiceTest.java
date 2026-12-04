@@ -58,6 +58,7 @@ class ReportServiceTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final ReportService service = new ReportService(parents, reports, new ReportAccess(reports, parents),
             new IncidentAccess(users, parents), categories, audit,
+            mock(es.grupo18.urbanpulse.reports.repository.TrackingRepository.class),
             Clock.fixed(Instant.parse("2026-11-05T10:00:00Z"), ZoneOffset.UTC), mapper,
             org.mockito.Mockito.mock(jakarta.persistence.EntityManager.class));
 

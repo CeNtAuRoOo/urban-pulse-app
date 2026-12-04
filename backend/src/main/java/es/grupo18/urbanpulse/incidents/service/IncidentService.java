@@ -2,13 +2,17 @@ package es.grupo18.urbanpulse.incidents.service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +22,7 @@ import es.grupo18.urbanpulse.categories.model.Category;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.incidents.dto.CoordinatesDTO;
 import es.grupo18.urbanpulse.incidents.dto.IncidentDTO;
+import es.grupo18.urbanpulse.incidents.dto.IncidentDTO.CurrentAssignment;
 import es.grupo18.urbanpulse.incidents.dto.IncidentPageDTO;
 import es.grupo18.urbanpulse.incidents.dto.LocationDTO;
 import es.grupo18.urbanpulse.incidents.model.Incident;
@@ -29,7 +34,7 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 
 /**
- * Casos de uso del núcleo; permisos, cambios y auditoría se resuelven en la transacción.
+ * Consulta el detalle y las bandejas de expedientes con los permisos vigentes en la misma instantánea.
  */
 @Service
 @RequiredArgsConstructor
@@ -37,6 +42,7 @@ public class IncidentService {
 
     private final IncidentRepository incidents;
     private final IncidentAccess access;
+    private final JdbcClient sql;
 
     /**
      * Consulta solo tras revalidar cuenta y visibilidad.
@@ -45,12 +51,13 @@ public class IncidentService {
      * @param tokenVersion versión JWT
      * @param id           incidencia
      * @return detalle mínimo autorizado
-     * @throws ApiException 404 indistinguible para inexistencia o falta de titularidad
+     * @throws ApiException 404 si el expediente no existe o la cuenta carece de ámbito operativo
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public IncidentDTO get(UUID actor, long tokenVersion, UUID id) {
         User user = account(actor, tokenVersion, false);
-        return detail(access.operational(user, id, false), isStaff(user));
+        var parent = access.visible(user, id, false);
+        return detail(parent, isStaff(user), summaries(List.of(id)).get(id));
     }
 
     /**
@@ -139,10 +146,55 @@ public class IncidentService {
         var keys = incidents.directory(actor, departmental, departmentId, unassigned, complete, ready,
                 status == null ? null : status.name(), priority == null ? null : priority.name(), categoryId,
                 createdFrom, createdTo, sort == null ? "" : sort, PageRequest.of(page - 1, pageSize));
+        return page(keys, !departmental);
+    }
+
+    /**
+     * Bandeja estrictamente técnica, incluso para cuentas con roles globales.
+     *
+     * @param actor      cuenta autenticada
+     * @param version    versión de seguridad
+     * @param page       número de página desde uno
+     * @param size       máximo de filas
+     * @param department departamento responsable
+     * @param status     estado opcional
+     * @param priority   prioridad opcional
+     * @param accepted   filtro de aceptación
+     * @param sort       orden de prioridad
+     * @return página limitada al ámbito técnico
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public IncidentPageDTO assigned(UUID actor, long version, int page, int size, UUID department,
+            IncidentStatus status, IncidentPriority priority, Boolean accepted, String sort) {
+        account(actor, version, false);
+        PageMetadata.validate(page, size);
+        if (sort != null && !List.of("priority,asc", "priority,desc").contains(sort))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Orden no admitido.");
+        return page(incidents.assigned(actor, department, status == null ? null : status.name(),
+                priority == null ? null : priority.name(), accepted, sort == null ? "" : sort,
+                PageRequest.of(page - 1, size)), false);
+    }
+
+    /** Carga todos los resúmenes de una página sin recuperar motivos ni actores. */
+    private Map<UUID, CurrentAssignment> summaries(List<UUID> keys) {
+        if (keys.isEmpty())
+            return Map.of();
+        return sql.sql("""
+                select id,incident_id,team_id,department_membership_id,assigned_at,accepted_at,
+                       accepted_at is not null as accepted
+                from assignments where incident_id in (:ids) and ended_at is null
+                """).param("ids", keys).query(CurrentAssignment.class).list().stream()
+                .collect(Collectors.toMap(a -> java.util.Objects.requireNonNull(a).incidentId(), Function.identity()));
+    }
+
+    /** Conserva el orden SQL de las claves al combinar las dos cargas por lote. */
+    private IncidentPageDTO page(Page<UUID> keys, boolean global) {
+        var work = summaries(keys.getContent());
         var rows = new java.util.HashMap<UUID, Incident>();
         if (keys.hasContent())
             incidents.findByIdIn(keys.getContent()).forEach(i -> rows.put(i.getId(), i));
-        return new IncidentPageDTO(keys.map(id -> detail(rows.get(id), !departmental)).getContent(), metadata(keys));
+        return new IncidentPageDTO(keys.map(id -> detail(rows.get(id), global, work.get(id))).getContent(),
+                metadata(keys));
     }
 
     /**
@@ -171,11 +223,16 @@ public class IncidentService {
      * @return expediente con sus recuentos autorizados
      */
     public static IncidentDTO detail(Incident i, boolean global) {
+        return detail(i, global, null);
+    }
+
+    /** Proyección sin datos de los informantes. */
+    private static IncidentDTO detail(Incident i, boolean global, CurrentAssignment work) {
         var d = i.getAssignedDepartment();
         return new IncidentDTO(i.getId(), "Incidencia " + i.getId(), global ? i.getReportCount() : null,
                 i.getValidatedReportCount(), category(i.getCategory()), location(i), i.getStatus(), i.getPriority(),
                 DepartmentSummaryDTO.from(d), i.getCreatedAt(), i.getUpdatedAt(), i.getResolvedAt(), i.getClosedAt(),
-                i.getVersion());
+                i.getVersion(), work);
     }
 
     /** @return contrato existente de Category, conservando description:null */

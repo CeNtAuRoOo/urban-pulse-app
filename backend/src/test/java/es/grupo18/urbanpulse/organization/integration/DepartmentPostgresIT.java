@@ -165,7 +165,7 @@ class DepartmentPostgresIT {
     @Test
     void migratesInitialSchemaAndRoundTripsLifecycle() {
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(1);
+                .isOne();
         assertThat(jdbc.queryForObject(
                 "select count(*) from departments where id in ('0199f6de-0001-7000-8000-000000000001', '0199f6de-0002-7000-8000-000000000002', '0199f6de-0003-7000-8000-000000000003')",
                 Integer.class)).isZero();

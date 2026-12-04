@@ -3,6 +3,7 @@ package es.grupo18.urbanpulse.processing.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -29,6 +30,7 @@ import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.incidents.dto.IncidentDTO;
 import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
+import es.grupo18.urbanpulse.incidents.repository.IncidentRepository;
 import es.grupo18.urbanpulse.incidents.service.IncidentAccess;
 import es.grupo18.urbanpulse.incidents.service.IncidentService;
 import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
@@ -58,6 +60,7 @@ import es.grupo18.urbanpulse.processing.repository.PriorityDecisionRepository;
 import es.grupo18.urbanpulse.processing.repository.ReportInformationResponseRepository;
 import es.grupo18.urbanpulse.processing.repository.ReportReviewRepository;
 import es.grupo18.urbanpulse.processing.repository.ReportStatusChangeRepository;
+import es.grupo18.urbanpulse.processing.repository.WorkHistoryRepository;
 import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.repository.ReportRepository;
@@ -77,6 +80,7 @@ public class ProcessingService {
     /** Autorización común y bloqueos coordinados con Evidencias. */
     private final ReportAccess access;
     private final IncidentAccess incidentAccess;
+    private final IncidentRepository incidents;
     private final EntityManager entities;
 
     /** Agregado versionado. */
@@ -103,6 +107,7 @@ public class ProcessingService {
     /** Reloj inyectado. */
     private final DepartmentReferralRepository referrals;
     private final DepartmentRepository departments;
+    private final WorkHistoryRepository workHistory;
     private final Clock clock;
 
     /**
@@ -212,7 +217,7 @@ public class ProcessingService {
      *
      * @param actor        sujeto JWT
      * @param tokenVersion versión JWT
-     * @param id           incidencia pendiente de derivación
+     * @param id           expediente pendiente o derivado sin historial de trabajo
      * @param request      nivel, justificación y versión
      * @return decisión interna
      * @throws ApiException acceso inválido, 409 por estado/versión/nivel o 422 por texto
@@ -220,16 +225,17 @@ public class ProcessingService {
     @Transactional
     public PriorityDecisionDTO prioritize(UUID actor, long tokenVersion, UUID id, PriorityRequest request) {
         User user = incidentAccess.account(actor, tokenVersion, true);
-        Incident incident = incidentAccess.operational(user, id, true);
+        Incident incident = incidentAccess.visible(user, id, true);
         if (incident.getStatus() == IncidentStatus.ASSIGNED_TO_DEPARTMENT) {
             if (!user.globalRoles().contains(RoleCode.ADMIN) && !incidentAccess.coordinates(user, incident)) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN",
                         "Sin competencia de prioridad departamental.");
             }
-        } else {
+        } else if (incident.getStatus() == IncidentStatus.PENDING || !incidentAccess.coordinates(user, incident)) {
             staff(user);
         }
         expected(incident.getVersion(), request.expectedIncidentVersion());
+        incidentAccess.requireUndistributed(id);
         if (request.priority() == null)
             throw invalid("La prioridad es obligatoria.");
         if (reports.existsByIncident_IdAndReporter_IdAndStatusNot(id, actor, ReportStatus.REJECTED)) {
@@ -238,7 +244,7 @@ public class ProcessingService {
         if (!reports.existsByIncident_IdAndStatus(id, ReportStatus.VALIDATED)) {
             throw conflict("VALIDATED_REPORT_REQUIRED");
         }
-        Instant at = BusinessTime.after(clock.instant(), incident.getUpdatedAt());
+        Instant at = BusinessTime.after(clock.instant(), incidents.latestWorkActivity(List.of(id)));
         var decision = new PriorityDecision(incident, user, request.priority(), PrioritySource.MANUAL,
                 request.justification(), at);
         incident.prioritize(request.priority(), at);
@@ -263,9 +269,10 @@ public class ProcessingService {
     @Transactional
     public IncidentDTO refer(UUID actor, long version, UUID id, ReferralRequest request) {
         User user = incidentAccess.account(actor, version, true);
-        Incident incident = incidentAccess.operational(user, id, true);
+        Incident incident = incidentAccess.visible(user, id, true);
         staff(user);
         expected(incident.getVersion(), request.getExpectedIncidentVersion());
+        incidentAccess.requireUndistributed(id);
         if (reports.existsByIncident_IdAndReporter_IdAndStatusNot(id, actor, ReportStatus.REJECTED)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "SELF_REFERRAL_FORBIDDEN", "Existe un reporte propio activo.");
         }
@@ -276,8 +283,7 @@ public class ProcessingService {
         Category category = incident.getCategory();
         if (initial) {
             if (incident.getPriority() == null || incident.getValidatedReportCount() == 0
-                    || reports.existsByIncident_IdAndStatus(id, ReportStatus.REPORTED)
-                    || reports.existsByIncident_IdAndStatus(id, ReportStatus.AWAITING_INFORMATION)) {
+                    || reports.hasPendingReviews(id)) {
                 throw conflict("INCIDENT_NOT_READY");
             }
             UUID key = request.isCategoryPresent() ? request.getCategoryId()
@@ -301,17 +307,12 @@ public class ProcessingService {
             throw invalid("Departamento de destino no disponible.");
         }
         if (initial || !target.getId().equals(incident.getAssignedDepartment().getId())) {
-            Instant at = BusinessTime.after(clock.instant(), incident.getUpdatedAt());
+            Instant at = BusinessTime.after(clock.instant(), incidents.latestWorkActivity(List.of(id)));
             referrals.save(new DepartmentReferral(incident, target, category, user, reason, at));
             incident.refer(target, category, at);
             flush();
             if (initial) {
-                entities.createNativeQuery(
-                        """
-                                insert into incident_status_changes(incident_id,changed_by_user_id,from_status,to_status,changed_at)
-                                values(:id,:actor,'PENDING','ASSIGNED_TO_DEPARTMENT',:at)
-                                """)
-                        .setParameter("id", id).setParameter("actor", actor).setParameter("at", at).executeUpdate();
+                workHistory.referred(id, actor, at);
             }
         }
         return IncidentService.detail(incident, true);
@@ -555,7 +556,7 @@ public class ProcessingService {
      */
     private Instant now(Report report) {
         return BusinessTime.after(clock.instant(), report.getUpdatedAt(), report.getAssociatedAt(),
-                report.getIncident().getUpdatedAt());
+                incidents.latestWorkActivity(List.of(report.getIncident().getId())));
     }
 
     /**

@@ -42,6 +42,7 @@ public class UserService {
      * Repositorio utilizado para consultar y modificar los usuarios almacenados en la base de datos.
      */
     private final UserRepository users;
+    private final AccountWork work;
 
     /**
      * Repositorio utilizado para recuperar las pertenencias departamentales activas e históricas de uno o varios
@@ -104,6 +105,8 @@ public class UserService {
      * Actualiza el estado de actividad de un usuario. Esta operación está destinada a la administración de cuentas.
      * Serializa las bajas y protege al último ADMIN activo y verificado, incluso en autodesactivación.
      *
+     * @param actor   administrador que solicita el cambio
+     * @param token   versión de seguridad de su sesión
      * @param userId  identificador del usuario que se desea modificar
      * @param request datos recibidos para actualizar el estado de la cuenta
      * @return DTO con los datos actualizados, roles globales y pertenencias departamentales
@@ -111,9 +114,13 @@ public class UserService {
      * @throws ApiException            si la baja dejaría la API sin administradores disponibles
      */
     @Transactional
-    public UserDTO updateUser(UUID userId, AdminUpdateUserRequest request) {
+    public UserDTO updateUser(UUID actor, long token, UUID userId, AdminUpdateUserRequest request) {
 
         users.lockAccountAdministration();
+        users.lockAdministrationPair(actor, userId);
+        var admin = es.grupo18.urbanpulse.shared.security.AccountAccess.account(users, actor, token, false);
+        if (!admin.globalRoles().contains(RoleCode.ADMIN))
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Se requiere administración global.");
         User user = users.findForEmailVerification(userId)
                 .orElseThrow(() -> new EntityNotFoundException("Usuario no encontrado."));
 
@@ -122,7 +129,10 @@ public class UserService {
             throw new ApiException(HttpStatus.CONFLICT, "LAST_ACTIVE_ADMIN",
                     "Debe permanecer al menos un administrador activo con correo verificado.");
         }
-        user.setActive(request.active());
+        if (user.isActive() && !request.active())
+            user.deactivate(work.withdraw(actor, userId, user.getUpdatedAt()));
+        else if (!user.isActive() && request.active())
+            user.reactivate();
 
         return toUserDTO(user);
     }

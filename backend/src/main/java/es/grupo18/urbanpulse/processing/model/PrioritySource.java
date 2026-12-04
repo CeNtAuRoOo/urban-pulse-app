@@ -1,9 +1,12 @@
 package es.grupo18.urbanpulse.processing.model;
 
 /**
- * Procedencia de una decisión; esta fase solo crea MANUAL.
+ * Procedencia de la decisión de prioridad registrada en el expediente.
  */
 public enum PrioritySource {
 
-    MANUAL, ASSISTED
+    /** Decisión justificada por el personal municipal competente. */
+    MANUAL,
+    /** Valor reservado en el esquema para decisiones asistidas. */
+    ASSISTED
 }

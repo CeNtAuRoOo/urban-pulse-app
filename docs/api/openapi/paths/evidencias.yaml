@@ -90,7 +90,7 @@
     tags:
       - Evidencias
     summary: Listar fotografías de una incidencia
-    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Colección sin paginación de hasta cinco activas, orden createdAt DESC e id DESC; no existe listado global. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Colección sin paginación de hasta cinco activas, orden createdAt DESC e id DESC; no existe listado global. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada."
     operationId: getReportsReportIdAttachments
     x-implementation: implemented
     x-roles:
@@ -98,6 +98,7 @@
       - OPERATOR
       - ADMIN
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     security:
       - BearerAuth: []
     parameters:
@@ -136,7 +137,7 @@
     tags:
       - Evidencias
     summary: Consultar metadatos de fotografía
-    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada."
     operationId: getReportsReportIdAttachmentsAttachmentId
     x-implementation: implemented
     x-roles:
@@ -144,6 +145,7 @@
       - OPERATOR
       - ADMIN
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     security:
       - BearerAuth: []
     parameters:
@@ -227,7 +229,7 @@
     tags:
       - Evidencias
     summary: Descargar fotografía privada
-    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Entrega el binario saneado desde el backend, sin URLs S3 públicas ni claves de almacenamiento. Descarga acotada a 10 MiB en memoria. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Se permite cualquier estado sin modificarlo. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Entrega el binario saneado desde el backend, sin URLs S3 públicas ni claves de almacenamiento. Descarga acotada a 10 MiB en memoria. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada."
     operationId: getReportsReportIdAttachmentsAttachmentIdContent
     x-implementation: implemented
     x-roles:
@@ -235,6 +237,7 @@
       - OPERATOR
       - ADMIN
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     security:
       - BearerAuth: []
     parameters:
@@ -282,3 +285,154 @@
         $ref: ../components/responses.yaml#/InternalError
       "503":
         $ref: ../components/responses.yaml#/ServiceUnavailable
+
+/incidents/{incidentId}/assignments/{assignmentId}/attachments:
+  post:
+    tags: [Evidencias]
+    operationId: postWorkEvidence
+    summary: Adjuntar fotografía técnica
+    description: >-
+      Solo un técnico elegible del trabajo activo aceptado. Máximo cinco fotos activas. Multipart de hasta 11 MiB, imagen de hasta 10 MiB antes y después de sanear. El MIME específico debe coincidir con la firma. Se revalidan permisos y plaza al confirmar. Si se pierde la respuesta conviene consultar la colección antes de reintentar.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [file]
+            additionalProperties: false
+            properties:
+              file: { type: string, format: binary, description: JPEG o PNG de hasta 10 MiB. }
+              description: { type: string, maxLength: 300 }
+    responses:
+      "201":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+          Location: { description: Ruta del hecho bajo su padre., schema: { type: string } }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/evidencias.yaml#/WorkEvidence" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/PayloadTooLarge" }
+      "422": { $ref: "../components/responses.yaml#/ValidationError" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  get:
+    tags: [Evidencias]
+    operationId: listWorkEvidence
+    summary: Listar fotografías técnicas
+    description: >-
+      Personal global y coordinación vigente consultan fotos activas de trabajos históricos. El técnico elegible solo consulta la asignación actual. Orden descendente por creación y UUID.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+        content:
+          application/json:
+            schema: { type: array, maxItems: 5, items: { $ref: "../components/schemas/evidencias.yaml#/WorkEvidence" } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+/incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}:
+  get:
+    tags: [Evidencias]
+    operationId: getWorkEvidence
+    summary: Consultar fotografía técnica
+    description: >-
+      Personal global y coordinación vigente consultan fotos activas de trabajos históricos. El técnico elegible solo consulta la asignación actual. Una baja lógica oculta la evidencia.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+      - $ref: "../components/parameters.yaml#/AttachmentId"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/evidencias.yaml#/WorkEvidence" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [Evidencias]
+    operationId: deleteWorkEvidence
+    summary: Retirar fotografía técnica
+    description: >-
+      Autor todavía elegible o coordinación vigente o ADMIN sin interés propio, en un trabajo activo aceptado. La baja repetida devuelve 404.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [TECHNICIAN, DEPARTMENT_COORDINATOR, ADMIN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+      - $ref: "../components/parameters.yaml#/AttachmentId"
+    responses:
+      "204":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+/incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}/content:
+  get:
+    tags: [Evidencias]
+    operationId: downloadWorkEvidence
+    summary: Descargar fotografía técnica
+    description: >-
+      Personal global y coordinación vigente consultan fotos activas de trabajos históricos. El técnico elegible solo consulta la asignación actual. La descarga privada revalida el acceso después de leer los bytes.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+      - $ref: "../components/parameters.yaml#/AttachmentId"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+          Content-Disposition: { description: Descarga con nombre saneado., schema: { type: string } }
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

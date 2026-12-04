@@ -52,7 +52,7 @@ Las decisiones son `VALIDATE → VALIDATED`, `REJECT → REJECTED`, `REQUEST_INF
 | URBAN_ASSET_ASSOCIATED, URBAN_ASSET_DISSOCIATED | INCIDENT | assetId | reason solo en retirada |
 | TECHNICAL_EVIDENCE_CREATED, TECHNICAL_EVIDENCE_DELETED | TECHNICAL_EVIDENCE | — | — |
 
-Las reasociaciones y derivaciones ya tienen operaciones de dominio, pero les falta el productor de auditoría. Los demás acontecimientos reservan nombres y campos; no implementan nuevos casos de negocio. Los detalles concretos de futuras asignaciones, resolución, cierre y administración de catálogos se acordarán cuando se implementen; no se acepta una acción administrativa arbitraria.
+El backend conserva hechos de reasociación, derivación, asignación, ejecución, supervisión, comentarios y evidencias técnicas. Su publicación sigue pendiente. El [inventario municipal](../../docs/pending.md#integración-municipal-de-auditoría) recoge las referencias y los datos de correlación previstos. El consumidor v1 acepta exclusivamente las acciones y los campos del esquema actual. La proyección externa del historial se limita a los hechos del reporte, la prioridad y las decisiones departamentales. Las transiciones de trabajo se consultan en el historial local.
 
 En REPORT_REASSOCIATED el destino coincide con incidentId y difiere del origen. Se conserva reportId y ambas incidencias aunque se elimine el origen. `incidentId` en la API filtra tanto la columna principal/destino como `details.originIncidentId`; `reportId` mantiene la trazabilidad completa del reporte. No hay FK a dominio. Las evidencias técnicas requieren incidentId y no reportId. Los roles de pertenencia son solo TECHNICIAN/DEPARTMENT_COORDINATOR; los cambios globales solo CITIZEN/OPERATOR/ADMIN/AUDITOR.
 

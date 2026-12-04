@@ -136,7 +136,7 @@ class ReportPostgresIT {
         when(clock.instant()).thenReturn(Instant.now());
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
         jdbc.execute(
-                "truncate department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
+                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
     }
 
     @Test
@@ -672,7 +672,7 @@ class ReportPostgresIT {
                 String.class)).containsExactly("1");
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' "
                 + "and table_type='BASE TABLE' and table_name not in ('flyway_schema_history','spatial_ref_sys')",
-                Integer.class)).isEqualTo(18);
+                Integer.class)).isEqualTo(23);
         assertThat(jdbc.queryForList("select indexname from pg_indexes where schemaname='public'", String.class))
                 .contains("report_reviews_report_idx", "priority_decisions_incident_idx",
                         "attachments_report_active_idx");

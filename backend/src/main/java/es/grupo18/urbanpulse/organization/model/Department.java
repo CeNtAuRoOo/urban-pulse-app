@@ -1,7 +1,6 @@
 package es.grupo18.urbanpulse.organization.model;
 
 import java.time.Instant;
-import java.util.Locale;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -60,15 +59,19 @@ public class Department {
      * @throws IllegalArgumentException si las longitudes o el formato no son válidos
      */
     public Department(String name, String code, String description, boolean active) {
-        String normalizedName = name == null ? null : name.trim();
-        int nameLength = normalizedName == null ? 0 : normalizedName.codePointCount(0, normalizedName.length());
-        if (nameLength < 2 || nameLength > 120 || code == null || !code.trim().matches("[A-Za-z0-9_-]{2,20}")
-                || (description != null && description.codePointCount(0, description.length()) > 500)) {
-            throw new IllegalArgumentException("Datos de departamento no válidos.");
-        }
-        this.name = normalizedName;
-        this.code = code.trim().toUpperCase(Locale.ROOT);
-        this.description = description;
+        this(new CatalogFields(name, code, description), active);
+    }
+
+    /**
+     * Crea la unidad con los mismos valores empleados para comprobar la unicidad.
+     *
+     * @param fields datos normalizados del catálogo
+     * @param active estado inicial
+     */
+    public Department(CatalogFields fields, boolean active) {
+        this.name = fields.name();
+        this.code = fields.code();
+        this.description = fields.description();
         this.active = active;
     }
 

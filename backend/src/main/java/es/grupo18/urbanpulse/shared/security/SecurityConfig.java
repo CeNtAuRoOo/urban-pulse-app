@@ -265,6 +265,10 @@ public class SecurityConfig {
                                         .hasAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED),
                                 AuthorityAuthorizationManager.hasRole("ADMIN")))
 
+                        // El servicio comprueba la coordinación vigente del departamento exacto.
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/departments/*/teams/*")
+                        .hasAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED)
+
                         // Modificar catálogos: administrador con correo verificado
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/departments/**", "/api/v1/categories/**")
                         .access(AuthorizationManagers.allOf(

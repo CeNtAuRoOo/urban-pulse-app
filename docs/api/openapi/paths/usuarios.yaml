@@ -171,7 +171,9 @@
     summary: Administrar usuario
     description:
       Permite activar/desactivar la cuenta. Los roles se conceden mediante invitaciones; las
-      adscripciones departamentales tienen reglas propias.
+      adscripciones departamentales tienen reglas propias. La baja invalida los tokens anteriores y retira en la misma
+      transacción los trabajos individuales y los colectivos que pierdan su último técnico elegible. La reactivación
+      conserva los episodios abiertos y no restaura trabajos retirados ni tokens revocados.
     x-email-verified: true
     operationId: patchUsersUserId
     x-roles:

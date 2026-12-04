@@ -39,7 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -57,6 +56,20 @@ class UserServiceTest {
 
     @Mock
     private DepartmentMembershipRepository memberships;
+
+    @Mock
+    private AccountWork work;
+
+    /** Cuenta administrativa vigente, independiente del usuario editado. */
+    private UUID administrator() {
+        UUID actor = UUID.randomUUID();
+        User admin = mock(User.class);
+        when(users.findUserWithRolesById(actor)).thenReturn(Optional.of(admin));
+        when(admin.isActive()).thenReturn(true);
+        when(admin.isEmailVerified()).thenReturn(true);
+        when(admin.globalRoles()).thenReturn(Set.of(RoleCode.CITIZEN, RoleCode.ADMIN));
+        return actor;
+    }
 
     @InjectMocks
     private UserService userService;
@@ -163,11 +176,14 @@ class UserServiceTest {
 
         when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
 
+        UUID actor = administrator();
         AdminUpdateUserRequest request = new AdminUpdateUserRequest(false);
 
-        UserDTO result = userService.updateUser(userId, request);
+        var at = Instant.parse("2026-01-01T00:00:00Z");
+        when(work.withdraw(actor, userId, user.getUpdatedAt())).thenReturn(at);
+        UserDTO result = userService.updateUser(actor, 0, userId, request);
 
-        verify(user).setActive(false);
+        verify(user).deactivate(at);
 
         assertNotNull(result);
         assertTrue(result.active());
@@ -177,11 +193,13 @@ class UserServiceTest {
     void updateUserThrowsWhenUserDoesNotExist() {
         when(users.findForEmailVerification(userId)).thenReturn(Optional.empty());
 
+        UUID actor = administrator();
         AdminUpdateUserRequest request = new AdminUpdateUserRequest(false);
 
-        assertThrows(EntityNotFoundException.class, () -> userService.updateUser(userId, request));
+        assertThrows(EntityNotFoundException.class, () -> userService.updateUser(actor, 0, userId, request));
 
-        verify(user, never()).setActive(anyBoolean());
+        verify(user, never()).deactivate(any());
+        verify(user, never()).reactivate();
     }
 
     @Test

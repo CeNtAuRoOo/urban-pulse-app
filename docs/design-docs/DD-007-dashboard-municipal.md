@@ -17,7 +17,7 @@ UrbanPulse ya dispone de un mapa provincial, listados y filtros, pero no de una 
 
 El [inicio actual](<../../frontend/src/app/(demo)/index.tsx>) muestra cinco avisos recientes o pendientes y un acceso al mapa. El [visor](../../frontend/src/features/Map.tsx) utiliza teselas OSM ([document.ts](../../frontend/src/maps/document.ts)), incluye filtros de estado y categoría, agrupaciones, selección, ficha, contador y listado. Los listados disponen de filtros adicionales y las estadísticas de OpenAPI siguen marcadas como `future`. La PR #34 introdujo la separación entre `Report` e `Incident` en el backend; el frontend todavía debe adaptarse al nuevo contrato.
 
-La información operativa está repartida entre pantallas. El dashboard permitirá consultar en una misma vista la carga de trabajo, su distribución y evolución. La ampliación solicitada por el profesor incluye a operadores y técnicos. Debemos respetar la distinción entre reportes y expedientes, la privacidad del mapa y el ámbito de cada perfil. La bandeja técnica y los filtros territoriales dependen de F01 y F03, respectivamente, en [pendientes](../pending.md).
+La información operativa está repartida entre pantallas. El dashboard permitirá consultar en una misma vista la carga de trabajo, su distribución y evolución. La ampliación solicitada por el profesor incluye a operadores y técnicos. Debemos respetar la distinción entre reportes y expedientes, la privacidad del mapa y el ámbito de cada perfil. La bandeja técnica ya aplica la autorización del trabajo. Los filtros de distrito siguen sujetos a [F03](../pending.md#f03).
 
 El [DD-005](DD-005-contexto-urbano.md) aborda la disponibilidad de datos de barrios y distritos; el [DD-006](DD-006-duplicados.md) contempla la selección y asociación de activos desde el mapa. El dashboard de auditoría definido en [DD-009](DD-009-auditoría.md) tendrá otra finalidad: consultar acontecimientos históricos, no calcular la carga operativa a partir del número de eventos.
 
@@ -27,7 +27,7 @@ El [DD-005](DD-005-contexto-urbano.md) aborda la disponibilidad de datos de barr
 
 - O1. Sustituir la pantalla de inicio del personal municipal por un dashboard con mapa, filtros, indicadores y listado de expedientes operativos de la provincia de Málaga.
 - O2. Aplicar filtros coherentes en las tres vistas y contar cada expediente una sola vez, excluyendo absorbidos.
-- O3. Reutilizar la navegación al detalle para operadores, administradores, coordinadores y técnicos; estos últimos solo podrán consultar trabajos asignados a su usuario o a su equipo cuando F01 esté implementado.
+- O3. Reutilizar la navegación al detalle para operadores, administradores, coordinadores y técnicos; estos últimos solo podrán consultar trabajos asignados a su usuario o a su equipo vigente.
 - O4. Mantener el listado y los indicadores disponibles si falla únicamente la cartografía.
 - O5. Actualizar datos al entrar, modificar filtros o solicitar refresco manual; usar componentes de interfaz simples compatibles con Expo, sin introducir una biblioteca gráfica adicional.
 
@@ -104,13 +104,13 @@ flowchart LR
 
 **Flujo y navegación:** sustituiremos el inicio del personal municipal en `frontend/src/app/(demo)/index.tsx`; mantendremos el inicio ciudadano, el visor `/map` y los enlaces existentes. El ámbito se determinará a partir de los permisos vigentes en el servidor; el booleano `staff` del cliente solo identifica roles globales y no es suficiente. Una cuenta con roles múltiples no pierde su condición ciudadana. Los datos se cargarán al entrar, cambiar los filtros o pulsar «Actualizar». No habrá sondeo periódico, SSE ni WebSockets. Un cambio de filtros reiniciará la paginación y actualizará el listado, mapa y agregados; mover únicamente el mapa no modificará los indicadores globales. La interfaz distinguirá el área visible del ámbito filtrado.
 
-| Perfil                             | Ámbito del dashboard operativo                                                                                                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| OPERATOR / ADMIN                   | Expedientes de ámbito global según la política existente.                                                                                                                      |
-| DEPARTMENT_COORDINATOR             | Expedientes de los departamentos activos que coordina actualmente.                                                                                                             |
-| TECHNICIAN                         | Solo trabajos con asignación activa al usuario o a un equipo al que pertenece de forma vigente; pendiente F01. No usar la mera pertenencia departamental para conceder acceso. |
-| CITIZEN sin permisos municipales   | Mantiene el inicio ciudadano; no obtiene agregados operativos.                                                                                                                 |
-| AUDITOR sin otro permiso municipal | Acceso al dashboard de auditoría (DD-009), no al dashboard operativo.                                                                                                          |
+| Perfil                             | Ámbito del dashboard operativo                                                                                                                                                                              |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OPERATOR / ADMIN                   | Expedientes de ámbito global según la política existente.                                                                                                                                                   |
+| DEPARTMENT_COORDINATOR             | Expedientes de los departamentos activos que coordina actualmente.                                                                                                                                          |
+| TECHNICIAN                         | Solo trabajos con asignación activa al usuario o a un equipo al que pertenece de forma vigente. El backend comprueba la asignación vigente. No usar la mera pertenencia departamental para conceder acceso. |
+| CITIZEN sin permisos municipales   | Mantiene el inicio ciudadano; no obtiene agregados operativos.                                                                                                                                              |
+| AUDITOR sin otro permiso municipal | Acceso al dashboard de auditoría (DD-009), no al dashboard operativo.                                                                                                                                       |
 
 **Composición de la vista:** la cabecera incluirá un botón de actualización y tarjetas con el total de incidencias, pendientes, activas, en curso, resueltas o cerradas y críticas activas. Se mostrarán distribuciones por estado y categoría, evolución temporal, filtros, mapa y listado. En escritorio, mapa y listado estarán juntos; en pantallas estrechas, uno debajo del otro. El área visible limitará únicamente el mapa, salvo que se acuerde un filtro explícito para las demás vistas. Los distritos y tiempos de resolución se incorporarán cuando existan datos fiables. Distinguiremos los estados de carga, ausencia de datos y error, e indicaremos la última actualización. El mapa ofrecerá etiquetas y leyenda, además del listado accesible, sin depender solo del color.
 
@@ -118,14 +118,14 @@ flowchart LR
 
 Prefijo vigente `/api/v1`. Fuentes: [mapas](../api/openapi/paths/mapas.yaml), [incidencias](../api/openapi/paths/incidencias.yaml), [analítica](../api/openapi/paths/analitica.yaml), [StatisticsDTO](../api/openapi/components/schemas/analitica.yaml).
 
-| Operación GET             | Estado actual                                                                                                                    | Propuesta                                                                                                       |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `/incidents`              | Implementada, OPERATOR/ADMIN; paginación, `status`, `categoryId`, `createdFrom`, `createdTo`, `priority`, `departmentId` y otros | Reutilizar sin romper contrato                                                                                  |
-| `/incidents/departmental` | Implementada, coordinación vigente                                                                                               | Reutilizar para coordinadores; no usar como sustituto del permiso técnico                                       |
-| `/map/incidents`          | Implementada, viewport (`minLat`, `minLon`, `maxLat`, `maxLon`, `zoom`), `status`, `categoryId`                                  | Añadir filtros comunes y ámbito operativo explícito sin cambiar por defecto el visor ciudadano                  |
-| `/incidents/{incidentId}` | Implementada con autorización propia                                                                                             | Reutilizar ficha; extender cuando F01 defina e implemente el acceso limitado a la asignación propia o de equipo |
-| `/analytics/statistics`   | `future`, OPERATOR/ADMIN, `from`, `to`, `districtId`                                                                             | Implementar y ampliar filtros y ámbito operativo; revisar DTO y unidades                                        |
-| Bandeja técnica           | Pendiente F01                                                                                                                    | Contrato específico por determinar con responsable de asignaciones                                              |
+| Operación GET             | Estado actual                                                                                                                    | Propuesta                                                                                        |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `/incidents`              | Implementada, OPERATOR/ADMIN; paginación, `status`, `categoryId`, `createdFrom`, `createdTo`, `priority`, `departmentId` y otros | Reutilizar sin romper contrato                                                                   |
+| `/incidents/departmental` | Implementada, coordinación vigente                                                                                               | Reutilizar para coordinadores; no usar como sustituto del permiso técnico                        |
+| `/map/incidents`          | Implementada, viewport (`minLat`, `minLon`, `maxLat`, `maxLon`, `zoom`), `status`, `categoryId`                                  | Añadir filtros comunes y ámbito operativo explícito sin cambiar por defecto el visor ciudadano   |
+| `/incidents/{incidentId}` | Implementada con autorización propia                                                                                             | Reutilizar el acceso por asignación individual o de equipo                                       |
+| `/analytics/statistics`   | `future`, OPERATOR/ADMIN, `from`, `to`, `districtId`                                                                             | Implementar y ampliar filtros y ámbito operativo; revisar DTO y unidades                         |
+| Bandeja técnica           | Disponible en `GET /incidents/assigned-to-me`                                                                                    | Consumir el contrato de la bandeja y sus filtros de estado, departamento, prioridad y aceptación |
 
 La API actual rechaza parámetros desconocidos; primero se ampliará su contrato y después se adaptará el cliente. Para estadísticas se propone mantener `from`/`to` de tipo fecha civil en Europe/Madrid y convertir internamente al intervalo UTC [inicio del día, inicio del día siguiente al final); alinear con fechas inclusivas de listados/mapa mediante traducción explícita de precisión y límites. Añadir `status`, `categoryId`, `priority`, `departmentId`; `districtId` solo cuando tenga soporte real. Propuesta de ámbito `scope=operational` en el mapa: no incluir visibilidad pública ajena; validar en backend. La API actual sigue funcionando sin ese parámetro. Revisar adaptación frontend a los estados del expediente.
 
@@ -151,17 +151,17 @@ La categoría/distrito desconocidos son claves de agregación propuestas (no UUI
 
 La fuente de los indicadores será el conjunto de expedientes operativos (`Incident`) de la base principal, no los reportes, los grupos de marcadores ni los acontecimientos de auditoría. Se excluirán las incidencias absorbidas y se evitará multiplicar los recuentos por las relaciones con reportes, mediante `EXISTS` o una proyección única por UUID. La autorización se aplicará antes de calcular los agregados. Estados reales: `PENDING`, `ASSIGNED_TO_DEPARTMENT`, `WORK_ASSIGNED`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`; prioridad `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` o null.
 
-| Indicador propuesto        | Definición                                                                                                                                                           |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Total                      | Expedientes autorizados, no absorbidos, creados en periodo y que cumplen filtros                                                                                     |
-| Pendientes                 | Estado operativo PENDING (no equivale a cantidad de reportes pendientes de revisión)                                                                                 |
-| Activas                    | PENDING, ASSIGNED_TO_DEPARTMENT, WORK_ASSIGNED o IN_PROGRESS                                                                                                         |
-| En curso                   | IN_PROGRESS                                                                                                                                                          |
-| Resueltos/cerrados         | RESOLVED o CLOSED, estado actual                                                                                                                                     |
-| Críticas activas           | CRITICAL y no RESOLVED/CLOSED; HIGH puede mostrarse separadamente                                                                                                    |
-| Evolución temporal         | Conteo de expedientes creados por periodo (día/semana), sin reconstruir estados pasados; extensión propuesta de StatisticsDTO                                        |
-| Distribuciones             | Recuento por estado, categoría y distrito conocido/desconocido                                                                                                       |
-| Tiempo medio de resolución | Media de horas entre creación y primera transición válida a RESOLVED de la cohorte filtrada; propuesta pendiente de datos del ciclo de vida; indicar tamaño muestral |
+| Indicador propuesto        | Definición                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Total                      | Expedientes autorizados, no absorbidos, creados en periodo y que cumplen filtros                                                                                   |
+| Pendientes                 | Estado operativo PENDING (no equivale a cantidad de reportes pendientes de revisión)                                                                               |
+| Activas                    | PENDING, ASSIGNED_TO_DEPARTMENT, WORK_ASSIGNED o IN_PROGRESS                                                                                                       |
+| En curso                   | IN_PROGRESS                                                                                                                                                        |
+| Resueltos/cerrados         | RESOLVED o CLOSED, estado actual                                                                                                                                   |
+| Críticas activas           | CRITICAL y no RESOLVED/CLOSED; HIGH puede mostrarse separadamente                                                                                                  |
+| Evolución temporal         | Conteo de expedientes creados por periodo (día/semana), sin reconstruir estados pasados; extensión propuesta de StatisticsDTO                                      |
+| Distribuciones             | Recuento por estado, categoría y distrito conocido/desconocido                                                                                                     |
+| Tiempo medio de resolución | Media de horas entre creación y primera transición válida a RESOLVED de la cohorte filtrada; fuente disponible en incident_status_changes; indicar tamaño muestral |
 
 En la primera versión no se persistirán indicadores precalculados. La evolución temporal refleja fechas de creación, no estados históricos. Como las respuestas pueden corresponder a instantes distintos, se mostrará la actualización y se permitirá refrescar la vista; no se garantiza una instantánea común entre peticiones. Los tiempos de resolución se calcularán a partir de los hechos operativos del dominio, no mediante una dependencia de auditoría. Para los distritos se acordará con DD-005 la procedencia y el mecanismo de consulta; no se consultarán directamente sus tablas.
 
@@ -171,7 +171,7 @@ Se conservarán las reglas de DD-004: cuadrícula pública de unos 100 m, agrupa
 
 ### 7.5. Seguridad
 
-Reutilizar JWT, cuenta activa y correo verificado, con permisos vigentes consultados en backend. OPERATOR/ADMIN tienen ámbito global; DEPARTMENT_COORDINATOR solo departamento activo coordinado; TECHNICIAN solo accede a trabajos asignados activamente a sí mismo o a un equipo del que es miembro vigente; pendiente F01 y sin habilitar la vista hasta que el backend aplique estas reglas. Probar pérdida de acceso al finalizar o reasignar el trabajo o la pertenencia, y evitar que el mapa general público se mezcle con el ámbito operativo. No inferir acceso privado a partir de un marcador. No filtrar coordenadas privadas mediante consultas públicas; conservar privacidad, títulos genéricos y `canAccessPrivateDetail` del contrato. Sin datos personales en agregados ni logs. Comprobar revocación y pertenencias múltiples; los permisos del frontend son solo de presentación. El acceso al dashboard de auditoría se regirá por DD-009. `AUDITOR` por sí solo tampoco concede acceso operativo.
+Reutilizar JWT, cuenta activa y correo verificado, con permisos vigentes consultados en backend. OPERATOR/ADMIN tienen ámbito global; DEPARTMENT_COORDINATOR solo departamento activo coordinado; TECHNICIAN solo accede a trabajos asignados activamente a sí mismo o a un equipo del que es miembro vigente. La vista propuesta deberá conservar este ámbito. Probar pérdida de acceso al finalizar o reasignar el trabajo o la pertenencia, y evitar que el mapa general público se mezcle con el ámbito operativo. No inferir acceso privado a partir de un marcador. No filtrar coordenadas privadas mediante consultas públicas; conservar privacidad, títulos genéricos y `canAccessPrivateDetail` del contrato. Sin datos personales en agregados ni logs. Comprobar revocación y pertenencias múltiples; los permisos del frontend son solo de presentación. El acceso al dashboard de auditoría se regirá por DD-009. `AUDITOR` por sí solo tampoco concede acceso operativo.
 
 ### 7.6. Operación y despliegue
 
@@ -193,7 +193,7 @@ Los ADR-009 y ADR-017 recogen las decisiones vigentes sobre autorización y mapa
 1. Revisar alcance y semántica con responsables de expedientes, roles y contexto; fijar datos de prueba y criterios de carga.
 2. Implementar estadísticas y filtros comunes; pruebas de contrato y SQL. Actualizar OpenAPI y pruebas de regresión del mapa público.
 3. Sustituir el inicio municipal mediante vista integrada reutilizando GeoMap, listado y componentes Expo; preservar inicio ciudadano e incluir estados de error, refresco manual y accesibilidad.
-4. Incorporar vista de coordinador y, tras F01, técnico; probar denegación y cambios de asignación.
+4. Incorporar vista de coordinador y, con la bandeja vigente, técnico; probar denegación y cambios de asignación.
 5. Desplegar incrementalmente y evaluar k6/uso de teselas; revertir interfaz y cambios aditivos si falla, conservar endpoints actuales.
 
 **Dependencias:** F01/F03/F08, adaptación del frontend a la PR #34, [DD-005](DD-005-contexto-urbano.md) para territorio, [DD-006](DD-006-duplicados.md) para selección de activos y política de acceso. Las consultas de estadísticas no dependen de DD-009. **Compatibilidad:** cambios aditivos, sin migración obligatoria prevista; cualquier índice/migración requerirá revisión Flyway y datos existentes.
@@ -213,14 +213,14 @@ El entorno local y CI permitirán comprobar contratos, permisos, SQL y fallos si
 
 ## 11. Riesgos, hipótesis y cuestiones abiertas
 
-| ID  | Tipo      | Descripción                                                                                        | Impacto               | Acción y responsable propuesto                              |
-| --- | --------- | -------------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------- |
-| H-1 | Hipótesis | SQL actual soporta agregados sin servicio separado                                                 | Rendimiento           | Backend: medir línea base y carga                           |
-| R-1 | Riesgo    | Conteos o mapa revelan expedientes de otro ámbito                                                  | Privacidad            | Backend/seguridad: pruebas de autorización antes de agregar |
-| R-2 | Riesgo    | Dependencia y cuotas de teselas                                                                    | Disponibilidad        | Frontend/operación: atribución y alternativa                |
-| Q-1 | Pregunta  | Implementación de asignación activa, pertenencia a equipo y revocación; ámbito técnico ya definido | Bloquea vista técnica | Responsable F01: acordar contrato y reglas de concurrencia  |
-| Q-2 | Pregunta  | Distrito y resolución no plenamente disponibles                                                    | Indicadores parciales | Backend/contexto: acordar procedencia y fórmula             |
-| Q-3 | Pregunta  | SLO, volumen, periodo por defecto y granularidad temporal                                          | Evaluación            | Equipo: aprobar tras medición                               |
+| ID  | Tipo                | Descripción                                                        | Impacto                 | Acción y responsable propuesto                              |
+| --- | ------------------- | ------------------------------------------------------------------ | ----------------------- | ----------------------------------------------------------- |
+| H-1 | Hipótesis           | SQL actual soporta agregados sin servicio separado                 | Rendimiento             | Backend: medir línea base y carga                           |
+| R-1 | Riesgo              | Conteos o mapa revelan expedientes de otro ámbito                  | Privacidad              | Backend/seguridad: pruebas de autorización antes de agregar |
+| R-2 | Riesgo              | Dependencia y cuotas de teselas                                    | Disponibilidad          | Frontend/operación: atribución y alternativa                |
+| Q-1 | Resuelta en backend | Asignación vigente y revocación                                    | Vista técnica pendiente | Reutilizar la autorización de la bandeja técnica            |
+| Q-2 | Pregunta            | Distrito pendiente y primera resolución disponible en el historial | Indicadores parciales   | Backend/contexto: acordar procedencia y fórmula             |
+| Q-3 | Pregunta            | SLO, volumen, periodo por defecto y granularidad temporal          | Evaluación              | Equipo: aprobar tras medición                               |
 
 ## 12. Revisión y resultado
 
@@ -228,3 +228,7 @@ El entorno local y CI permitirán comprobar contratos, permisos, SQL y fallos si
 - **Propuesta:** inicio municipal con ámbito provincial, acceso técnico limitado a trabajos autorizados, actualización por interacción y componentes Expo sencillos.
 - **Resolución:** pendiente de validación por el cliente.
 - **Decisiones registradas:** ADR-009 y ADR-017 como antecedentes; las ampliaciones relevantes se registrarán cuando se aprueben.
+
+## Base de cálculo para el panel propuesto
+
+El backend conserva la primera resolución en incident_status_changes. Se toma el mínimo changed_at de las transiciones a RESOLVED por expediente. El campo resolved_at representa la última resolución vigente y se limpia al reabrir. El cálculo utiliza el instante de negocio, con independencia de la recepción de eventos de auditoría. El panel y el ámbito operativo del mapa siguen en diseño.

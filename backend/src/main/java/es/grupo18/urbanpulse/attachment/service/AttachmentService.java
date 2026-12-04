@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.attachment.service;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,7 +19,6 @@ import org.springframework.web.multipart.MultipartFile;
 import es.grupo18.urbanpulse.attachment.dto.AttachmentDTO;
 import es.grupo18.urbanpulse.attachment.mappers.AttachmentMapper;
 import es.grupo18.urbanpulse.attachment.model.Attachment;
-import es.grupo18.urbanpulse.attachment.model.ContentType;
 import es.grupo18.urbanpulse.attachment.repository.AttachmentRepository;
 import es.grupo18.urbanpulse.audit.model.AuditEvent;
 import es.grupo18.urbanpulse.audit.repository.AuditEventRepository;
@@ -71,29 +69,10 @@ public class AttachmentService {
             }
             writable(report);
         });
-        if (file == null)
-            throw new ApiException(HttpStatus.BAD_REQUEST, "MISSING_ATTACHMENT", "Debe proporcionar una fotografía.");
-        if (file.getSize() > ImageSanitizer.MAX_BYTES)
-            throw ImageSanitizer.tooLarge();
-        if (description != null && (description.codePointCount(0, description.length()) > 300
-                || description.codePoints().anyMatch(c -> c == 0 || Character.getType(c) == Character.SURROGATE))) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_ATTACHMENT_DESCRIPTION",
-                    "La descripción debe contener como máximo 300 caracteres válidos.");
-        }
-        byte[] original;
-        try (var input = file.getInputStream()) {
-            original = input.readNBytes(ImageSanitizer.MAX_BYTES + 1);
-        } catch (IOException e) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "ATTACHMENT_READ_ERROR", "No se pudo leer la fotografía.");
-        }
-        if (original.length > ImageSanitizer.MAX_BYTES)
-            throw ImageSanitizer.tooLarge();
-        ContentType type = imageSanitizer.detectContentType(original);
-        byte[] sanitized = imageSanitizer.sanitize(original, type);
-        String filename = sanitizeFilename(file.getOriginalFilename());
+        var photo = PreparedPhoto.prepare(imageSanitizer, file, description);
         String key = UUID.randomUUID().toString();
         try {
-            storage.upload(key, sanitized, type.getMimeType());
+            storage.upload(key, photo.bytes(), photo.type().getMimeType());
         } catch (RuntimeException e) {
             throw storageFailure("ATTACHMENT_STORAGE_ERROR");
         }
@@ -106,8 +85,8 @@ public class AttachmentService {
                     throw new ApiException(HttpStatus.CONFLICT, "ATTACHMENT_LIMIT_REACHED",
                             "El reporte ya tiene cinco evidencias activas.");
                 }
-                Attachment saved = attachments.saveAndFlush(
-                        Attachment.create(report, user, filename, type, key, sanitized.length, description));
+                Attachment saved = attachments.saveAndFlush(Attachment.create(report, user, photo.filename(),
+                        photo.type(), key, photo.bytes().length, description));
                 record(user, saved, "ATTACHMENT_CREATED");
                 return mapper.toDTO(saved, report.getReporter().getId());
             });
@@ -174,16 +153,20 @@ public class AttachmentService {
             var attachment = findActive(reportId, attachmentId);
             return new Download(attachment.getStorageKey(), mapper.toDTO(attachment, reporterId));
         });
+        byte[] data;
         try {
-            byte[] data = storage.download(download.key());
-            if (data.length != download.metadata().sizeBytes() || data.length > ImageSanitizer.MAX_BYTES) {
-                throw storageFailure("ATTACHMENT_DOWNLOAD_ERROR");
-            }
-            return new AttachmentContent(download.metadata().originalFilename(), download.metadata().contentType(),
-                    data.length, data);
+            data = storage.download(download.key());
         } catch (RuntimeException e) {
             throw storageFailure("ATTACHMENT_DOWNLOAD_ERROR");
         }
+        if (data.length != download.metadata().sizeBytes() || data.length > ImageSanitizer.MAX_BYTES)
+            throw storageFailure("ATTACHMENT_DOWNLOAD_ERROR");
+        readSnapshot().executeWithoutResult(tx -> {
+            access.visibleReporter(incidentAccess.account(actor, version, false), reportId);
+            findActive(reportId, attachmentId);
+        });
+        return new AttachmentContent(download.metadata().originalFilename(), download.metadata().contentType(),
+                data.length, data);
     }
 
     /** @return transacción de lectura coherente para autorizar y cargar los metadatos antes de contactar S3 */
@@ -263,37 +246,6 @@ public class AttachmentService {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, code, "Almacenamiento temporalmente no disponible.");
     }
 
-    /**
-     * Descarta rutas, controles, separadores de línea y caracteres de formato; limita por puntos Unicode.
-     *
-     * @param name nombre no confiable, nunca usado como clave ni ruta
-     * @return nombre seguro de 1 a 128 caracteres, preservando extensión fotográfica si existe
-     */
-    static String sanitizeFilename(String name) {
-        if (name == null)
-            return "attachment";
-        name = name.replace('\\', '/');
-        name = name.substring(name.lastIndexOf('/') + 1);
-        StringBuilder safe = new StringBuilder();
-        name.codePoints()
-                .filter(c -> !Character.isISOControl(c) && Character.getType(c) != Character.FORMAT
-                        && Character.getType(c) != Character.SURROGATE && c != 0x2028 && c != 0x2029 && c != '"'
-                        && c != ':' && c != ';')
-                .forEach(safe::appendCodePoint);
-        String result = safe.toString().strip();
-        if (result.isBlank() || result.equals(".") || result.equals(".."))
-            return "attachment";
-        if (result.codePointCount(0, result.length()) > 128) {
-            int dot = result.lastIndexOf('.');
-            String extension = dot >= 0 ? result.substring(dot) : "";
-            if (!extension.matches("(?i)\\.(jpe?g|png)"))
-                extension = "";
-            result = result.substring(0, result.offsetByCodePoints(0, 128 - extension.length())) + extension;
-        }
-        return result;
-    }
-
-    /** Proyección interna; evita acceso lazy fuera de la transacción. */
     private record Download(String key, AttachmentDTO metadata) {
     }
 }

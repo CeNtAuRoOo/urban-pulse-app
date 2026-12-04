@@ -94,7 +94,7 @@ Invoke-RestMethod 'http://localhost:8081/api/v1/reports/019b0000-0000-7000-8000-
 
 Filtros generales y estadísticas: fromDate/toDate inclusivos, actorId (filtra actorUserId), action, resourceType, resourceId, reportId e incidentId. Este último incluye origen y destino de reasociaciones. page desde 1, pageSize por defecto 20, máximo 100. Orden general descendente; historial ascendente; desempate por UUID. Agregaciones sobre todos los resultados, por acción, recurso y día UTC (sin rellenar días vacíos).
 
-Las rutas generales requieren ADMIN/AUDITOR. Historial permite titular, ADMIN/OPERATOR o coordinación vigente de reporte VALIDATED; AUDITOR no añade acceso funcional. El cliente no controla asociación, estado ni associatedAt. Los datos se revalidan antes de devolverlos y las respuestas llevan no-store. Errores ProblemDetail: 400 parámetros inválidos, 401 identidad/token inválido, 403 correo/permisos generales, 404 recurso inexistente o reporte ajeno, 503 base indisponible o contexto cambiante, 500 saneado.
+Las rutas generales requieren ADMIN/AUDITOR. El historial admite al titular y a ADMIN u OPERATOR. La coordinación vigente y el técnico que ejecuta el trabajo individual o colectivo pueden leer reportes VALIDATED de su ámbito con la identidad del titular ajeno oculta. AUDITOR por sí solo carece de acceso funcional. El cliente no controla asociación, estado ni associatedAt. Los datos se revalidan antes de devolverlos y las respuestas llevan no-store. Errores ProblemDetail: 400 parámetros inválidos, 401 identidad/token inválido, 403 correo/permisos generales, 404 recurso inexistente o reporte ajeno, 503 base indisponible o contexto cambiante, 500 saneado.
 
 ## RabbitMQ, reintentos y recuperación
 

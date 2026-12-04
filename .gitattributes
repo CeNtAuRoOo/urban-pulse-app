@@ -4,3 +4,4 @@ docs/api/openapi.html text eol=lf
 docs/api/redoc-template.hbs text eol=lf
 audit-service/**/*.sh text eol=lf
 audit-service/**/*.sql text eol=lf
+audit-service/docs/event-v1.schema.json text eol=lf

@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.organization.service;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -23,10 +24,11 @@ import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
 import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipRepository;
 import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
 /**
- * Servicio encargado del ciclo de vida de las pertenencias departamentales. Gestiona las altas y bajas conservando el
- * historial y delega en PostgreSQL la garantía definitiva de que no existan duplicados activos.
+ * Alta de permisos departamentales. Cada incorporación crea un episodio nuevo y conserva el historial y delega en
+ * PostgreSQL la garantía definitiva de que no existan duplicados activos.
  */
 @Service
 @RequiredArgsConstructor
@@ -48,14 +50,15 @@ public class DepartmentMembershipService {
     private final RoleRepository roles;
 
     /**
-     * Repositorio utilizado para crear, consultar y finalizar pertenencias.
+     * Persistencia de altas e historial de episodios.
      */
     private final DepartmentMembershipRepository memberships;
+    private final Clock clock;
 
     /**
      * Crea una nueva pertenencia departamental activa. Solo admite roles departamentales, departamentos activos y
-     * cuentas activas verificadas. Bloquea primero el usuario y después el departamento, igual que el canje de
-     * Invitaciones; ambos comparten el índice único parcial.
+     * cuentas activas verificadas. Tras adquirir el bloqueo de organización, bloquea el usuario y después el
+     * departamento, igual que el canje de Invitaciones; ambos comparten el índice único parcial.
      *
      * @param userId       identificador del usuario que se adscribe
      * @param departmentId identificador del departamento de destino
@@ -72,6 +75,7 @@ public class DepartmentMembershipService {
                     "La pertenencia debe utilizar un rol de ámbito departamental.");
         }
 
+        users.lockAccountAdministration();
         User user = users.findForEmailVerification(userId)
                 .orElseThrow(() -> new EntityNotFoundException("Usuario no encontrado."));
         if (!user.isActive()) {
@@ -97,7 +101,10 @@ public class DepartmentMembershipService {
             throw duplicateMembership();
         }
 
-        DepartmentMembership membership = new DepartmentMembership(user, department, role, Instant.now());
+        Instant observed = clock.instant();
+        Instant joinedAt = memberships.lastEnd(userId, departmentId, roleCode)
+                .map(previous -> BusinessTime.after(observed, previous)).orElseGet(() -> BusinessTime.after(observed));
+        DepartmentMembership membership = new DepartmentMembership(user, department, role, joinedAt);
 
         try {
             return memberships.saveAndFlush(membership);
@@ -106,39 +113,6 @@ public class DepartmentMembershipService {
                 throw duplicateMembership();
             }
             throw exception;
-        }
-    }
-
-    /**
-     * Finaliza una pertenencia activa sin eliminar su registro histórico. Consulta solo el ID del titular antes de
-     * bloquear usuario y pertenencia; evita cargar una entidad obsoleta mientras espera otra baja concurrente.
-     *
-     * @param membershipId identificador de la pertenencia que se desea finalizar
-     * @param leftAt       fecha y hora de finalización
-     * @return pertenencia actualizada con su fecha de baja
-     * @throws EntityNotFoundException si la pertenencia no existe
-     * @throws ApiException            si falta la fecha, la pertenencia ya estaba finalizada o la baja es anterior a la
-     *                                 fecha de alta
-     */
-    @Transactional
-    public DepartmentMembership end(UUID membershipId, Instant leftAt) {
-        if (leftAt == null) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "DEPARTMENT_MEMBERSHIP_END_DATE_REQUIRED",
-                    "La fecha de baja es obligatoria.");
-        }
-
-        UUID ownerId = memberships.findOwnerId(membershipId)
-                .orElseThrow(() -> new EntityNotFoundException("Pertenencia departamental no encontrada."));
-        users.findForEmailVerification(ownerId)
-                .orElseThrow(() -> new EntityNotFoundException("Usuario no encontrado."));
-        DepartmentMembership membership = memberships.findForUpdate(membershipId)
-                .orElseThrow(() -> new EntityNotFoundException("Pertenencia departamental no encontrada."));
-
-        try {
-            membership.end(leftAt);
-            return memberships.saveAndFlush(membership);
-        } catch (IllegalArgumentException | IllegalStateException exception) {
-            throw new ApiException(HttpStatus.CONFLICT, "DEPARTMENT_MEMBERSHIP_CANNOT_END", exception.getMessage());
         }
     }
 

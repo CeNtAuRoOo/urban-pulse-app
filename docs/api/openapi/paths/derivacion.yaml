@@ -90,7 +90,7 @@
   put:
     tags: ["Tramitación"]
     summary: "Derivar o transferir una incidencia"
-    description: "PENDING exige prioridad, al menos un validado y revisión completada. La transferencia desde ASSIGNED_TO_DEPARTMENT admite pendientes tardíos y conserva categoría y prioridad. Un destino idéntico con versión vigente conserva fecha e historial. Departamento inactivo o inexistente devuelve 422. Se prohíben decisiones sobre reportes propios no rechazados."
+    description: "PENDING exige prioridad, al menos un validado y revisión completada. La transferencia desde ASSIGNED_TO_DEPARTMENT admite pendientes tardíos y conserva categoría y prioridad. Antes del primer trabajo, un destino idéntico con versión vigente conserva fecha e historial. Tras cualquier asignación histórica se devuelve 409 incluso para el mismo destino. Departamento inactivo o inexistente devuelve 422. Se prohíben decisiones sobre reportes propios no rechazados."
     operationId: "referIncident"
     x-implementation: "implemented"
     x-roles: ["OPERATOR", "ADMIN"]

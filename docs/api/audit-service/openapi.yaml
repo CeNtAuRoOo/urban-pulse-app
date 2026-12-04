@@ -107,7 +107,9 @@ paths:
       summary: Consultar historial funcional autorizado
       operationId: getAuditReportHistory
       description: >-
-        Titular en cualquier estado, ADMIN y OPERATOR, o coordinación vigente del departamento activo para reportes VALIDATED.
+        El titular puede consultar en cualquier estado, al igual que ADMIN y OPERATOR.
+        La coordinación vigente del departamento activo y el técnico que ejecuta el trabajo, individualmente
+        o como miembro elegible del equipo asignado, pueden consultar reportes VALIDATED sin identificar al titular ajeno.
         AUDITOR por sí solo no amplía acceso. Inexistencia y denegación contextual producen 404.
         Lista cerrada de hechos del reporte y, si está VALIDATED, prioridad y derivaciones de su incidencia actual desde associatedAt inclusive.
         Asociación y permisos proceden exclusivamente de la base principal. Orden occurredAt ASC, id ASC.

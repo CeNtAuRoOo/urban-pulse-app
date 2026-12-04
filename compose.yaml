@@ -62,7 +62,7 @@ services:
     command:
       - |
         for attempt in $$(seq 1 180); do
-          if [ "$$(psql -X -h postgres -U urbanpulse -d urban-pulse -Atqc "SELECT success AND to_regclass('public.incidents') IS NOT NULL FROM public.flyway_schema_history WHERE version='1'" 2>/dev/null)" = t ]; then
+          if [ "$$(psql -X -h postgres -U urbanpulse -d urban-pulse -Atqc "SELECT success AND to_regclass('public.assignments') IS NOT NULL FROM public.flyway_schema_history WHERE version='1'" 2>/dev/null)" = t ]; then
             exec psql -X -v ON_ERROR_STOP=1 -h postgres -U urbanpulse -d urban-pulse -f /seed.sql
           fi
           sleep 2

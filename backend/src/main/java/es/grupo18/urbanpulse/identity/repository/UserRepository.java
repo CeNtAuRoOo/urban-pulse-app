@@ -161,13 +161,23 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findAllWithRolesByIdIn(@Param("ids") List<UUID> ids);
 
     /**
-     * Serializa cambios administrativos de actividad antes de bloquear usuarios. El bloqueo transaccional PostgreSQL se
-     * libera tanto al confirmar como al abortar.
+     * Serializa las escrituras de organización y de actividad antes de bloquear usuarios. El bloqueo transaccional
+     * PostgreSQL se libera tanto al confirmar como al abortar.
      *
      * @return true al adquirir el bloqueo compartido por la administración de cuentas
      */
     @Query(value = "select true from pg_advisory_xact_lock(182011, 1)", nativeQuery = true)
     boolean lockAccountAdministration();
+
+    /**
+     * Claves de actor y destinatario bloqueadas en orden de base de datos.
+     *
+     * @param actor  cuenta autenticada
+     * @param target cuenta administrada
+     * @return claves de actor y destinatario bloqueadas en orden de base de datos
+     */
+    @Query(value = "select id from users where id in (:actor,:target) order by id for update", nativeQuery = true)
+    List<UUID> lockAdministrationPair(UUID actor, UUID target);
 
     /**
      * Cuenta administradores globales que todavía pueden acceder a la API. Se consulta bajo el bloqueo de

@@ -20,16 +20,19 @@ import es.grupo18.urbanpulse.reports.model.ReportStatus;
  * @param reportId             UUIDv7
  * @param title                título normalizado
  * @param description          descripción normalizada
- * @param reporter             identidad mínima del titular
+ * @param reporter             identidad del titular, omitida en la lectura contextual de un reporte ajeno
  * @param category             catálogo compartido opcional, incluso si se desactivó posteriormente
  * @param location             coordenadas reales
  * @param status               estado persistido
  * @param priority             ausente hasta la primera decisión
  * @param assignedDepartment   departamento actual en la proyección operativa autorizada
  * @param createdAt            alta UTC
- * @param updatedAt            última modificación individual UTC; la reclasificación por sí sola solo actualiza Incident
+ * @param updatedAt            última modificación individual UTC; la reclasificación por sí sola solo actualiza
+ *                             Incident
  * @param incidentId           expediente actual
  * @param incidentStatus       estado operativo en el seguimiento validado
+ * @param resolvedAt           resolución vigente del expediente visible
+ * @param closedAt             cierre definitivo del expediente visible
  * @param associatedAt         incorporación al expediente
  * @param incidentVersion      precondición para clasificación común
  * @param validatedReportCount reportes validados visibles
@@ -39,5 +42,6 @@ import es.grupo18.urbanpulse.reports.model.ReportStatus;
 public record ReportDTO(UUID reportId, UUID incidentId, String title, String description, UserSummaryDTO reporter,
         CategoryResponse category, LocationDTO location, ReportStatus status, IncidentPriority priority,
         DepartmentSummaryDTO assignedDepartment, Instant createdAt, Instant updatedAt, IncidentStatus incidentStatus,
-        Long validatedReportCount, Long incidentVersion, Instant associatedAt, long version) {
+        Long validatedReportCount, Long incidentVersion, Instant associatedAt, long version, Instant resolvedAt,
+        Instant closedAt) {
 }

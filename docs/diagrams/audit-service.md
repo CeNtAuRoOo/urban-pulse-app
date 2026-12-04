@@ -43,4 +43,4 @@ sequenceDiagram
     end
 ```
 
-La última revalidación es el punto de decisión; no hay instantánea distribuida. Los detalles de contrato, seguridad y limitaciones están en [decisiones](../../audit-service/docs/decisions.md), [OpenAPI interno](../api/audit-internal/openapi.yaml) y [DD-009](../design-docs/DD-009-auditoría.md).
+El contexto de lectura de un técnico depende de su asignación individual o de su pertenencia vigente al equipo que ejecuta el trabajo. La última revalidación es el punto de decisión; no hay instantánea distribuida. Los detalles de contrato, seguridad y limitaciones están en [decisiones](../../audit-service/docs/decisions.md), [OpenAPI interno](../api/audit-internal/openapi.yaml) y [DD-009](../design-docs/DD-009-auditoría.md).

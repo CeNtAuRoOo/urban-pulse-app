@@ -157,13 +157,14 @@
     tags:
       - Incidencias
     summary: Consultar incidencia
-    description: "Expediente operativo para personal global o coordinador vigente del departamento responsable. Solo el personal global recibe el total de reportes."
+    description: "Expediente operativo para personal global, coordinación vigente o técnico elegible del trabajo activo. Incluye currentAssignment mientras exista. Solo el personal global recibe el total de reportes."
     operationId: getIncidentsIncidentId
     x-implementation: implemented
     x-roles:
       - OPERATOR
       - ADMIN
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     parameters:
       - $ref: ../components/parameters.yaml#/IncidentId
     responses:
@@ -193,13 +194,14 @@
     tags:
       - Incidencias
     summary: Consultar reportes asociados a la incidencia
-    description: "Todos los reportes para personal global. La pertenencia departamental vigente limita filas y total a VALIDATED antes de paginar, incluso si el coordinador tiene reportes propios."
+    description: "Todos los reportes para personal global. La coordinación vigente y la asignación técnica activa limitan filas y total a VALIDATED antes de paginar. La titularidad conserva su ruta individual."
     operationId: getIncidentReports
     x-implementation: implemented
     x-roles:
       - OPERATOR
       - ADMIN
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     parameters:
       - $ref: ../components/parameters.yaml#/IncidentId
       - name: status
@@ -373,12 +375,13 @@
     tags:
       - Incidencias
     summary: Consultar reporte
-    description: "Implementado. Informante o OPERATOR/ADMIN globales, activos y verificados. Incidencias ajenas sin permiso responden como inexistentes (404). Rol departamental no concede acceso global. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada."
+    description: "Implementado. Informante o OPERATOR/ADMIN globales, activos y verificados. Incidencias ajenas sin permiso responden como inexistentes (404). Rol departamental no concede acceso global. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada."
     operationId: getReportsReportId
     x-implementation: implemented
     x-roles:
       - AUTHENTICATED
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     parameters:
       - $ref: ../components/parameters.yaml#/ReportId
     responses:
@@ -467,12 +470,13 @@
     tags:
       - Incidencias
     summary: Consultar historial
-    description: "Informante u OPERATOR/ADMIN activos y verificados. Hechos individuales y seguimiento autorizado del expediente, orden histórico occurredAt ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni decisor. El coordinador vigente puede consultar exclusivamente reportes VALIDATED de su departamento con la identidad del informante redactada. El seguimiento de una derivación o transferencia usa el hecho de negocio posterior o simultáneo a associatedAt."
+    description: "Informante u OPERATOR/ADMIN activos y verificados. Hechos individuales y seguimiento autorizado del expediente, orden histórico occurredAt ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni decisor. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada. Desde associatedAt inclusive se incluyen derivación, transferencia y estados públicos de trabajo. Una retirada indica vuelta a cola y una reapertura se identifica como REOPENED. Se omiten el actor, la asignación, las notas y el motivo de trabajo. La primera derivación se publica una sola vez."
     operationId: getReportsReportIdHistory
     x-implementation: implemented
     x-roles:
       - AUTHENTICATED
       - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
     parameters:
       - $ref: ../components/parameters.yaml#/ReportId
       - $ref: ../components/parameters.yaml#/Page

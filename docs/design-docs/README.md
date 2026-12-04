@@ -12,8 +12,8 @@ Los ADR conservan los motivos de elección. Para proponer un cambio se utiliza l
 | [DD-004 Territorio](DD-004-territorio.md)                              | Publicación del expediente, precisión por ámbito y consultas espaciales                                                     |
 | [DD-005 Contexto urbano](DD-005-contexto-urbano.md)                    | Microservicio de contexto urbano, catálogo de activos y datos externos                                                      |
 | [DD-006 Duplicados y activos](DD-006-duplicados.md)                    | Asociación de incidencias con activos urbanos y trazabilidad                                                                |
-| [DD-007 Dashboard municipal](DD-007-dashboard-municipal.md)            | Mapa, indicadores, filtros y estadísticas operativas                                                                        |
-| [DD-008 Almacenamiento de imágenes](DD-008-almacenamiento-imagenes.md) | Almacenamiento privado y ampliación a evidencias de trabajos técnicos                                                       |
-| [DD-009 Auditoría](DD-009-auditoría.md)                                | Microservicio independiente, mensajería y autenticación delegada mediante REST; integración de eventos de negocio pendiente |
+| [DD-007 Dashboard municipal](DD-007-dashboard-municipal.md)            | Mapa, indicadores y filtros con autorización técnica vigente en el backend                                                                        |
+| [DD-008 Almacenamiento de imágenes](DD-008-almacenamiento-imagenes.md) | Almacenamiento privado y evidencias técnicas por asignación implementados                                                       |
+| [DD-009 Auditoría](DD-009-auditoría.md)                                | Primera entrega independiente con autorización REST. Validación e integración de eventos de negocio pendientes |
 
 [Arquitectura y C4](../architecture.md) · [Decisiones](../adr/README.md) · [Cuestiones abiertas](../pending.md).

@@ -109,178 +109,165 @@ PriorityDecisionDTO:
   additionalProperties: false
 AssignmentRequest:
   oneOf:
-    - $ref: ./tramitacion.yaml#/TeamWorkAssignmentRequest
-    - $ref: ./tramitacion.yaml#/TechnicianWorkAssignmentRequest
-  description:
-    "ADR-010: solo después de derivar a un departamento; exactamente uno de teamId o technicianId. Coordinador
-    autorizado del mismo departamento. Reasignar cierra el trabajo previo y crea otro."
-AssignmentDTO:
-  type: object
-  properties:
-    id:
-      type: string
-      format: uuid
-    incidentId:
-      type: string
-      format: uuid
-    technician:
-      $ref: ./usuarios.yaml#/UserSummaryDTO
-    teamId:
-      type: string
-      format: uuid
-    assignedBy:
-      $ref: ./usuarios.yaml#/UserSummaryDTO
-    reason:
-      type: string
-    assignedAt:
-      type: string
-      format: date-time
-    endedAt:
-      type: string
-      format: date-time
-    acceptedBy:
-      $ref: ./usuarios.yaml#/UserSummaryDTO
-    acceptedAt:
-      type: string
-      format: date-time
-  required:
-    - id
-    - incidentId
-    - assignedBy
-    - assignedAt
-  description:
-    Historial de trabajo a equipo o técnico; no representa derivación. Una asignación activa como máximo
-    (endedAt ausente).
-StatusChangeRequest:
-  type: object
-  properties:
-    toStatus:
-      type: string
-      enum:
-        - IN_PROGRESS
-        - RESOLVED
-        - ASSIGNED_TO_DEPARTMENT
-        - WORK_ASSIGNED
-        - CLOSED
-      description:
-        Diseño no implementado. Desde RESOLVED se podrá volver directamente a ASSIGNED_TO_DEPARTMENT o
-        WORK_ASSIGNED con asignación válida, coherente y motivo obligatorio. CLOSED es definitivo. Validación,
-        derivación ordinaria y designación de trabajo tienen sus propias operaciones.
-    reason:
-      type: string
-      description:
-        El futuro servicio exigirá motivo no blanco en reapertura/cierre según la matriz acordada. La estructura
-        persistente solo limita a 2000 puntos Unicode y admite null/blancos.
-      maxLength: 2000
-    resolutionNotes:
-      type: string
-      description:
-        El futuro servicio exigirá detalle no blanco al pasar a RESOLVED. La estructura persistente solo limita a
-        5000 puntos Unicode y admite null/blancos.
-      maxLength: 5000
-  required:
-    - toStatus
-  additionalProperties: false
-StatusChangeDTO:
-  type: object
-  properties:
-    id:
-      type: string
-      format: uuid
-    incidentId:
-      type: string
-      format: uuid
-    fromStatus:
-      $ref: ./incidencias.yaml#/IncidentStatus
-    toStatus:
-      $ref: ./incidencias.yaml#/IncidentStatus
-    reason:
-      type: string
-    resolutionNotes:
-      type: string
-    changedBy:
-      $ref: ./usuarios.yaml#/UserSummaryDTO
-    changedAt:
-      type: string
-      format: date-time
-  required:
-    - id
-    - incidentId
-    - fromStatus
-    - toStatus
-    - changedAt
-  description:
-    Diseño de transiciones futuras; fromStatus siempre existe. El alta se audita mediante INCIDENT_CREATED sin
-    StatusChange inicial. changedBy puede omitirse en futuros procesos internos. CLOSED no admite salida.
-CommentRequest:
-  type: object
-  properties:
-    body:
-      type: string
-      minLength: 1
-      maxLength: 4000
-    visibility:
-      type: string
-      enum:
-        - PUBLIC
-        - INTERNAL
-      description: INTERNAL solo para personal municipal.
-  required:
-    - body
-    - visibility
-  additionalProperties: false
-CommentDTO:
-  type: object
-  properties:
-    id:
-      type: string
-      format: uuid
-    incidentId:
-      type: string
-      format: uuid
-    body:
-      type: string
-    visibility:
-      type: string
-      enum:
-        - PUBLIC
-        - INTERNAL
-    author:
-      $ref: ./usuarios.yaml#/UserSummaryDTO
-    createdAt:
-      type: string
-      format: date-time
-  required:
-    - id
-    - incidentId
-    - body
-    - visibility
-    - author
-    - createdAt
+    - $ref: "#/TeamWorkAssignmentRequest"
+    - $ref: "#/TechnicianWorkAssignmentRequest"
 TeamWorkAssignmentRequest:
   type: object
-  properties:
-    teamId:
-      type: string
-      format: uuid
-    reason:
-      type: string
-      maxLength: 1000
-  required:
-    - teamId
   additionalProperties: false
+  required: [expectedIncidentVersion, teamId, reason]
+  properties:
+    expectedIncidentVersion: { type: integer, format: int64, minimum: 0 }
+    teamId: { type: string, format: uuid }
+    expectedAssignmentId: { type: string, format: uuid }
+    reason: { type: string, x-normalized-minLength: 3, x-normalized-maxLength: 1000 }
 TechnicianWorkAssignmentRequest:
   type: object
-  properties:
-    technicianId:
-      type: string
-      format: uuid
-    reason:
-      type: string
-      maxLength: 1000
-  required:
-    - technicianId
   additionalProperties: false
+  required: [expectedIncidentVersion, technicianId, reason]
+  properties:
+    expectedIncidentVersion: { type: integer, format: int64, minimum: 0 }
+    technicianId: { type: string, format: uuid }
+    expectedAssignmentId: { type: string, format: uuid }
+    reason: { type: string, x-normalized-minLength: 3, x-normalized-maxLength: 1000 }
+AcceptanceRequest:
+  type: object
+  additionalProperties: false
+  required: [expectedIncidentVersion]
+  properties:
+    expectedIncidentVersion: { type: integer, format: int64, minimum: 0 }
+WithdrawalRequest:
+  type: object
+  additionalProperties: false
+  required: [expectedIncidentVersion, reason]
+  properties:
+    expectedIncidentVersion: { type: integer, format: int64, minimum: 0 }
+    reason: { type: string, x-normalized-minLength: 3, x-normalized-maxLength: 2000 }
+StatusChangeRequest:
+  oneOf:
+    - $ref: "#/StartWork"
+    - $ref: "#/ResolveWork"
+    - $ref: "#/SuperviseWork"
+StartWork:
+  type: object
+  additionalProperties: false
+  required: [expectedIncidentVersion, toStatus, assignmentId]
+  properties:
+    expectedIncidentVersion: { type: integer, format: int64, minimum: 0 }
+    toStatus: { type: string, enum: [IN_PROGRESS] }
+    assignmentId: { type: string, format: uuid }
+ResolveWork:
+  type: object
+  additionalProperties: false
+  required: [expectedIncidentVersion, toStatus, assignmentId, resolutionNotes]
+  properties:
+    expectedIncidentVersion: { type: integer, format: int64, minimum: 0 }
+    toStatus: { type: string, enum: [RESOLVED] }
+    assignmentId: { type: string, format: uuid }
+    resolutionNotes: { type: string, x-normalized-minLength: 3, x-normalized-maxLength: 5000 }
+SuperviseWork:
+  type: object
+  additionalProperties: false
+  required: [expectedIncidentVersion, toStatus, reason]
+  properties:
+    expectedIncidentVersion: { type: integer, format: int64, minimum: 0 }
+    toStatus: { type: string, enum: [ASSIGNED_TO_DEPARTMENT, CLOSED] }
+    reason: { type: string, x-normalized-minLength: 3, x-normalized-maxLength: 2000 }
+CurrentAssignment:
+  type: object
+  additionalProperties: false
+  required: [id, incidentId, assignedAt, accepted]
+  properties:
+    id: { type: string, format: uuid }
+    incidentId: { type: string, format: uuid }
+    teamId: { type: string, format: uuid }
+    departmentMembershipId: { type: string, format: uuid }
+    assignedAt: { type: string, format: date-time }
+    acceptedAt: { type: string, format: date-time }
+    accepted: { type: boolean }
+AssignmentDTO:
+  type: object
+  additionalProperties: false
+  required: [id, incidentId, teamId, departmentMembershipId, assignedAt, acceptedAt, departmentId, assignedBy, reason, acceptedBy, endedBy, endedAt, outcome, endReason]
+  properties:
+    id: { type: string, format: uuid }
+    incidentId: { type: string, format: uuid }
+    teamId: { type: string, format: uuid, nullable: true }
+    departmentMembershipId: { type: string, format: uuid, nullable: true }
+    assignedAt: { type: string, format: date-time }
+    acceptedAt: { type: string, format: date-time, nullable: true }
+    departmentId: { type: string, format: uuid }
+    assignedBy: { type: string, format: uuid }
+    reason: { type: string, minLength: 3, maxLength: 1000 }
+    acceptedBy: { type: string, format: uuid, nullable: true }
+    endedBy: { type: string, format: uuid, nullable: true }
+    endedAt: { type: string, format: date-time, nullable: true }
+    outcome: { type: string, enum: [RESOLVED, REASSIGNED, WITHDRAWN, null], nullable: true }
+    endReason: { type: string, minLength: 3, maxLength: 2000, nullable: true }
+StatusChangeDTO:
+  type: object
+  additionalProperties: false
+  required: [id, incidentId, assignmentId, changedByUserId, fromStatus, toStatus, changedAt, reason, resolutionNotes]
+  properties:
+    id: { type: string, format: uuid }
+    incidentId: { type: string, format: uuid }
+    assignmentId: { type: string, format: uuid, nullable: true }
+    changedByUserId: { type: string, format: uuid }
+    fromStatus: { $ref: "./incidencias.yaml#/IncidentStatus" }
+    toStatus: { $ref: "./incidencias.yaml#/IncidentStatus" }
+    changedAt: { type: string, format: date-time }
+    reason: { type: string, minLength: 3, maxLength: 2000, nullable: true }
+    resolutionNotes: { type: string, minLength: 3, maxLength: 5000, nullable: true }
+AssignmentPageDTO:
+  type: object
+  additionalProperties: false
+  required: [data, pagination]
+  properties:
+    data: { type: array, items: { $ref: "#/AssignmentDTO" } }
+    pagination: { $ref: "./comunes.yaml#/PageMetadata" }
+StatusChangePageDTO:
+  type: object
+  additionalProperties: false
+  required: [data, pagination]
+  properties:
+    data: { type: array, items: { $ref: "#/StatusChangeDTO" } }
+    pagination: { $ref: "./comunes.yaml#/PageMetadata" }
+CommentRequest:
+  type: object
+  additionalProperties: false
+  required: [body, visibility]
+  properties:
+    body: { type: string, x-normalized-minLength: 1, x-normalized-maxLength: 4000, description: Texto plano sin caracteres de control. }
+    visibility: { type: string, enum: [PUBLIC, INTERNAL] }
+CommentDTO:
+  type: object
+  required: [id, incidentId, authorId, body, visibility, createdAt]
+  properties:
+    id: { type: string, format: uuid }
+    incidentId: { type: string, format: uuid }
+    authorId: { type: string, format: uuid }
+    body: { type: string }
+    visibility: { type: string, enum: [PUBLIC, INTERNAL] }
+    createdAt: { type: string, format: date-time }
+PublicNotice:
+  type: object
+  additionalProperties: false
+  required: [id, body, createdAt]
+  properties:
+    id: { type: string, format: uuid }
+    body: { type: string }
+    createdAt: { type: string, format: date-time }
+CommentPage:
+  type: object
+  required: [data, pagination]
+  properties:
+    data: { type: array, items: { $ref: "#/CommentDTO" } }
+    pagination: { $ref: "./comunes.yaml#/PageMetadata" }
+NoticePage:
+  type: object
+  required: [data, pagination]
+  properties:
+    data: { type: array, items: { $ref: "#/PublicNotice" } }
+    pagination: { $ref: "./comunes.yaml#/PageMetadata" }
 ValidateReviewRequest:
   type: object
   properties:

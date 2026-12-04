@@ -1,11 +1,14 @@
 openapi: 3.0.3
 info:
   title: UrbanPulse API REST
-  version: 0.9.0
+  version: 0.10.0
   description:
     Contrato de los tags Autenticación, Usuarios e Invitaciones implementados en el backend (registro, login,
     cambio de contraseña, verificación de correo, perfil, administración de usuarios y concesión de permisos por
     invitación). Departamentos y Categorías admiten consulta, alta y PATCH.
+    Los equipos y episodios técnicos se administran dentro de cada departamento.
+    La asignación vigente da acceso a la ejecución y a las evidencias del trabajo.
+    El seguimiento distingue comunicaciones institucionales y comentarios internos.
     El registro ciudadano crea un reporte y una incidencia operativa en la misma transacción.
     Revisiones, solicitudes de información, evidencias e historial se consultan por reporte.
     La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia
@@ -62,6 +65,20 @@ paths:
     $ref: ./paths/invitaciones.yaml#/~1users~1me~1staff-invitation-redemptions
   /staff-invitations/{invitationId}/revocations:
     $ref: ./paths/invitaciones.yaml#/~1staff-invitations~1{invitationId}~1revocations
+  /departments/{departmentId}/teams:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams
+  /departments/{departmentId}/teams/{teamId}:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams~1{teamId}
+  /departments/{departmentId}/teams/{teamId}/members:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams~1{teamId}~1members
+  /departments/{departmentId}/teams/{teamId}/members/{membershipId}:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams~1{teamId}~1members~1{membershipId}
+  /departments/{departmentId}/teams/{teamId}/members/{membershipId}/termination:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams~1{teamId}~1members~1{membershipId}~1termination
+  /departments/{departmentId}/memberships/{membershipId}/termination:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1memberships~1{membershipId}~1termination
+  /departments/{departmentId}/technicians:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1technicians
   /categories:
     $ref: ./paths/catalogos.yaml#/~1categories
   /categories/{categoryId}:
@@ -118,6 +135,32 @@ paths:
     $ref: ./paths/derivacion.yaml#/~1incidents~1{incidentId}~1department-referrals
   /incidents/{incidentId}/department-referrals/{referralId}:
     $ref: ./paths/derivacion.yaml#/~1incidents~1{incidentId}~1department-referrals~1{referralId}
+  /incidents/{incidentId}/assignments:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1assignments
+  /incidents/{incidentId}/assignments/{assignmentId}/acceptance:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1acceptance
+  /incidents/{incidentId}/assignments/{assignmentId}/termination:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1termination
+  /incidents/{incidentId}/status-changes:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1status-changes
+  /incidents/{incidentId}/assignments/{assignmentId}:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}
+  /incidents/{incidentId}/status-changes/{statusChangeId}:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1status-changes~1{statusChangeId}
+  /incidents/assigned-to-me:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1assigned-to-me
+  /incidents/{incidentId}/comments:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1comments
+  /incidents/{incidentId}/comments/{commentId}:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1comments~1{commentId}
+  /reports/{reportId}/comments:
+    $ref: ./paths/tramitacion.yaml#/~1reports~1{reportId}~1comments
+  /incidents/{incidentId}/assignments/{assignmentId}/attachments:
+    $ref: ./paths/evidencias.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1attachments
+  /incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}:
+    $ref: ./paths/evidencias.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1attachments~1{attachmentId}
+  /incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}/content:
+    $ref: ./paths/evidencias.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1attachments~1{attachmentId}~1content
   /incidents/departmental:
     $ref: ./paths/incidencias.yaml#/~1incidents~1departmental
 components:

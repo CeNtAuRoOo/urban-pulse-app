@@ -144,7 +144,7 @@ class AttachmentServicePostgresIT {
     @BeforeEach
     void isolate() throws Exception {
         jdbc.execute(
-                "truncate department_referrals, incident_status_changes, report_information_responses, attachments,report_status_changes,report_reviews,priority_decisions,reports, incidents,audit_events,"
+                "truncate incident_comments, work_evidence, teams, team_memberships, assignments, department_referrals, incident_status_changes, report_information_responses, attachments,report_status_changes,report_reviews,priority_decisions,reports, incidents,audit_events,"
                         + "staff_invitations,department_memberships,email_verifications,user_roles,users,categories,departments");
         objects.clear();
         jpeg = image("jpeg");

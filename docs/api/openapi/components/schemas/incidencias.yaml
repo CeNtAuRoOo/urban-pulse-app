@@ -164,6 +164,8 @@ ReportDTO:
       type: integer
       format: int64
       minimum: 0
+    resolvedAt: { type: string, format: date-time, description: Última resolución vigente en el seguimiento autorizado. }
+    closedAt: { type: string, format: date-time, description: Fecha de cierre del expediente visible. }
     associatedAt:
       type: string
       format: date-time
@@ -223,6 +225,8 @@ IncidentDTO:
       $ref: "#/LocationDTO"
     assignedDepartment:
       $ref: "#/DepartmentSummaryDTO"
+    currentAssignment:
+      $ref: "./tramitacion.yaml#/CurrentAssignment"
     createdAt:
       type: string
       format: date-time
@@ -263,10 +267,14 @@ IncidentPageDTO:
     - pagination
 HistoryEventDTO:
   type: object
-  description: Seguimiento del reporte. Las derivaciones del expediente se proyectan desde DepartmentReferral a partir de associatedAt, sin actor ni motivo. La lectura departamental omite todas las identidades del informante. Implementados CREATED, UPDATED, REVIEWED, INFORMATION_RESPONDED y
-    PRIORITY_CHANGED. Un evento por hecho. actor solo aparece para el informante original en CREATED, UPDATED o
-    INFORMATION_RESPONDED, con independencia de roles, nombre o actividad posteriores. Se omite para otros autores y
-    para REVIEWED/PRIORITY_CHANGED. Excluye datos internos y eventos de Evidencias.
+  description: >-
+    El historial incluye los hechos propios del reporte (CREATED, UPDATED, REVIEWED e INFORMATION_RESPONDED).
+    Desde associatedAt, inclusive, publica los cambios de prioridad (PRIORITY_CHANGED), las derivaciones y
+    transferencias (DEPARTMENT_REFERRED y DEPARTMENT_TRANSFERRED) y las transiciones públicas del trabajo
+    (WORK_ASSIGNED, IN_PROGRESS, ASSIGNED_TO_DEPARTMENT por retirada, RESOLVED, REOPENED y CLOSED).
+    Cada hecho se publica una vez. La aceptación y la reasignación que conserva el estado carecen de evento propio.
+    El informante original puede ver su identidad en sus propios hechos CREATED, UPDATED e INFORMATION_RESPONDED.
+    La lectura departamental omite las identidades. Los hechos operativos se proyectan sin motivos ni datos internos.
   properties:
     id:
       type: string
@@ -280,6 +288,12 @@ HistoryEventDTO:
         - INFORMATION_RESPONDED
         - DEPARTMENT_REFERRED
         - DEPARTMENT_TRANSFERRED
+        - WORK_ASSIGNED
+        - IN_PROGRESS
+        - ASSIGNED_TO_DEPARTMENT
+        - RESOLVED
+        - REOPENED
+        - CLOSED
         - PRIORITY_CHANGED
     occurredAt:
       type: string
