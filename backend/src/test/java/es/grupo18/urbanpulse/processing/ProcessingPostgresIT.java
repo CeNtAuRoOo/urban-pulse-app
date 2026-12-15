@@ -152,7 +152,7 @@ class ProcessingPostgresIT {
     @BeforeEach
     void fixture() {
         jdbc.execute(
-                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
+                "truncate audit_outbox, incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents");
         owner = account(null);
         operator = account("OPERATOR");
         category = UUID.randomUUID();
@@ -209,7 +209,7 @@ class ProcessingPostgresIT {
      * @return instantes de auditoría del recurso
      */
     private List<Instant> reportFacts(UUID report) {
-        return jdbc.query("select occurred_at from audit_events where resource_id=? order by occurred_at,id",
+        return jdbc.query("select occurred_at from audit_outbox where payload::jsonb->>'resourceId'=? and payload::jsonb->>'action' in ('REPORT_CREATED','REPORT_UPDATED','REPORT_REVIEWED','REPORT_INFORMATION_RESPONDED') order by occurred_at,id",
                 (rs, row) -> rs.getTimestamp(1).toInstant(), report.toString());
     }
 
@@ -253,9 +253,12 @@ class ProcessingPostgresIT {
         correct(report, tag, "{\"categoryId\":null}", 409);
         assertThat(reportFacts(report)).containsExactly(frozen, latest.updatedAt());
         assertThat(
-                jdbc.queryForObject("select count(*) from audit_events where action='REPORT_UPDATED' and resource_id=?",
+                jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'action'='REPORT_UPDATED' and payload::jsonb->>'resourceId'=?",
                         Integer.class, report.toString())).isOne();
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    es.grupo18.urbanpulse.audit.service.AuditAccessService auditAccess;
 
     @Test
     void successiveCorrectionsWithRewoundClock() throws Exception {
@@ -338,10 +341,8 @@ class ProcessingPostgresIT {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.latestReview.responsible").value("Ayuntamiento"))
                 .andReturn().getResponse().getContentAsString();
         assertThat(publicResult).doesNotContain(operator.user().id().toString(), "reviewedBy");
-        var history = reports.history(owner.user().id(), 0, id, 1, 20);
-        assertThat(history.data()).hasSize(2);
-        assertThat(history.data().getLast().actor()).isNull();
-        assertThat(history.data().getLast().eventType()).isEqualTo("REVIEWED");
+        assertThat(jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'action'='REPORT_REVIEWED'",
+                Integer.class)).isOne();
         assertStatus(() -> processing.review(operator.user().id(), 0, id, review("REJECT", "Rechazo", 1)), 409);
     }
 
@@ -450,10 +451,7 @@ class ProcessingPostgresIT {
         assertStatus(() -> processing.review(operator.user().id(), 0, pending, later), 422);
         processing.review(operator.user().id(), 0, pending, review("VALIDATE", null, 0));
         assertThat(reports.get(citizen.user().id(), 0, pending).validatedReportCount()).isEqualTo(2);
-        var history = reports.history(citizen.user().id(), 0, pending, 1, 1);
-        assertThat(history.pagination().totalItems()).isEqualTo(2);
-        assertThat(history.data().getFirst().eventType()).isEqualTo("PRIORITY_CHANGED");
-        assertThat(history.data().getFirst().details()).containsExactlyEntriesOf(java.util.Map.of("priority", "LOW"));
+        assertThat(auditAccess.history(citizen.user().id(), 0, pending).history().includeIncidentEvents()).isTrue();
     }
 
     @Test
@@ -532,8 +530,8 @@ class ProcessingPostgresIT {
         assertThat(ReportETags.format(json, current())).isNotEqualTo(before);
         assertStatus(() -> processing.prioritize(operator.user().id(), 0, current().incidentId(), priority(2)), 409);
         assertThat(count("priority_decisions")).isEqualTo(1);
-        String history = json.writeValueAsString(reports.history(owner.user().id(), 0, id, 1, 20));
-        assertThat(history).doesNotContain("Informe privado", operator.user().id().toString(), "MANUAL");
+        assertThat(jdbc.queryForObject("select payload from audit_outbox where payload::jsonb->>'action'='INCIDENT_PRIORITY_CHANGED'",
+                String.class)).contains(operator.user().id().toString()).doesNotContain("Informe privado", "MANUAL");
         for (String source : List.of("MANUAL", "ASSISTED")) {
             mvc.perform(post(path("priority-decisions")).header("Authorization", bearer(operator))
                     .contentType(APPLICATION_JSON)
@@ -690,7 +688,7 @@ class ProcessingPostgresIT {
     @Test
     void auditFailureRollsBackAggregateAndAllDependentRecords() {
         jdbc.execute(
-                "alter table audit_events add constraint fail_processing check(action not in ('REPORT_REVIEWED','INCIDENT_PRIORITY_CHANGED','REPORT_INFORMATION_RESPONDED')) not valid");
+                "alter table audit_outbox add constraint fail_processing check(payload::jsonb->>'action' not in ('REPORT_REVIEWED','INCIDENT_PRIORITY_CHANGED','REPORT_INFORMATION_RESPONDED')) not valid");
         try {
             assertThatThrownBy(() -> processing.review(operator.user().id(), 0, id, validate(0)))
                     .isInstanceOf(RuntimeException.class);
@@ -699,11 +697,11 @@ class ProcessingPostgresIT {
             assertThat(count("report_reviews")).isZero();
             assertThat(count("report_status_changes")).isZero();
         } finally {
-            jdbc.execute("alter table audit_events drop constraint fail_processing");
+            jdbc.execute("alter table audit_outbox drop constraint fail_processing");
         }
         processing.review(operator.user().id(), 0, id, review("REQUEST_INFORMATION", "Datos", 0));
         jdbc.execute(
-                "alter table audit_events add constraint fail_processing check(action <> 'REPORT_INFORMATION_RESPONDED') not valid");
+                "alter table audit_outbox add constraint fail_processing check(payload::jsonb->>'action' <> 'REPORT_INFORMATION_RESPONDED') not valid");
         try {
             assertThatThrownBy(
                     () -> processing.respond(owner.user().id(), 0, id, new InformationResponseRequest("Respuesta", 1L)))
@@ -711,7 +709,7 @@ class ProcessingPostgresIT {
             assertThat(count("report_information_responses")).isZero();
             assertThat(current().version()).isEqualTo(1);
         } finally {
-            jdbc.execute("alter table audit_events drop constraint fail_processing");
+            jdbc.execute("alter table audit_outbox drop constraint fail_processing");
         }
     }
 
@@ -789,7 +787,7 @@ class ProcessingPostgresIT {
     void priorityAndDeferredCommitFailuresNeverReturnCreatedOrLeaveRows() throws Exception {
         processing.review(operator.user().id(), 0, id, validate(0));
         jdbc.execute(
-                "alter table audit_events add constraint fail_priority check(action <> 'INCIDENT_PRIORITY_CHANGED') not valid");
+                "alter table audit_outbox add constraint fail_priority check(payload::jsonb->>'action' <> 'INCIDENT_PRIORITY_CHANGED') not valid");
         try {
             assertThatThrownBy(
                     () -> processing.prioritize(operator.user().id(), 0, current().incidentId(), priority(1)))
@@ -798,7 +796,7 @@ class ProcessingPostgresIT {
             assertThat(current().version()).isEqualTo(1);
             assertThat(count("priority_decisions")).isZero();
         } finally {
-            jdbc.execute("alter table audit_events drop constraint fail_priority");
+            jdbc.execute("alter table audit_outbox drop constraint fail_priority");
         }
         id = create(owner).reportId();
         jdbc.execute(
@@ -879,35 +877,38 @@ class ProcessingPostgresIT {
     }
 
     /**
-     * Los motivos públicos sobreviven al saneamiento; las identidades y justificaciones no.
+     * La Outbox conserva los motivos públicos sin copiar nombres, respuestas ni justificaciones internas.
      */
     @Test
-    void publicHistoryKeepsReasonsButNeverMunicipalIdentityOrPriorityJustification() throws Exception {
+    void historyInputsKeepPublicReasonsAndOmitPrivateText() throws Exception {
         String employeeName = "Revisor sintético privado";
         jdbc.update("update users set display_name=? where id=?", employeeName, operator.user().id());
         processing.review(operator.user().id(), 0, id, review("REQUEST_INFORMATION", "Aclare el punto exacto", 0));
         processing.respond(owner.user().id(), 0, id, new InformationResponseRequest("Entrada norte del parque", 1L));
         processing.review(operator.user().id(), 0, id, review("REJECT", "Fuera del ámbito municipal", 2));
-        var rejected = mvc.perform(get(path("history")).header("Authorization", bearer(owner)))
-                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.data[1].details.reason").value("Aclare el punto exacto"))
-                .andExpect(jsonPath("$.data[2].actor.id").value(owner.user().id().toString()))
-                .andExpect(jsonPath("$.data[3].details.reason").value("Fuera del ámbito municipal")).andReturn()
-                .getResponse().getContentAsString();
-        assertThat(rejected).doesNotContain(operator.user().id().toString(), employeeName);
-        assertThat(json.readTree(rejected).get("data").get(1).has("actor")).isFalse();
-        assertThat(json.readTree(rejected).get("data").get(3).has("actor")).isFalse();
+        mvc.perform(get(path("history")).header("Authorization", bearer(owner))).andExpect(status().isNotFound());
+        assertThat(auditAccess.history(owner.user().id(), 0, id).history().visibleReporter().id())
+                .isEqualTo(owner.user().id());
+        assertThat(jdbc.queryForList("""
+                select payload::jsonb->'details'->>'reason' from audit_outbox
+                where payload::jsonb->>'reportId'=? and payload::jsonb->>'action'='REPORT_REVIEWED'
+                order by occurred_at,id
+                """, String.class, id.toString())).containsExactly("Aclare el punto exacto", "Fuera del ámbito municipal");
+        assertThat(jdbc.queryForObject("""
+                select payload::jsonb->>'actorUserId' from audit_outbox
+                where payload::jsonb->>'reportId'=? and payload::jsonb->>'action'='REPORT_INFORMATION_RESPONDED'
+                """, String.class, id.toString())).isEqualTo(owner.user().id().toString());
         id = create(owner).reportId();
         processing.review(operator.user().id(), 0, id, validate(0));
         processing.prioritize(operator.user().id(), 0, current().incidentId(),
                 new PriorityRequest(IncidentPriority.HIGH, "Justificación solo interna", 1L));
-        var prioritized = mvc.perform(get(path("history")).header("Authorization", bearer(owner)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data[2].eventType").value("PRIORITY_CHANGED"))
-                .andExpect(jsonPath("$.data[2].details.priority").value("HIGH")).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(prioritized).doesNotContain(operator.user().id().toString(), employeeName,
-                "Justificación solo interna");
-        assertThat(json.readTree(prioritized).get("data").get(2).has("actor")).isFalse();
+        assertThat(jdbc.queryForObject("""
+                select payload::jsonb->'details'->>'priority' from audit_outbox
+                where payload::jsonb->>'action'='INCIDENT_PRIORITY_CHANGED'
+                """, String.class)).isEqualTo("HIGH");
+        assertThat(jdbc.queryForList("select payload from audit_outbox", String.class))
+                .allSatisfy(payload -> assertThat(payload).doesNotContain(employeeName,
+                        "Entrada norte del parque", "Justificación solo interna"));
         mvc.perform(get(path("priority-decisions")).header("Authorization", bearer(operator)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].decidedBy.id").value(operator.user().id().toString()))
@@ -943,7 +944,7 @@ class ProcessingPostgresIT {
         assertThat(operational.get(staff, 0, parent).reportCount()).isNull();
         assertThat(reports.members(staff, 0, parent, 1, 1, null).pagination().totalItems()).isEqualTo(1);
         assertThat(reports.members(staff, 0, parent, 1, 10, ReportStatus.REPORTED).data()).isEmpty();
-        for (String suffix : List.of("", "/history", "/review-outcome", "/information-responses", "/attachments")) {
+        for (String suffix : List.of("", "/review-outcome", "/information-responses", "/attachments")) {
             mvc.perform(
                     get("/api/v1/reports/" + hidden.reportId() + suffix).header("Authorization", bearer(coordinator)))
                     .andExpect(status().isNotFound());
@@ -953,7 +954,7 @@ class ProcessingPostgresIT {
                 .andExpect(jsonPath("$.data[0].reportCount").doesNotExist());
         mvc.perform(get("/api/v1/reports/" + id).header("Authorization", bearer(coordinator)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.reporter").doesNotExist());
-        assertThat(reports.history(staff, 0, id, 1, 20).data()).allSatisfy(e -> assertThat(e.actor()).isNull());
+        assertThat(auditAccess.history(staff, 0, id).history().identifyReporter()).isFalse();
         var priority = processing.prioritize(staff, 0, parent,
                 new PriorityRequest(IncidentPriority.LOW, "Menor riesgo", 4L));
         assertThat(priority.departmentId()).isEqualTo(unit);
@@ -963,19 +964,24 @@ class ProcessingPostgresIT {
         assertStatus(() -> departments.patch(unit, off), 409);
         var transferred = processing.refer(actor, 0, parent, referral(next, 5));
         assertThat(transferred.priority()).isEqualTo(IncidentPriority.LOW);
+        assertThat(jdbc.queryForList("""
+                select payload::jsonb->>'action' from audit_outbox where payload::jsonb->>'incidentId'=?
+                    and payload::jsonb->>'action' in ('DEPARTMENT_REFERRED','DEPARTMENT_TRANSFERRED')
+                    and payload::jsonb->>'actorUserId'=? order by occurred_at,id
+                """, String.class, parent.toString(), actor.toString()))
+                .containsExactly("DEPARTMENT_REFERRED", "DEPARTMENT_TRANSFERRED");
+        assertThat(jdbc.queryForObject("""
+                select payload::jsonb->'details'->>'fromDepartmentId' from audit_outbox
+                where payload::jsonb->'details'->>'toDepartmentId'=?
+                """, String.class, next.toString())).isEqualTo(unit.toString());
         assertThat(count("incident_status_changes")).isOne();
         assertThat(count("department_referrals")).isEqualTo(2);
         assertStatus(() -> operational.get(staff, 0, parent), 404);
         departments.patch(unit, off);
         var extra = review("VALIDATE", null, 1);
         processing.review(actor, 0, hidden.reportId(), extra);
-        var history = reports.history(owner.user().id(), 0, hidden.reportId(), 1, 20);
-        assertThat(history.data()).extracting(e -> e.eventType()).contains("DEPARTMENT_TRANSFERRED", "PRIORITY_CHANGED")
-                .doesNotContain("DEPARTMENT_REFERRED");
-        assertThat(history.data()).filteredOn(e -> e.eventType().startsWith("DEPARTMENT")).allSatisfy(e -> {
-            assertThat(e.actor()).isNull();
-            assertThat(e.details()).containsOnlyKeys("departmentId", "departmentName");
-        });
+        var context = auditAccess.history(owner.user().id(), 0, hidden.reportId()).history();
+        assertThat(context.departmentNames()).containsKey(next).doesNotContainKey(unit);
         assertThat(processing.referral(actor, 0, parent, first.id()).toDepartment().id()).isEqualTo(unit);
     }
 
@@ -993,14 +999,24 @@ class ProcessingPostgresIT {
         var req = move(reports.get(actor, 0, id), destination, 0);
         assertStatus(() -> duplicates.associate(actor, 0, id, req), 422);
         req.setCategoryId(category);
-        int events = count("audit_events");
         var moved = duplicates.associate(actor, 0, id, req);
         assertThat(moved.incidentId()).isEqualTo(destination);
         assertThat(moved.reportId()).isEqualTo(id);
         assertThat(moved.status()).isEqualTo(ReportStatus.VALIDATED);
         assertThat(moved.priority()).isNull();
         assertThat(moved.associatedAt()).isAfter(moved.createdAt());
-        assertThat(count("audit_events")).isEqualTo(events);
+        assertThat(jdbc.queryForObject("""
+                select count(distinct payload::jsonb->>'action') from audit_outbox where payload::jsonb->>'requestId'=(
+                    select payload::jsonb->>'requestId' from audit_outbox where payload::jsonb->>'action'='REPORT_REASSOCIATED')
+                and payload::jsonb->>'action' in ('REPORT_REASSOCIATED','INCIDENT_ARCHIVED','INCIDENT_CLASSIFIED')
+                """, Integer.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from audit_outbox where payload::jsonb->>'action'='REPORT_REASSOCIATED'
+                    and payload::jsonb->>'reportId'=? and payload::jsonb->>'actorUserId'=? and occurred_at=?
+                    and payload::jsonb->'details'->>'originIncidentId'=?
+                    and payload::jsonb->'details'->>'destinationIncidentId'=?
+                """, Integer.class, id.toString(), actor.toString(), java.sql.Timestamp.from(moved.associatedAt()),
+                original.toString(), destination.toString())).isOne();
         assertThat(jdbc.queryForObject("select merged_into_id from incidents where id=?", UUID.class, original))
                 .isEqualTo(destination);
         assertThat(jdbc.queryForObject("select incident_id from priority_decisions where id=?", UUID.class,
@@ -1318,7 +1334,11 @@ class ProcessingPostgresIT {
         processing.review(actor, 0, id, validate(2));
         processing.prioritize(actor, 0, parent, priority(3));
         processing.refer(actor, 0, parent, referral(unit, 4));
-        for (String suffix : List.of("information-responses", "information-responses/" + response.id(), "history",
+        var context = auditAccess.history(coordinator.user().id(), 0, id).history();
+        assertThat(context.identifyReporter()).isFalse();
+        assertThat(context.visibleReporter()).isNull();
+        assertStatus(() -> auditAccess.history(technician.user().id(), 0, id), 404);
+        for (String suffix : List.of("information-responses", "information-responses/" + response.id(),
                 "review-outcome")) {
             var result = mvc.perform(get(path(suffix)).header("Authorization", bearer(coordinator)))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -1333,7 +1353,8 @@ class ProcessingPostgresIT {
         mvc.perform(get("/api/v1/reports/" + wrong.reportId() + "/information-responses/" + response.id())
                 .header("Authorization", bearer(operator))).andExpect(status().isNotFound());
         jdbc.update("update users set token_version=token_version+1 where id=?", coordinator.user().id());
-        mvc.perform(get(path("history")).header("Authorization", bearer(coordinator)))
+        assertStatus(() -> auditAccess.history(coordinator.user().id(), 0, id), 401);
+        mvc.perform(get(path("information-responses")).header("Authorization", bearer(coordinator)))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -1536,6 +1557,12 @@ class ProcessingPostgresIT {
         assertStatus(() -> memberships.end(scope, episode), 409);
         jdbc.update("update users set active=true where id=?", substitute.user().id());
         var ended = memberships.end(scope, episode);
+        assertThat(jdbc.queryForList("""
+                select payload::jsonb->>'action' from audit_outbox where payload::jsonb->>'requestId' = (
+                    select payload::jsonb->>'requestId' from audit_outbox where payload::jsonb->>'resourceId'=?
+                    and payload::jsonb->>'action'='DEPARTMENT_MEMBERSHIP_ENDED') and payload::jsonb->>'actorUserId'=?
+                """, String.class, episode.toString(), manager.toString())).containsExactlyInAnyOrder(
+                        "DEPARTMENT_MEMBERSHIP_ENDED", "TEAM_MEMBERSHIP_ENDED", "TEAM_MEMBERSHIP_ENDED");
         assertThat(ended.endedBy()).isEqualTo(manager);
         assertThat(memberships.member(scope, team.id(), member.id()).leftAt()).isEqualTo(ended.leftAt());
         assertThat(memberships.members(scope, extra.id(), 1, 1, false, false).items().getFirst().leftAt())
@@ -1843,7 +1870,7 @@ class ProcessingPostgresIT {
         String path = "/api/v1/incidents/" + parent, jobs = path + "/assignments", changes = path + "/status-changes";
         String tag = ownerTag(id);
         var original = current();
-        int audits = count("audit_events");
+        int audits = count("audit_outbox");
         String body = "{\"expectedIncidentVersion\":3,\"technicianId\":\"" + owner.user().id()
                 + "\",\"reason\":\" Refuerzo de turno \"}";
         for (String invalid : List.of(body.replace(":3", ":3.0"), body.replace(":3", ":\"3\""),
@@ -1892,7 +1919,7 @@ class ProcessingPostgresIT {
         assertThat(ownerTag(id)).isNotEqualTo(tag);
         assertThat(current().version()).isEqualTo(original.version());
         assertThat(current().updatedAt()).isEqualTo(original.updatedAt());
-        assertThat(count("audit_events")).isEqualTo(audits);
+        assertThat(count("audit_outbox")).isEqualTo(audits + 7);
         assertThat(count("incident_status_changes")).isEqualTo(5);
     }
 
@@ -1949,6 +1976,16 @@ class ProcessingPostgresIT {
         assertThat(jdbc.queryForObject("select outcome from assignments where accepted_at is not null", String.class))
                 .isEqualTo("WITHDRAWN");
         assertThat(operational.get(org.actor(), 0, parent).version()).isEqualTo(6);
+        assertThat(jdbc.queryForList("""
+                select payload::jsonb->>'action' from audit_outbox where payload::jsonb->>'requestId' = (
+                    select payload::jsonb->>'requestId' from audit_outbox where payload::jsonb->>'resourceId'=?
+                    and payload::jsonb->>'action'='WORK_ENDED') and payload::jsonb->>'actorUserId'=?
+                """, String.class, job.id().toString(), org.actor().toString()))
+                .containsExactlyInAnyOrder("USER_DEACTIVATED", "WORK_ENDED", "INCIDENT_STATUS_CHANGED");
+        assertThat(jdbc.queryForList("""
+                select payload::jsonb->>'action' from audit_outbox where payload::jsonb->>'resourceId' in (?,?)
+                """, String.class, team.toString(), job.id().toString()))
+                .containsExactlyInAnyOrder("TEAM_CREATED", "WORK_ASSIGNED", "WORK_ACCEPTED", "WORK_ENDED");
         users.updateUser(org.actor(), 0, a.user().id(), new AdminUpdateUserRequest(true));
         assertStatus(() -> operational.get(a.user().id(), 0, parent), 401);
         assertStatus(() -> operational.get(a.user().id(), 1, parent), 404);
@@ -2365,6 +2402,10 @@ class ProcessingPostgresIT {
         assertThat(operational.get(manager.actor(), 0, parent).version()).isZero();
         route(current(), unit);
         var first = comments.post(manager, new Draft("  Inicio previsto  ", Visibility.PUBLIC));
+        assertThat(jdbc.queryForList("select payload from audit_outbox where payload::jsonb->>'action'='COMMENT_CREATED'",
+                String.class)).hasSize(2).allSatisfy(payload -> assertThat(payload)
+                        .contains(manager.actor().toString(), parent.toString(), "visibility")
+                        .doesNotContain("Inicio previsto", "Nota inicial", "Aviso previo"));
         assertThatThrownBy(
                 () -> jdbc.update("update incident_comments set visibility='INTERNAL' where id=?", first.id()))
                         .isInstanceOf(DataIntegrityViolationException.class);
@@ -2497,6 +2538,14 @@ class ProcessingPostgresIT {
                 .isEqualTo(first.user().id());
         var patch = new EditTeamRequest(0L, null, null, null, false);
         assertThat(memberships.edit(org, team, patch).updatedAt()).isAfter(resolved.changedAt());
+        memberships.edit(org, team, new EditTeamRequest(1L, "Nueva brigada", "NUE", null, null));
+        memberships.edit(org, team, new EditTeamRequest(2L, "Nueva brigada", "NUE", null, null));
+        assertThat(jdbc.queryForList("""
+                select payload from audit_outbox where payload::jsonb->>'resourceId'=?
+                  and payload::jsonb->>'action'='TEAM_UPDATED' and payload::jsonb->'details'->>'codeChanged'='true'
+                """, String.class, team.toString())).singleElement()
+                .satisfies(body -> assertThat(body).contains("nameChanged").doesNotContain("Nueva brigada", "NUE"));
+
     }
 
     /** La prioridad y las derivaciones posteriores al comentario respetan el historial público del reporte. */
@@ -2658,12 +2707,18 @@ class ProcessingPostgresIT {
             work.change(manager, action(version + 4, null,
                     version == 6 ? IncidentStatus.ASSIGNED_TO_DEPARTMENT : IncidentStatus.CLOSED));
         }
-        var page = reports.history(owner.user().id(), 0, id, 1, 100);
-        assertThat(page.data()).extracting(e -> e.eventType()).containsExactly("CREATED", "REVIEWED",
-                "PRIORITY_CHANGED", "DEPARTMENT_REFERRED", "WORK_ASSIGNED", "ASSIGNED_TO_DEPARTMENT", "WORK_ASSIGNED",
+        var publicActions = jdbc.queryForList("""
+                select case when payload::jsonb->'details'->>'fromStatus'='RESOLVED'
+                            and payload::jsonb->'details'->>'toStatus'='ASSIGNED_TO_DEPARTMENT' then 'REOPENED'
+                            else payload::jsonb->'details'->>'toStatus' end
+                from audit_outbox where payload::jsonb->>'incidentId'=?
+                    and payload::jsonb->>'action'='INCIDENT_STATUS_CHANGED'
+                    and payload::jsonb->'details'->>'fromStatus'<>'PENDING' order by occurred_at,id
+                """, String.class, parent.toString());
+        assertThat(publicActions).containsExactly("WORK_ASSIGNED", "ASSIGNED_TO_DEPARTMENT", "WORK_ASSIGNED",
                 "IN_PROGRESS", "RESOLVED", "REOPENED", "WORK_ASSIGNED", "IN_PROGRESS", "RESOLVED", "CLOSED");
-        assertThat(page.data().subList(4, 14)).allMatch(e -> e.actor() == null && e.details().isEmpty());
-        assertThat(reports.history(owner.user().id(), 0, id, 7, 2).data()).isEqualTo(page.data().subList(12, 14));
+        assertThat(jdbc.queryForList("select payload from audit_outbox where payload::jsonb->>'incidentId'=?", String.class,
+                parent.toString())).allSatisfy(payload -> assertThat(payload).doesNotContain("resolutionNotes", "endReason"));
         assertThat(current().closedAt()).isAfter(current().resolvedAt());
         assertStatus(() -> comments.post(manager, new Draft("Después del cierre", Visibility.INTERNAL)), 409);
     }
@@ -2721,6 +2776,13 @@ class ProcessingPostgresIT {
         mvc.perform(delete(location).header("Authorization", bearer(other))).andExpect(status().isNoContent());
         mvc.perform(delete(location).header("Authorization", bearer(other))).andExpect(status().isNotFound());
         assertThat(objects).hasSize(5);
+        assertThat(jdbc.queryForList("""
+                select payload from audit_outbox where payload::jsonb->>'resourceId'=? order by occurred_at,id
+                """, String.class, key.toString())).hasSize(2)
+                .allSatisfy(payload -> assertThat(payload).contains(job.id().toString(), two.actor().toString())
+                        .doesNotContain("Bordillo reparado", "zona.png", "storageKey"))
+                .satisfiesExactly(created -> assertThat(created).contains("TECHNICAL_EVIDENCE_CREATED"),
+                        deleted -> assertThat(deleted).contains("TECHNICAL_EVIDENCE_DELETED"));
         memberships.leave(org, team, member.id());
         assertStatus(() -> evidence.list(one, job.id()), 404);
         var preserved = evidence.list(two, job.id()).getFirst();
@@ -2897,19 +2959,17 @@ class ProcessingPostgresIT {
         var pending = create(tech);
         duplicates.associate(manager.actor(), 0, pending.reportId(), move(pending, parent, 5));
         assertThat(reports.get(actor.actor(), 0, pending.reportId()).reporter()).isNotNull();
-        assertThat(reports.history(actor.actor(), 0, pending.reportId(), 1, 100).data())
-                .noneMatch(e -> e.eventType().equals("WORK_ASSIGNED"));
+        assertThat(auditAccess.history(actor.actor(), 0, pending.reportId()).history().includeIncidentEvents()).isFalse();
         work.change(actor, action(6, job.id(), IncidentStatus.IN_PROGRESS));
         var rejected = create(owner);
         duplicates.associate(manager.actor(), 0, rejected.reportId(), move(rejected, parent, 7));
         processing.review(manager.actor(), 0, rejected.reportId(), review("REJECT", "Otra actuación", 1));
         work.change(actor, action(9, job.id(), IncidentStatus.RESOLVED));
         processing.review(manager.actor(), 0, pending.reportId(), review("VALIDATE", null, 1));
-        assertThat(reports.history(actor.actor(), 0, pending.reportId(), 1, 100).data()).extracting(e -> e.eventType())
-                .contains("IN_PROGRESS", "RESOLVED")
-                .doesNotContain("WORK_ASSIGNED", "DEPARTMENT_REFERRED", "PRIORITY_CHANGED");
-        assertThat(reports.history(owner.user().id(), 0, rejected.reportId(), 1, 100).data())
-                .extracting(e -> e.eventType()).doesNotContain("WORK_ASSIGNED", "IN_PROGRESS", "RESOLVED");
+        var scope = auditAccess.history(actor.actor(), 0, pending.reportId()).history();
+        assertThat(scope.includeIncidentEvents()).isTrue();
+        assertThat(scope.associatedAt()).isAfter(job.assignedAt());
+        assertThat(auditAccess.history(owner.user().id(), 0, rejected.reportId()).history().includeIncidentEvents()).isFalse();
         assertStatus(() -> reports.get(actor.actor(), 0, rejected.reportId()), 404);
     }
 

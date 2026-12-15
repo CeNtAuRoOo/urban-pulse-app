@@ -140,7 +140,7 @@ async function fixture() {
         informationPending: false,
       });
     if (endpoint.endsWith("/attachments") || endpoint.endsWith("/duplicate-candidates")) return reply([]);
-    if (endpoint.endsWith("/history"))
+    if (endpoint.endsWith("/reports"))
       return reply({ data: [], pagination: { page: 1, totalPages: 1, pageSize: 20, totalItems: 0 } });
     throw new Error("Unexpected read: " + endpoint);
   });

@@ -144,7 +144,7 @@ class AttachmentServicePostgresIT {
     @BeforeEach
     void isolate() throws Exception {
         jdbc.execute(
-                "truncate incident_comments, work_evidence, teams, team_memberships, assignments, department_referrals, incident_status_changes, report_information_responses, attachments,report_status_changes,report_reviews,priority_decisions,reports, incidents,audit_events,"
+                "truncate incident_comments, work_evidence, teams, team_memberships, assignments, department_referrals, incident_status_changes, report_information_responses, attachments,report_status_changes,report_reviews,priority_decisions,reports, incidents,audit_outbox,"
                         + "staff_invitations,department_memberships,email_verifications,user_roles,users,categories,departments");
         objects.clear();
         jpeg = image("jpeg");
@@ -209,9 +209,10 @@ class AttachmentServicePostgresIT {
         assertThat(objects).hasSize(1);
         verify(storage, never()).delete(anyString());
         assertThat(jdbc.queryForList(
-                "select action from audit_events where resource_type='ATTACHMENT' order by occurred_at", String.class))
+                "select payload::jsonb->>'action' from audit_outbox where payload::jsonb->>'resourceType'='ATTACHMENT' order by occurred_at", String.class))
                         .containsExactly("ATTACHMENT_CREATED", "ATTACHMENT_DELETED");
-        assertThat(reports.history(owner.user().id(), 0, report, 1, 20).pagination().totalItems()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'resourceType'='REPORT'",
+                Integer.class)).isOne();
     }
 
     @Test
@@ -441,7 +442,7 @@ class AttachmentServicePostgresIT {
         assertThatThrownBy(() -> jdbc.update("delete from reports where id=?", report))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1");
+                String.class)).containsExactly("1", "2", "3", "4");
         assertThat(jdbc.queryForObject("select report_id from attachments where id=?", UUID.class, dto.id()))
                 .isEqualTo(report);
     }
@@ -480,7 +481,7 @@ class AttachmentServicePostgresIT {
                     "ERROR: synthetic commit failure\n  Where: PL/pgSQL function fail_attachment_commit() line 1 at RAISE");
             assertThat(objects).isEmpty();
             assertThat(count()).isZero();
-            assertThat(jdbc.queryForObject("select count(*) from audit_events where resource_type='ATTACHMENT'",
+            assertThat(jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'resourceType'='ATTACHMENT'",
                     Integer.class)).isZero();
             doThrow(new IllegalStateException("synthetic cleanup failure")).when(storage).delete(anyString());
             assertThatThrownBy(() -> upload(owner)).satisfies(e -> {
@@ -594,24 +595,24 @@ class AttachmentServicePostgresIT {
     @Test
     void auditFailureRollsBackCreationAndDeletionTogetherWithMetadata() throws Exception {
         jdbc.execute(
-                "alter table audit_events add constraint reject_attachment_audit check (resource_type <> 'ATTACHMENT') not valid");
+                "alter table audit_outbox add constraint reject_attachment_audit check (payload::jsonb->>'resourceType' <> 'ATTACHMENT') not valid");
         try {
             assertThatThrownBy(() -> upload(owner)).isInstanceOf(DataIntegrityViolationException.class);
             assertThat(count()).isZero();
             assertThat(objects).isEmpty();
         } finally {
-            jdbc.execute("alter table audit_events drop constraint reject_attachment_audit");
+            jdbc.execute("alter table audit_outbox drop constraint reject_attachment_audit");
         }
         var dto = upload(owner);
         jdbc.execute(
-                "alter table audit_events add constraint reject_attachment_delete check (action <> 'ATTACHMENT_DELETED') not valid");
+                "alter table audit_outbox add constraint reject_attachment_delete check (payload::jsonb->>'action' <> 'ATTACHMENT_DELETED') not valid");
         try {
             assertThatThrownBy(() -> service.deleteAttachment(owner.user().id(), 0, report, dto.id()))
                     .isInstanceOf(DataIntegrityViolationException.class);
             assertThat(service.getAttachment(owner.user().id(), 0, report, dto.id())).isEqualTo(dto);
             assertThat(objects).hasSize(1);
         } finally {
-            jdbc.execute("alter table audit_events drop constraint reject_attachment_delete");
+            jdbc.execute("alter table audit_outbox drop constraint reject_attachment_delete");
         }
     }
 
@@ -620,7 +621,6 @@ class AttachmentServicePostgresIT {
         var operator = account("OPERATOR");
         var dto = upload(operator);
         service.deleteAttachment(owner.user().id(), 0, report, dto.id());
-        jdbc.update("delete from audit_events where actor_user_id=?", operator.user().id());
         jdbc.update("update users set email_verified=false,created_at=now()-interval '2 days' where id=?",
                 operator.user().id());
         cleanup.clean();
@@ -650,7 +650,7 @@ class AttachmentServicePostgresIT {
             assertThat(jdbc.queryForObject("select uploaded_by from attachments where id=?", UUID.class, attachmentId))
                     .isEqualTo(employee.user().id());
             assertThat(jdbc.queryForObject(
-                    "select actor_user_id from audit_events where resource_id=? " + "and action='ATTACHMENT_CREATED'",
+                    "select (payload::jsonb->>'actorUserId')::uuid from audit_outbox where payload::jsonb->>'resourceId'=? " + "and payload::jsonb->>'action'='ATTACHMENT_CREATED'",
                     UUID.class, attachmentId.toString())).isEqualTo(employee.user().id());
             jdbc.update("update users set active=false,display_name=? where id=?", "Nombre cambiado",
                     employee.user().id());

@@ -27,10 +27,13 @@ public class AuditConsumer {
     }
 
     @RabbitListener(id = "auditConsumer", queues = "urbanpulse.audit.v1", containerFactory = "auditListenerFactory")
-    public void receive(Message message) {
+    public void receive(Message message) { consume(message, 1); }
+
+    private void consume(Message message, int version) {
         AuditMessage event;
         try { event = contract.decode(message.getBody()); }
         catch (InvalidEventException ex) { throw quarantine("INVALID_EVENT"); }
+        if (event.schemaVersion() != version) throw quarantine("WRONG_QUEUE");
         for (int attempt = 0; attempt < 4; attempt++) {
             try {
                 boolean inserted = events.insert(event);
@@ -52,4 +55,7 @@ public class AuditConsumer {
         log.error("event=AUDIT_QUARANTINED reason={}", code);
         return new AmqpRejectAndDontRequeueException(code);
     }
+
+    @RabbitListener(id = "auditConsumerV2", queues = "urbanpulse.audit.v2", containerFactory = "auditListenerFactory")
+    public void receiveV2(Message message) { consume(message, 2); }
 }

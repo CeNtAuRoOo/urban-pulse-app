@@ -47,3 +47,7 @@ La coordinación vigente permite leer los expedientes del departamento activo y 
 **Costes:** lecturas de estado/permisos por petición y necesidad de evitar N+1; controlar pertenencias concurrentes, revocaciones y privilegios cruzados cuando un usuario pertenezca a varios departamentos. La persistencia de `UserRole` debe quedar coherente con cualquier colección `User.globalRoles` en JPA: no representar dos fuentes editables independientes.
 
 [Referencia relacionada](../pending.md#funcionalidad).
+
+## Nota de implementación de auditoría · 15/12/2026
+
+AUDITOR es un rol global de consulta independiente del ámbito municipal. El backend revalida sus permisos por petición. [Decisiones de integración](../../audit-service/docs/integration.md) · [Pruebas](../../audit-service/docs/verification-integration.md).

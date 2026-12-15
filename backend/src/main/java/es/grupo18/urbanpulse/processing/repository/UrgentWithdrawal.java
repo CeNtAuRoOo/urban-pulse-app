@@ -30,6 +30,7 @@ class UrgentWithdrawal implements AccountWork {
 
     private final JdbcClient sql;
     private final Clock clock;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /**
      * Dependencias de la operación municipal.
@@ -37,7 +38,8 @@ class UrgentWithdrawal implements AccountWork {
      * @param sql   conexión de la transacción
      * @param clock reloj de negocio
      */
-    UrgentWithdrawal(JdbcClient sql, Clock clock) {
+    UrgentWithdrawal(JdbcClient sql, Clock clock, es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
+        this.recorder = recorder;
         this.sql = sql;
         this.clock = clock;
     }
@@ -49,7 +51,7 @@ class UrgentWithdrawal implements AccountWork {
         sql.sql("select i.id " + AFFECTED + " order by i.id for update of i")
                 .param("target", target).query(UUID.class).list();
         var observed = BusinessTime.after(clock.instant(), previous);
-        return sql.sql("""
+        var rows = sql.sql("""
                 with affected as materialized (
                     select i.id, i.status, a.id as work, %s as last_activity
                     %s
@@ -70,9 +72,21 @@ class UrgentWithdrawal implements AccountWork {
                         from_status,to_status,changed_at,reason)
                     select f.id,e.id,:actor,f.status,'ASSIGNED_TO_DEPARTMENT',e.ended_at,e.end_reason
                     from affected f join ended e on e.id=f.work join returned r on r.id=f.id
+                    returning id,incident_id,assignment_id,from_status,to_status
                 )
-                select at_time from moment
+                select m.at_time,f.id,f.incident_id,f.assignment_id,f.from_status,f.to_status
+                from moment m left join facts f on true
                 """.formatted(IncidentRepository.LAST_WORK_ACTIVITY, AFFECTED)).param("target", target).param("actor", actor)
-                .param("observed", Timestamp.from(observed)).query(Timestamp.class).single().toInstant();
+                .param("observed", Timestamp.from(observed)).query((rs,row) -> new Withdrawal(
+                        rs.getTimestamp(1).toInstant(),rs.getObject(2,UUID.class),rs.getObject(3,UUID.class),
+                        rs.getObject(4,UUID.class),rs.getString(5),rs.getString(6))).list();
+        for (var fact : rows) {
+            if (fact.id()==null) continue;
+            recorder.record("WORK_ENDED","ASSIGNMENT",fact.assignment(),actor,null,fact.incident(),fact.at(),java.util.Map.of("outcome","WITHDRAWN"));
+            recorder.record("INCIDENT_STATUS_CHANGED","INCIDENT",fact.incident(),actor,null,fact.incident(),fact.at(),java.util.Map.of(
+                    "changeId",fact.id().toString(),"assignmentId",fact.assignment().toString(),"fromStatus",fact.from(),"toStatus",fact.to()));
+        }
+        return rows.getFirst().at();
     }
+    private record Withdrawal(Instant at,UUID id,UUID incident,UUID assignment,String from,String to) { }
 }

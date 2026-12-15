@@ -20,8 +20,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import es.grupo18.urbanpulse.audit.model.AuditEvent;
-import es.grupo18.urbanpulse.audit.repository.AuditEventRepository;
 import es.grupo18.urbanpulse.categories.model.Category;
 import es.grupo18.urbanpulse.categories.repository.CategoryRepository;
 import es.grupo18.urbanpulse.identity.dto.UserSummaryDTO;
@@ -102,7 +100,7 @@ public class ProcessingService {
     private final CategoryRepository categories;
 
     /** Auditoría atómica con actor real. */
-    private final AuditEventRepository audit;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /** Reloj inyectado. */
     private final DepartmentReferralRepository referrals;
@@ -170,6 +168,13 @@ public class ProcessingService {
         if (category != null)
             details.put("categoryId", category.getId().toString());
         record(user, report, "REPORT_REVIEWED", details, at);
+        if (first && !java.util.Objects.equals(previousCategory, category.getId())) {
+            var classification = new HashMap<String,String>();
+            classification.put("version",Long.toString(parent.getVersion()));
+            classification.put("categoryId",category.getId().toString());
+            if (previousCategory != null) classification.put("previousCategoryId",previousCategory.toString());
+            recorder.record("INCIDENT_CLASSIFIED","INCIDENT",parent.getId(),actor,null,parent.getId(),at,classification);
+        }
         return dto(review);
     }
 
@@ -247,13 +252,17 @@ public class ProcessingService {
         Instant at = BusinessTime.after(clock.instant(), incidents.latestWorkActivity(List.of(id)));
         var decision = new PriorityDecision(incident, user, request.priority(), PrioritySource.MANUAL,
                 request.justification(), at);
+        var previousPriority = incident.getPriority();
         incident.prioritize(request.priority(), at);
         priorities.save(decision);
         flush();
-        audit.saveAndFlush(new AuditEvent(user, "INCIDENT_PRIORITY_CHANGED", "INCIDENT", id.toString(),
-                Map.of("decisionId", decision.getId().toString(), "priority", decision.getPriority().name(), "version",
-                        Long.toString(incident.getVersion())),
-                at));
+        var priorityDetails = new HashMap<String,String>();
+        priorityDetails.put("decisionId",decision.getId().toString());
+        priorityDetails.put("priority",decision.getPriority().name());
+        priorityDetails.put("version",Long.toString(incident.getVersion()));
+        if (previousPriority != null) priorityDetails.put("previousPriority",previousPriority.name());
+        if (incident.getAssignedDepartment()!=null) priorityDetails.put("departmentId",incident.getAssignedDepartment().getId().toString());
+        recorder.record("INCIDENT_PRIORITY_CHANGED","INCIDENT",id,actor,null,id,at,priorityDetails);
         return dto(decision);
     }
 
@@ -308,9 +317,23 @@ public class ProcessingService {
         }
         if (initial || !target.getId().equals(incident.getAssignedDepartment().getId())) {
             Instant at = BusinessTime.after(clock.instant(), incidents.latestWorkActivity(List.of(id)));
-            referrals.save(new DepartmentReferral(incident, target, category, user, reason, at));
+            var previousDepartment = incident.getAssignedDepartment();
+            var previousClassification = incident.getCategory();
+            var referral = referrals.save(new DepartmentReferral(incident, target, category, user, reason, at));
             incident.refer(target, category, at);
             flush();
+            var referralDetails = new HashMap<String,String>();
+            referralDetails.put("referralId",referral.getId().toString());
+            referralDetails.put("toDepartmentId",target.getId().toString());
+            if (!initial) referralDetails.put("fromDepartmentId",previousDepartment.getId().toString());
+            recorder.record(initial ? "DEPARTMENT_REFERRED" : "DEPARTMENT_TRANSFERRED","INCIDENT",id,actor,null,id,at,referralDetails);
+            if (!java.util.Objects.equals(previousClassification,category)) {
+                var classification = new HashMap<String,String>();
+                classification.put("version",Long.toString(incident.getVersion()));
+                classification.put("categoryId",category.getId().toString());
+                if (previousClassification != null) classification.put("previousCategoryId",previousClassification.getId().toString());
+                recorder.record("INCIDENT_CLASSIFIED","INCIDENT",id,actor,null,id,at,classification);
+            }
             if (initial) {
                 workHistory.referred(id, actor, at);
             }
@@ -545,7 +568,7 @@ public class ProcessingService {
         var values = new HashMap<>(details);
         values.put("version", Long.toString(report.getVersion()));
         values.put("status", report.getStatus().name());
-        audit.saveAndFlush(new AuditEvent(user, action, "REPORT", report.getId().toString(), values, at));
+        recorder.record(action,"REPORT",report.getId(),user.getId(),report.getId(),report.getIncident().getId(),at,values);
     }
 
     /**

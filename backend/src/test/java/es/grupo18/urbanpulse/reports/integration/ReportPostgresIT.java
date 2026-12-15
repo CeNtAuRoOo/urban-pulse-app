@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -32,8 +31,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import es.grupo18.urbanpulse.audit.model.AuditEvent;
-import es.grupo18.urbanpulse.audit.repository.AuditEventRepository;
 import es.grupo18.urbanpulse.auth.dto.RegisterRequest;
 import es.grupo18.urbanpulse.auth.dto.TokenDTO;
 import es.grupo18.urbanpulse.auth.service.AuthService;
@@ -104,8 +101,6 @@ class ReportPostgresIT {
     @Autowired
     PriorityDecisionRepository priorities;
     @Autowired
-    AuditEventRepository audit;
-    @Autowired
     AuthService auth;
     @Autowired
     JdbcTemplate jdbc;
@@ -136,7 +131,7 @@ class ReportPostgresIT {
         when(clock.instant()).thenReturn(Instant.now());
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
         jdbc.execute(
-                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
+                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_outbox");
     }
 
     @Test
@@ -273,15 +268,12 @@ class ReportPostgresIT {
         mvc.perform(patch(location).header("Authorization", bearer(owner)).header("If-Match", updatedTag)
                 .contentType(APPLICATION_JSON).content("{\"title\":\" Bache corregido \"}")).andExpect(status().isOk())
                 .andExpect(header().string("ETag", updatedTag));
-        mvc.perform(get(location + "/history").header("Authorization", bearer(owner))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.pagination.totalItems").value(2))
-                .andExpect(jsonPath("$.data[0].eventType").value("CREATED"))
-                .andExpect(jsonPath("$.data[1].eventType").value("UPDATED"));
+        assertThat(reportActions(id)).containsExactly("REPORT_CREATED", "REPORT_UPDATED");
         assertThat(count("report_status_changes", "report_id", id)).isZero();
         assertThat(count("report_reviews", "report_id", id)).isZero();
         assertThat(count("priority_decisions", "incident_id", parent)).isZero();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1");
+                String.class)).containsExactly("1", "2", "3", "4");
     }
 
     @Test
@@ -336,10 +328,8 @@ class ReportPostgresIT {
                     "insert into department_memberships(id,user_id,department_id,role_code,joined_at) values (uuidv7(),?,?,?,now())",
                     other.user().id(), department, role);
         }
-        for (String suffix : List.of("", "/history")) {
-            mvc.perform(get(path + suffix).header("Authorization", bearer(other))).andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.code").value("REPORT_NOT_FOUND"));
-        }
+        mvc.perform(get(path).header("Authorization", bearer(other))).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("REPORT_NOT_FOUND"));
         mvc.perform(patch(path).header("Authorization", bearer(other)).contentType(APPLICATION_JSON)
                 .content("{\"title\":\"Cambio ajeno\"}")).andExpect(status().isNotFound());
         mvc.perform(get(URL).header("Authorization", bearer(other))).andExpect(status().isForbidden());
@@ -348,7 +338,6 @@ class ReportPostgresIT {
         for (String role : List.of("OPERATOR", "ADMIN")) {
             var staff = account(role);
             mvc.perform(get(path).header("Authorization", bearer(staff))).andExpect(status().isOk());
-            mvc.perform(get(path + "/history").header("Authorization", bearer(staff))).andExpect(status().isOk());
             mvc.perform(get(URL).header("Authorization", bearer(staff))).andExpect(status().isOk());
             assertThat(service.patch(staff.user().id(), 0, report.reportId(), tag(staff, report.reportId()),
                     patchTitle("Edición " + role)).title()).contains(role);
@@ -464,34 +453,15 @@ class ReportPostgresIT {
         }
     }
 
-    @Test
-    void historyFiltersBeforePaginationAndDoesNotExposeArbitraryDetails() {
-        var owner = account(null);
-        var report = create(owner);
-        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
-            User user = em.getReference(User.class, owner.user().id());
-            audit.saveAndFlush(new AuditEvent(user, "INTERNAL", "REPORT", report.reportId().toString(),
-                    Map.of("private", "hidden"), Instant.now()));
-            audit.saveAndFlush(new AuditEvent(user, "REPORT_UPDATED", "OTHER", report.reportId().toString(), Map.of(),
-                    Instant.now()));
-            audit.saveAndFlush(new AuditEvent(user, "REPORT_UPDATED", "REPORT", report.reportId().toString(),
-                    Map.of("private", "hidden", "version", "1"), report.createdAt()));
-        });
-        var page = service.history(owner.user().id(), 0, report.reportId(), 1, 1);
-        assertThat(page.pagination().totalItems()).isEqualTo(2);
-        var next = service.history(owner.user().id(), 0, report.reportId(), 2, 1);
-        assertThat(next.data().getFirst().details()).containsOnlyKeys("version");
-        List<UUID> ids = jdbc.queryForList(
-                "select id from audit_events where resource_type='REPORT' and resource_id=? and action in ('REPORT_CREATED','REPORT_UPDATED') order by occurred_at,id",
-                UUID.class, report.reportId().toString());
-        assertThat(List.of(page.data().getFirst().id(), next.data().getFirst().id())).containsExactlyElementsOf(ids);
+    private List<String> reportActions(UUID reportId) {
+        return jdbc.queryForList("""
+                select payload::jsonb->>'action' from audit_outbox where payload::jsonb->>'reportId'=?
+                order by occurred_at,id
+                """, String.class, reportId.toString());
     }
 
-    /**
-     * PATCH municipal conserva auditoría real y oculta al empleado incluso tras cambios de cuenta.
-     */
     @Test
-    void municipalCorrectionsNeverExposeEmployeeInPublicHistory() throws Exception {
+    void municipalCorrectionsRecordActorIdWithoutEmployeeName() throws Exception {
         for (String role : List.of("OPERATOR", "ADMIN")) {
             var owner = account(null);
             var employee = account(role);
@@ -508,70 +478,12 @@ class ReportPostgresIT {
                     .contentType(APPLICATION_JSON).content("{\"title\":\"Intento obsoleto\"}"))
                     .andExpect(status().isPreconditionFailed());
             assertThat(jdbc.queryForObject(
-                    "select actor_user_id from audit_events where resource_id=? " + "and action='REPORT_UPDATED'",
+                    "select (payload::jsonb->>'actorUserId')::uuid from audit_outbox where payload::jsonb->>'resourceId'=? " + "and payload::jsonb->>'action'='REPORT_UPDATED'",
                     UUID.class, report.reportId().toString())).isEqualTo(employee.user().id());
-            for (boolean changed : List.of(false, true)) {
-                if (changed) {
-                    jdbc.update("update users set active=false,display_name=? where id=?", renamed,
-                            employee.user().id());
-                    jdbc.update("delete from user_roles where user_id=? and role_code=?", employee.user().id(), role);
-                }
-                var response = mvc.perform(get(path + "/history").header("Authorization", bearer(owner)))
-                        .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                        .andExpect(jsonPath("$.data[0].actor.id").value(owner.user().id().toString()))
-                        .andExpect(jsonPath("$.data[1].eventType").value("UPDATED"))
-                        .andExpect(jsonPath("$.data[1].details.version").value("1")).andReturn().getResponse();
-                assertThat(json.readTree(response.getContentAsString()).get("data").get(1).has("actor")).isFalse();
-                assertThat(response.getContentAsString()).doesNotContain(employee.user().id().toString(), employeeName,
-                        renamed);
-            }
-            mvc.perform(
-                    patch(path).header("Authorization", bearer(owner)).header("If-Match", tag(owner, report.reportId()))
-                            .contentType(APPLICATION_JSON).content("{\"title\":\"Corrección del informante\"}"))
-                    .andExpect(status().isOk());
-            var own = mvc.perform(get(path + "/history?page=3&pageSize=1").header("Authorization", bearer(owner)))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.totalItems").value(3))
-                    .andExpect(jsonPath("$.data[0].eventType").value("UPDATED"))
-                    .andExpect(jsonPath("$.data[0].actor.id").value(owner.user().id().toString()))
-                    .andExpect(jsonPath("$.data[0].details.version").value("2")).andReturn().getResponse();
-            assertThat(Instant
-                    .parse(json.readTree(own.getContentAsString()).get("data").get(0).get("occurredAt").asString()))
-                            .isEqualTo(service.get(owner.user().id(), 0, report.reportId()).updatedAt());
-            var stranger = account(null);
-            for (UUID hidden : List.of(report.reportId(), UUID.randomUUID())) {
-                mvc.perform(get(URL + "/" + hidden + "/history").header("Authorization", bearer(stranger)))
-                        .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("REPORT_NOT_FOUND"));
-            }
-        }
-    }
-
-    /**
-     * La proyección no consulta permisos ni carga al informante por cada fila de la página.
-     */
-    @Test
-    void publicHistoryQueryCountDoesNotGrowWithDistinctEmployeeActors() {
-        var owner = account(null);
-        var report = create(owner);
-        for (int i = 0; i < 10; i++) {
-            var employee = account("OPERATOR");
-            new TransactionTemplate(transactions).executeWithoutResult(tx -> audit
-                    .saveAndFlush(new AuditEvent(em.getReference(User.class, employee.user().id()), "REPORT_UPDATED",
-                            "REPORT", report.reportId().toString(), Map.of("version", "1"), report.createdAt())));
-        }
-        var statistics = em.getEntityManagerFactory().unwrap(org.hibernate.SessionFactory.class).getStatistics();
-        statistics.setStatisticsEnabled(true);
-        try {
-            statistics.clear();
-            assertThat(service.history(owner.user().id(), 0, report.reportId(), 1, 1).data()).hasSize(1);
-            long single = statistics.getPrepareStatementCount();
-            statistics.clear();
-            var page = service.history(owner.user().id(), 0, report.reportId(), 1, 10);
-            assertThat(page.data()).hasSize(10);
-            assertThat(page.pagination().totalItems()).isEqualTo(11);
-            assertThat(page.data().subList(1, 10)).allSatisfy(event -> assertThat(event.actor()).isNull());
-            assertThat(statistics.getPrepareStatementCount()).isEqualTo(single).isLessThanOrEqualTo(5);
-        } finally {
-            statistics.setStatisticsEnabled(false);
+            assertThat(reportActions(report.reportId())).containsExactly("REPORT_CREATED", "REPORT_UPDATED");
+            assertThat(jdbc.queryForList("select payload from audit_outbox where payload::jsonb->>'reportId'=?",
+                    String.class, report.reportId().toString())).allSatisfy(payload -> assertThat(payload)
+                            .doesNotContain(employeeName, renamed));
         }
     }
 
@@ -580,20 +492,19 @@ class ReportPostgresIT {
         var owner = account(null);
         var report = create(owner);
         jdbc.execute(
-                "alter table audit_events add constraint test_fail_report_audit check (action not in ('REPORT_CREATED','REPORT_UPDATED')) not valid");
+                "alter table audit_outbox add constraint test_fail_report_audit check (payload::jsonb->>'action' not in ('REPORT_CREATED','REPORT_UPDATED')) not valid");
         try {
             assertThatThrownBy(() -> create(owner)).isInstanceOf(DataIntegrityViolationException.class);
             assertThatThrownBy(() -> service.patch(owner.user().id(), 0, report.reportId(),
                     tag(owner, report.reportId()), patchTitle("Otro título")))
                             .isInstanceOf(DataIntegrityViolationException.class);
         } finally {
-            jdbc.execute("alter table audit_events drop constraint test_fail_report_audit");
+            jdbc.execute("alter table audit_outbox drop constraint test_fail_report_audit");
         }
         assertThat(jdbc.queryForObject("select count(*) from incidents", Integer.class)).isOne();
         assertThat(service.mine(owner.user().id(), 0, 1, 20).pagination().totalItems()).isEqualTo(1);
         assertThat(service.get(owner.user().id(), 0, report.reportId()).version()).isZero();
-        assertThat(service.history(owner.user().id(), 0, report.reportId(), 1, 20).pagination().totalItems())
-                .isEqualTo(1);
+        assertThat(reportActions(report.reportId())).containsExactly("REPORT_CREATED");
     }
 
     @Test
@@ -625,8 +536,7 @@ class ReportPostgresIT {
                     .containsExactlyInAnyOrder(200, 412);
         }
         assertThat(service.get(owner.user().id(), 0, report.reportId()).version()).isEqualTo(1);
-        assertThat(service.history(owner.user().id(), 0, report.reportId(), 1, 20).pagination().totalItems())
-                .isEqualTo(2);
+        assertThat(reportActions(report.reportId())).containsExactly("REPORT_CREATED", "REPORT_UPDATED");
     }
 
     @Test
@@ -667,9 +577,9 @@ class ReportPostgresIT {
     }
 
     @Test
-    void schemaRecordsConsolidatedV1AndIndexesFinalStructures() {
+    void schemaRecordsAllMigrationsAndIndexesFinalStructures() {
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1");
+                String.class)).containsExactly("1", "2", "3", "4");
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' "
                 + "and table_type='BASE TABLE' and table_name not in ('flyway_schema_history','spatial_ref_sys')",
                 Integer.class)).isEqualTo(23);

@@ -45,3 +45,7 @@ La asignación vincula el expediente con el episodio técnico o el equipo de la 
 TrackingRepository reúne hechos individuales, derivaciones y cambios de estado mediante UNION ALL. La primera derivación se toma de la decisión departamental. Desde associatedAt inclusive, el titular validado recibe el nivel de prioridad y los estados comunicables. Una retirada indica vuelta a cola y una reapertura se identifica como REOPENED. El seguimiento omite la aceptación, los cambios de responsable sin transición, las notas y los identificadores del personal. Las comunicaciones PUBLIC se consultan aparte. Un comentario INTERNAL en PENDING obliga a archivar el origen si se mueve su único reporte. El destino conserva su propia conversación.
 
 El primer instante de resolución se obtiene del historial de transiciones a RESOLVED. La fecha vigente se borra al reabrir. El cierre exige la última resolución vigente, otro responsable y la revisión completa de los reportes tardíos.
+
+## Nota de implementación de auditoría · 15/12/2026
+
+El historial por reportId se consulta en Audit Service. El detalle se obtiene del backend sin esperar al historial. Se conservan las decisiones de dominio, el corte inclusivo por associatedAt y las reglas de visibilidad. Tras verificar la equivalencia se retiró la ruta del backend. [Decisiones de integración](../../audit-service/docs/integration.md) · [Pruebas](../../audit-service/docs/verification-integration.md).

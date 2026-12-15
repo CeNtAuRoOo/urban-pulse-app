@@ -7,13 +7,14 @@ import { useSession } from "../../services/session";
 import { permissions } from "../../services/permissions";
 import { useResource } from "../../services/hooks";
 import { colors as c, displayFont } from "../../design/tokens";
-import type { IncidentSummary, Page } from "../../types/api";
-import { IncidentRows } from "../../features/Incidents";
+import type { ReportSummary } from "../../types/audit";
+import type { Page } from "../../types/api";
+import { ReportRows } from "../../features/Reports";
 export default function Home() {
   const { session } = useSession(),
     p = permissions(session?.user),
     wide = useWindowDimensions().width >= 1000;
-  const recent = useResource<Page<IncidentSummary>>(p.staff ? "/incidents" : "/incidents/mine", {
+  const recent = useResource<Page<ReportSummary>>(p.staff ? "/reports" : "/reports/mine", {
     page: 1,
     pageSize: 5,
     ...(p.staff ? { status: "REPORTED" } : {}),
@@ -106,12 +107,12 @@ export default function Home() {
           <Text role="heading" aria-level={2} style={[styles.h2, { fontSize: 27 }]}>
             {p.staff ? "Pendientes de revisión" : "Tus últimos avisos"}
           </Text>
-          <NavLink href={p.staff ? "/incidents/all" : "/incidents"}>Ver todos →</NavLink>
+          <NavLink href={p.staff ? "/incidents/all" : "/reports"}>Ver todos →</NavLink>
         </View>
         <Panel>
           <QueryState {...recent} />
           {recent.result?.data.data.length ? (
-            <IncidentRows items={recent.result.data.data} origin="/" />
+            <ReportRows items={recent.result.data.data} />
           ) : recent.result ? (
             <View style={{ alignItems: "center", gap: 14, paddingVertical: 24 }}>
               <Feather name={p.staff ? "check-circle" : "message-square"} size={36} color={c.primary} />

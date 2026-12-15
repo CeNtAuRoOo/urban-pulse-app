@@ -82,7 +82,7 @@ class AuditServiceIT {
         try {
             RABBIT.execInContainer("rabbitmqctl", "add_user", "consumer", "consumer_password");
             RABBIT.execInContainer("rabbitmqctl", "set_permissions", "-p", "urbanpulse", "consumer", "^$", "^$",
-                    "^urbanpulse\\.audit\\.v1$");
+                    "^urbanpulse\\.audit\\.v[12]$");
             RABBIT.execInContainer("rabbitmqctl", "add_user", "producer", "producer_password");
             RABBIT.execInContainer("rabbitmqctl", "set_permissions", "-p", "urbanpulse", "producer", "^$",
                     "^urbanpulse\\.audit$", "^$");
@@ -91,12 +91,14 @@ class AuditServiceIT {
                 channel.exchangeDeclare("urbanpulse.audit", "direct", true);
                 channel.exchangeDeclare("urbanpulse.audit.dlx", "direct", true);
                 channel.queueDeclare("urbanpulse.audit.v1", true, false, false, Map.of("x-queue-type", "quorum"));
+                channel.queueDeclare("urbanpulse.audit.v2", true, false, false, Map.of("x-queue-type", "quorum"));
                 channel.queueDeclare("urbanpulse.audit.dlq", true, false, false, Map.of("x-queue-type", "quorum"));
                 channel.queueBind("urbanpulse.audit.v1", "urbanpulse.audit", "audit.v1");
+                channel.queueBind("urbanpulse.audit.v2", "urbanpulse.audit", "audit.v2");
                 channel.queueBind("urbanpulse.audit.dlq", "urbanpulse.audit.dlx", "audit.failed");
             }
             var policy = RABBIT.execInContainer("rabbitmqctl", "set_policy", "-p", "urbanpulse", "--apply-to",
-                    "quorum_queues", "audit-dlx", "^urbanpulse\\.audit\\.v1$",
+                    "quorum_queues", "audit-dlx", "^urbanpulse\\.audit\\.v[12]$",
                     "{\"dead-letter-exchange\":\"urbanpulse.audit.dlx\",\"dead-letter-routing-key\":\"audit.failed\",\"dead-letter-strategy\":\"at-least-once\",\"overflow\":\"reject-publish\"}");
             if (policy.getExitCode() != 0)
                 throw new IllegalStateException("Rabbit policy failed");
@@ -139,6 +141,7 @@ class AuditServiceIT {
     @BeforeEach
     void resetFixtures() throws Exception {
         registry.getListenerContainer("auditConsumer").stop();
+        registry.getListenerContainer("auditConsumerV2").stop();
         reset(events);
         BACKEND.reset();
         database.execute("ALTER TABLE audit_events DISABLE TRIGGER USER");
@@ -147,6 +150,7 @@ class AuditServiceIT {
         try (var connection = connection("test_admin", "test_admin_password");
                 var channel = connection.createChannel()) {
             channel.queuePurge("urbanpulse.audit.v1");
+            channel.queuePurge("urbanpulse.audit.v2");
             channel.queuePurge("urbanpulse.audit.dlq");
         }
     }
@@ -154,6 +158,7 @@ class AuditServiceIT {
     @AfterEach
     void stopListener() {
         registry.getListenerContainer("auditConsumer").stop();
+        registry.getListenerContainer("auditConsumerV2").stop();
     }
 
     @Test
@@ -427,11 +432,36 @@ class AuditServiceIT {
     }
 
     @Test
+    void ingestionRequiresBothConsumersAndRecoversIndependentlyOfLiveness() throws Exception {
+        var v1 = registry.getListenerContainer("auditConsumer");
+        var v2 = registry.getListenerContainer("auditConsumerV2");
+        v1.start();
+        v2.start();
+        for (var listener : java.util.List.of(v1, v2)) {
+            awaitIngestion();
+            listener.stop();
+            mvc.perform(get("/actuator/health/ingestion")).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.status").value("DOWN"));
+            mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
+            listener.start();
+        }
+        awaitIngestion();
+    }
+
+    private void awaitIngestion() {
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                mvc.perform(get("/actuator/health/ingestion")).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("UP")));
+    }
+
+    @Test
     void backendUnavailableRejectsQueriesButConsumptionContinues() throws Exception {
         BACKEND.mode = "unavailable";
         mvc.perform(get("/api/v1/audit-events").header("Authorization", token(ADMIN)))
                 .andExpect(status().isServiceUnavailable());
         registry.getListenerContainer("auditConsumer").start();
+        registry.getListenerContainer("auditConsumerV2").start();
+        awaitIngestion();
         publish(event(130, "REPORT_CREATED", SINCE, Map.of("version", "0")));
         await().atMost(Duration.ofSeconds(15)).until(() -> events.find(id(130)).isPresent());
         mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
@@ -577,6 +607,90 @@ class AuditServiceIT {
         }
     }
 
+    @Test
+    void workHistoryV2OrdersBeforePagingAndSkipsInitialReferralTransition() throws Exception {
+        var states = java.util.List.of("PENDING", "ASSIGNED_TO_DEPARTMENT", "WORK_ASSIGNED", "IN_PROGRESS",
+                "ASSIGNED_TO_DEPARTMENT", "WORK_ASSIGNED", "IN_PROGRESS", "RESOLVED", "ASSIGNED_TO_DEPARTMENT",
+                "WORK_ASSIGNED", "IN_PROGRESS", "RESOLVED", "CLOSED");
+        for (int i = states.size() - 1; i > 0; i--) {
+            var change = new AuditMessage(id(200+i), 2, "urbanpulse-backend", "INCIDENT_STATUS_CHANGED", "INCIDENT",
+                    INCIDENT.toString(), OPERATOR, null, INCIDENT, SINCE.plusSeconds(i-2), id(300+i).toString(), null,
+                    Map.of("fromStatus", states.get(i-1), "toStatus", states.get(i), "changeId", id(400+i).toString()));
+            publish(change);
+            if (i == 8) publish(change);
+        }
+        registry.getListenerContainer("auditConsumerV2").start();
+        await().atMost(Duration.ofSeconds(15)).until(() -> events.find(id(201)).isPresent());
+        var response = mvc.perform(get(history()).header("Authorization", token(OWNER)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.totalItems").value(11))
+                .andExpect(jsonPath("$.data[0].eventType").value("WORK_ASSIGNED"))
+                .andExpect(jsonPath("$.data[1].eventType").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data[2].eventType").value("ASSIGNED_TO_DEPARTMENT"))
+                .andExpect(jsonPath("$.data[5].eventType").value("RESOLVED"))
+                .andExpect(jsonPath("$.data[6].eventType").value("REOPENED"))
+                .andExpect(jsonPath("$.data[10].eventType").value("CLOSED")).andReturn();
+        assertThat(response.getResponse().getContentAsString()).doesNotContain("changeId", OPERATOR.toString());
+        assertThat(database.queryForObject("SELECT count(*) FROM audit_events", Integer.class)).isEqualTo(12);
+    }
+
+    @Test
+    void acceptsExistingV2CatalogAndOnlyKnownPositiveChangeFlags() {
+        var details = new java.util.HashMap<>(Map.of("active", "true", "previousActive", "true"));
+        var event = new AuditMessage(id(715), 2, "urbanpulse-backend", "CATEGORY_UPDATED", "CATEGORY",
+                id(716).toString(), ADMIN, null, null, SINCE, id(717).toString(), null, details);
+        contract.validate(event);
+        for (String invalid : java.util.List.of("false", "nombre interno")) {
+            var rejected = mapper.valueToTree(event);
+            ((tools.jackson.databind.node.ObjectNode)rejected.get("details")).put("nameChanged", invalid);
+            assertThatThrownBy(() -> contract.decode(mapper.writeValueAsBytes(rejected)))
+                    .isInstanceOf(es.grupo18.urbanpulse.audit.messaging.InvalidEventException.class);
+        }
+        var changed = mapper.valueToTree(event);
+        var flags = (tools.jackson.databind.node.ObjectNode)changed.get("details");
+        flags.put("descriptionChanged", "true");
+        contract.decode(mapper.writeValueAsBytes(changed));
+        flags.put("codeChanged", "true");
+        assertThatThrownBy(() -> contract.decode(mapper.writeValueAsBytes(changed)))
+                .isInstanceOf(es.grupo18.urbanpulse.audit.messaging.InvalidEventException.class);
+    }
+
+    /** Referencia capturada antes del corte con ProcessingPostgresIT y PostgreSQL real. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"corrections","information","rejection","transfer","reassociation","work"})
+    void matchesLegacyHistoryFromRealOperations(String name) throws Exception {
+        try (var input = getClass().getResourceAsStream("/history/" + name + ".json")) {
+            var fixture = mapper.readTree(input);
+            var context = mapper.treeToValue(fixture.get("context"),
+                    es.grupo18.urbanpulse.audit.security.AuthorizedContext.class);
+            var h = context.history();
+            context.validate(h.reportId());
+            for (var message : fixture.get("messages")) {
+                events.insert(contract.decode(mapper.writeValueAsBytes(message)));
+            }
+            var expected = fixture.get("expected").get("data");
+            var projection = new es.grupo18.urbanpulse.audit.service.HistoryProjection();
+            var actual = new java.util.ArrayList<tools.jackson.databind.JsonNode>();
+            for (int page = 1; page <= (expected.size()+1)/2; page++) {
+                var result = events.history(h.reportId(), h.includeIncidentEvents() ? h.incidentId() : null,
+                        h.associatedAt(), page, 2);
+                assertThat(result.pagination().totalItems()).isEqualTo(expected.size());
+                assertThat(result.pagination().totalPages()).isEqualTo((expected.size()+1)/2);
+                assertThat(result.pagination().page()).isEqualTo(page);
+                for (var event : result.data()) {
+                    var item = mapper.valueToTree(projection.project(event, context));
+                    ((tools.jackson.databind.node.ObjectNode)item).remove("id");
+                    actual.add(item);
+                }
+            }
+            assertThat(actual).hasSize(expected.size());
+            for (int i = 0; i < actual.size(); i++) {
+                var legacy = (tools.jackson.databind.node.ObjectNode)expected.get(i);
+                legacy.remove("id");
+                assertThat(actual.get(i)).as("%s: posición %s", name, i).isEqualTo(legacy);
+            }
+        }
+    }
+
     private AuditMessage event(int id, String action, Instant at, Map<String, String> details) {
         String resource = EventContract.RULES.get(action).resource();
         var message = new AuditMessage(id(id), 1, "urbanpulse-backend", action, resource,
@@ -588,13 +702,17 @@ class AuditServiceIT {
     }
 
     private void publish(AuditMessage message) throws Exception {
-        publishBytes(mapper.writeValueAsBytes(message));
+        publishBytes(mapper.writeValueAsBytes(message), message.schemaVersion());
     }
 
     private void publishBytes(byte[] body) throws Exception {
+        publishBytes(body, 1);
+    }
+
+    private void publishBytes(byte[] body, int version) throws Exception {
         try (var c = connection("producer", "producer_password"); var channel = c.createChannel()) {
             channel.confirmSelect();
-            channel.basicPublish("urbanpulse.audit", "audit.v1", true,
+            channel.basicPublish("urbanpulse.audit", "audit.v" + version, true,
                     new AMQP.BasicProperties.Builder().contentType("application/json").deliveryMode(2).build(), body);
             channel.waitForConfirmsOrDie(5000);
         }

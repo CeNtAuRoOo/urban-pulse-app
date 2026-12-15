@@ -45,6 +45,7 @@ public class DuplicateService {
     private final DuplicateCandidateRepository candidates;
     private final EntityManager entities;
     private final Clock clock;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /**
      * Clasifica destinos de un reporte elegible con una instantánea coherente.
@@ -131,12 +132,25 @@ public class DuplicateService {
             target.touch(at);
         report.reassociate(target, at);
         entities.flush();
-        if (incidents.needsArchive(original))
+        boolean archived = incidents.needsArchive(original);
+        if (archived)
             source.archiveInto(target, at);
         else
             incidents.delete(source);
         entities.flush();
         entities.refresh(target);
+        recorder.record("REPORT_REASSOCIATED","REPORT",id,actor,id,targetId,at,java.util.Map.of(
+                "originIncidentId",original.toString(),"destinationIncidentId",targetId.toString(),
+                "version",Long.toString(report.getVersion())));
+        if (archived) recorder.record("INCIDENT_ARCHIVED","INCIDENT",original,actor,null,original,at,
+                java.util.Map.of("destinationIncidentId",targetId.toString(),"version",Long.toString(source.getVersion())));
+        if (needsCategory) {
+            var classification = new java.util.HashMap<String,String>();
+            classification.put("version",Long.toString(target.getVersion()));
+            classification.put("categoryId",target.getCategory().getId().toString());
+            if (current != null) classification.put("previousCategoryId",current.getId().toString());
+            recorder.record("INCIDENT_CLASSIFIED","INCIDENT",targetId,actor,null,targetId,at,classification);
+        }
         return reportService.get(actor, token, id);
     }
 

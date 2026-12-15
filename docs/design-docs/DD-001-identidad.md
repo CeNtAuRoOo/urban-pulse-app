@@ -52,3 +52,7 @@ Las suites de autenticación, verificación, invitaciones y administración comp
 ## Vigencia del permiso municipal
 
 La invitación concede un episodio departamental. La coordinación administra adscripciones dentro de su departamento y ADMIN puede revocar el episodio. La salida de un equipo conserva el permiso técnico. La baja de cuenta se coordina con la retirada de trabajos sin relevo. [Pertenencias](../adr/ADR-013-pertenencias-usuarios-departamentos.md) · [Protocolo de bloqueo](../architecture.md).
+
+## Nota de implementación de auditoría · 15/12/2026
+
+El rol global AUDITOR se concede mediante invitación global y se valida con la cuenta vigente. Habilita la consulta general de auditoría sin añadir privilegios de OPERATOR o ADMIN ni ampliar el acceso a reportes ajenos. El canje y la concesión generan eventos distintos correlacionados. [Decisiones de integración](../../audit-service/docs/integration.md) · [Pruebas](../../audit-service/docs/verification-integration.md).

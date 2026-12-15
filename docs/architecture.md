@@ -1,6 +1,6 @@
 # Arquitectura de UrbanPulse
 
-La primera entrega de [Audit Service](../audit-service/README.md) añade una aplicación independiente con PostgreSQL propio y RabbitMQ. Delega autenticación y contexto al backend por REST; Compose utiliza un doble HTTP; aún no sustituye al módulo audit ni al historial del backend. El [C4 complementario](diagrams/audit-service.md) distingue lo implementado de las conexiones futuras. Las [decisiones técnicas](../audit-service/docs/decisions.md) siguen sujetas a la validación del borrador DD-009.
+[Audit Service](../audit-service/README.md) persiste acontecimientos en PostgreSQL propio. El backend guarda los hechos y `audit_outbox` en una transacción; un publicador independiente de la petición realiza el envío a RabbitMQ. La ingesta es idempotente por UUID y las consultas delegan identidad y visibilidad por REST. La aplicación Expo usa ambos orígenes. Véanse [C4 integrado](diagrams/audit-service.md), [decisiones y transición](../audit-service/docs/integration.md) y DD-009, aún en borrador.
 
 El cliente Expo/React Native Web consume la API REST de un monolito modular Java 25 y Spring Boot. El navegador conoce la URL pública de la API. Solo el backend accede a la base principal de PostgreSQL, al bucket privado compatible con S3 y al transporte SMTP. Las imágenes C4 sitúan estos procesos y sus límites de confianza. [Diagramas](diagrams/README.md).
 
@@ -17,7 +17,7 @@ La [procedencia del contorno provincial, su licencia y la proyección local](des
 
 ## Persistencia y operación
 
-En el backend municipal, Flyway instala las 23 tablas de dominio de `public` y la de `cartografia` en una base vacía mediante V1. La base independiente de Auditoría tiene su propio historial Flyway. Su V1 crea el registro de eventos y su V2 restringe los privilegios del escritor a lectura e inserción. Hibernate valida los mapeos. Los datos sintéticos se incorporan después de Flyway, exclusivamente desde el Compose de desarrollo. En producción se prevén Neon PostgreSQL, almacenamiento de objetos y SMTP propios del entorno. El arranque local, las pruebas con Testcontainers y una conexión a un proveedor son comprobaciones distintas. [Desarrollo](development.md) · [Despliegue](deployment.md).
+En el backend municipal, Flyway instala las 23 tablas de dominio de `public` y la de `cartografia` en una base vacía mediante V1. V2 crea la Outbox, V3 incorpora AUDITOR y V4 retira audit_events del backend tras comprobar el archivo de datos previos. La base independiente de Auditoría tiene su propio historial Flyway. Su V1 crea el registro de eventos y su V2 restringe los privilegios del escritor a lectura e inserción. V3 permite los mensajes v2. Hibernate valida los mapeos. Los datos sintéticos se incorporan después de Flyway, exclusivamente desde el Compose de desarrollo. En producción se prevén Neon PostgreSQL, almacenamiento de objetos y SMTP propios del entorno. El arranque local, las pruebas con Testcontainers y una conexión a un proveedor son comprobaciones distintas. [Desarrollo](development.md) · [Despliegue](deployment.md).
 
 El modelo lógico contiene capacidades futuras. Las operaciones disponibles y sus permisos se consultan en el [contrato](api/README.md). Las dependencias entre módulos y sus reglas de integridad se documentan en el [modelo de dominio](domain-model.md).
 

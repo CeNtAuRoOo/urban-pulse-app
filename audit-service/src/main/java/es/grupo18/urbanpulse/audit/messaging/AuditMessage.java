@@ -5,9 +5,9 @@ import java.util.Map;
 import java.util.UUID;
 import jakarta.validation.constraints.*;
 
-/** Contrato de transporte v1. receivedAt pertenece únicamente al receptor. */
+/** Envoltorio de transporte v1/v2. receivedAt pertenece únicamente al receptor. */
 public record AuditMessage(
-        @NotNull UUID id, @Min(1) @Max(1) int schemaVersion,
+        @NotNull UUID id, @Min(1) @Max(2) int schemaVersion,
         @NotBlank @Pattern(regexp = "urbanpulse-backend") String source,
         @NotBlank @Size(max = 80) String action,
         @NotBlank @Size(max = 80) String resourceType,

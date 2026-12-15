@@ -1,0 +1,176 @@
+{
+  "messages": [
+    {
+      "id": "01a27a5b-08d0-749f-99c7-d7bfc8361de7",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "REPORT_UPDATED",
+      "resourceType": "REPORT",
+      "resourceId": "01a27a5b-0856-71cb-8dc4-215e5c4442ba",
+      "actorUserId": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+      "reportId": "01a27a5b-0856-71cb-8dc4-215e5c4442ba",
+      "incidentId": "01a27a5b-0856-71ca-b228-1c0ae4e7bd28",
+      "occurredAt": "2026-12-15T15:38:40.985847Z",
+      "requestId": "fb7f5aa7-f207-4cef-8b8d-24eb8d3212ce",
+      "summary": null,
+      "details": {
+        "version": "2"
+      }
+    },
+    {
+      "id": "01a27a5b-0890-7b5c-ad9f-96e1e936bd25",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "REPORT_UPDATED",
+      "resourceType": "REPORT",
+      "resourceId": "01a27a5b-0856-71cb-8dc4-215e5c4442ba",
+      "actorUserId": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+      "reportId": "01a27a5b-0856-71cb-8dc4-215e5c4442ba",
+      "incidentId": "01a27a5b-0856-71ca-b228-1c0ae4e7bd28",
+      "occurredAt": "2026-12-15T15:38:40.985846Z",
+      "requestId": "9ac9837e-e5c0-47b8-b794-213dd6232f0e",
+      "summary": null,
+      "details": {
+        "version": "1"
+      }
+    },
+    {
+      "id": "01a27a5b-0861-709f-a9ed-db3eb807c0ee",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "REPORT_CREATED",
+      "resourceType": "REPORT",
+      "resourceId": "01a27a5b-0856-71cb-8dc4-215e5c4442ba",
+      "actorUserId": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+      "reportId": "01a27a5b-0856-71cb-8dc4-215e5c4442ba",
+      "incidentId": "01a27a5b-0856-71ca-b228-1c0ae4e7bd28",
+      "occurredAt": "2026-12-15T15:38:40.985845Z",
+      "requestId": "4309ecdd-f22d-4fae-a7b2-eddd158bc3fb",
+      "summary": null,
+      "details": {
+        "version": "0"
+      }
+    },
+    {
+      "id": "01a27a5b-085b-7dd9-8f4b-0ccaf2459fd0",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_CREATED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5b-0856-71ca-b228-1c0ae4e7bd28",
+      "actorUserId": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+      "reportId": null,
+      "incidentId": "01a27a5b-0856-71ca-b228-1c0ae4e7bd28",
+      "occurredAt": "2026-12-15T15:38:40.985845Z",
+      "requestId": "4309ecdd-f22d-4fae-a7b2-eddd158bc3fb",
+      "summary": null,
+      "details": {
+        "version": "0"
+      }
+    },
+    {
+      "id": "01a27a5b-084e-783f-9032-9dcc65b01f8f",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "REPORT_CREATED",
+      "resourceType": "REPORT",
+      "resourceId": "01a27a5b-0842-79d0-9d6f-3e06d868e8af",
+      "actorUserId": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+      "reportId": "01a27a5b-0842-79d0-9d6f-3e06d868e8af",
+      "incidentId": "01a27a5b-0842-711d-b6a3-d51cbf27ee42",
+      "occurredAt": "2026-12-15T15:38:35.970069Z",
+      "requestId": "6f96807d-b4ef-4ba9-934d-3fa107431ff2",
+      "summary": null,
+      "details": {
+        "version": "0"
+      }
+    },
+    {
+      "id": "01a27a5b-0849-73b0-80da-001aa2d071a8",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_CREATED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5b-0842-711d-b6a3-d51cbf27ee42",
+      "actorUserId": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+      "reportId": null,
+      "incidentId": "01a27a5b-0842-711d-b6a3-d51cbf27ee42",
+      "occurredAt": "2026-12-15T15:38:35.970069Z",
+      "requestId": "6f96807d-b4ef-4ba9-934d-3fa107431ff2",
+      "summary": null,
+      "details": {
+        "version": "0"
+      }
+    }
+  ],
+  "context": {
+    "contractVersion": 1,
+    "userId": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+    "auditRead": false,
+    "securityRevision": "17e2171b5774bf84ba193ceef9fa6d369a1c857c0682c47e37e85cb148414df3",
+    "history": {
+      "reportId": "01a27a5b-0856-71cb-8dc4-215e5c4442ba",
+      "incidentId": "01a27a5b-0856-71ca-b228-1c0ae4e7bd28",
+      "associatedAt": "2026-12-15T15:38:40.985845Z",
+      "status": "REPORTED",
+      "includeIncidentEvents": false,
+      "identifyReporter": true,
+      "visibleReporter": {
+        "id": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+        "displayName": "Usuario sintético"
+      },
+      "reportVersion": 2,
+      "incidentVersion": 0,
+      "departmentNames": {}
+    }
+  },
+  "expected": {
+    "data": [
+      {
+        "id": "01a27a5b-085d-711d-8740-e9743b834188",
+        "eventType": "CREATED",
+        "occurredAt": "2026-12-15T15:38:40.985845Z",
+        "actor": {
+          "id": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+          "displayName": "Usuario sintético"
+        },
+        "summary": "Reporte registrado.",
+        "details": {
+          "version": "0"
+        }
+      },
+      {
+        "id": "01a27a5b-088c-7460-bc51-07cd3348d978",
+        "eventType": "UPDATED",
+        "occurredAt": "2026-12-15T15:38:40.985846Z",
+        "actor": {
+          "id": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+          "displayName": "Usuario sintético"
+        },
+        "summary": "Reporte corregido.",
+        "details": {
+          "version": "1"
+        }
+      },
+      {
+        "id": "01a27a5b-08cc-79db-8186-6982e7f90c7d",
+        "eventType": "UPDATED",
+        "occurredAt": "2026-12-15T15:38:40.985847Z",
+        "actor": {
+          "id": "01a27a5b-06ff-7c37-8bab-ff9bc5db92b7",
+          "displayName": "Usuario sintético"
+        },
+        "summary": "Reporte corregido.",
+        "details": {
+          "version": "2"
+        }
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 100,
+      "totalItems": 3,
+      "totalPages": 1
+    }
+  }
+}

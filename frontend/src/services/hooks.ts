@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "./session";
 import type { ApiResponse, Query } from "./http";
 
-export function useResource<T>(path: string | null, query?: Query) {
-  const { api } = useSession();
+export function useResource<T>(path: string | null, query?: Query, service: "business" | "audit" = "business") {
+  const { api, session } = useSession();
   const [revision, setRevision] = useState(0);
   const serialized = JSON.stringify(query || {});
-  const key = `${path}:${serialized}:${revision}`;
+  const key = `${session?.user.id}:${service}:${path}:${serialized}:${revision}`;
   const [state, setState] = useState<{
     key: string;
     result?: ApiResponse<T>;
@@ -15,7 +15,7 @@ export function useResource<T>(path: string | null, query?: Query) {
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
-    api<T>(path, { query: JSON.parse(serialized), signal: controller.signal })
+    api<T>(path, { service, query: JSON.parse(serialized), signal: controller.signal })
       .then((result) => {
         if (!controller.signal.aborted) setState({ key, result });
       })
@@ -23,7 +23,7 @@ export function useResource<T>(path: string | null, query?: Query) {
         if (!controller.signal.aborted) setState({ key, error });
       });
     return () => controller.abort();
-  }, [api, path, serialized, key]);
+  }, [api, path, serialized, key, service]);
   const reload = useCallback(() => setRevision((value) => value + 1), []);
   return {
     result: state?.key === key ? state.result : undefined,

@@ -15,14 +15,16 @@ import es.grupo18.urbanpulse.processing.model.IncidentStatusChange;
 @Repository
 public class WorkHistoryRepository {
     private final JdbcClient sql;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /**
      * Comparte la transacción en la que se actualiza el expediente.
      *
      * @param sql acceso a la transacción del expediente
      */
-    public WorkHistoryRepository(JdbcClient sql) {
+    public WorkHistoryRepository(JdbcClient sql, es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
         this.sql = sql;
+        this.recorder = recorder;
     }
 
     /**
@@ -33,10 +35,7 @@ public class WorkHistoryRepository {
      * @param at       instante compartido con la derivación
      */
     public void referred(UUID incident, UUID actor, Instant at) {
-        sql.sql("""
-                insert into incident_status_changes(incident_id,changed_by_user_id,from_status,to_status,changed_at)
-                values(?,?,'PENDING','ASSIGNED_TO_DEPARTMENT',?)
-                """).params(incident, actor, Timestamp.from(at)).update();
+        record(incident,null,actor,"PENDING","ASSIGNED_TO_DEPARTMENT",at,null,null);
     }
 
     /**
@@ -155,13 +154,19 @@ public class WorkHistoryRepository {
      */
     public Assignment create(UUID incident, UUID department, UUID team, UUID episode, UUID actor, String reason,
             Instant at) {
-        return sql
+        var assignment = sql
                 .sql("""
                         insert into assignments(incident_id,department_id,team_id,department_membership_id,assigned_by,reason,assigned_at)
                         values(?,?,?,?,?,?,?) returning *
                         """)
                 .params(incident, department, team, episode, actor, reason, Timestamp.from(at)).query(Assignment.class)
                 .single();
+        var details = new java.util.HashMap<String,String>();
+        details.put("departmentId",department.toString());
+        if (team != null) details.put("teamId",team.toString());
+        if (episode != null) details.put("technicianMembershipId",episode.toString());
+        recorder.record("WORK_ASSIGNED","ASSIGNMENT",assignment.id(),actor,null,incident,at,details);
+        return assignment;
     }
 
     /**
@@ -173,10 +178,12 @@ public class WorkHistoryRepository {
      * @return primera aceptación colectiva o individual
      */
     public Assignment accept(UUID id, UUID actor, Instant at) {
-        return sql.sql("""
+        var assignment = sql.sql("""
                 update assignments set accepted_by=?,accepted_at=?
                 where id=? and ended_at is null and accepted_at is null returning *
                 """).params(actor, Timestamp.from(at), id).query(Assignment.class).single();
+        recorder.record("WORK_ACCEPTED","ASSIGNMENT",id,actor,null,assignment.incidentId(),at,java.util.Map.of());
+        return assignment;
     }
 
     /**
@@ -190,10 +197,12 @@ public class WorkHistoryRepository {
      * @return episodio finalizado con su aceptación original
      */
     public Assignment end(UUID id, UUID actor, Instant at, String outcome, String reason) {
-        return sql.sql("""
+        var assignment = sql.sql("""
                 update assignments set ended_by=?,ended_at=?,outcome=?,end_reason=?
                 where id=? and ended_at is null returning *
                 """).params(actor, Timestamp.from(at), outcome, reason, id).query(Assignment.class).single();
+        recorder.record("WORK_ENDED","ASSIGNMENT",id,actor,null,assignment.incidentId(),at,java.util.Map.of("outcome",outcome));
+        return assignment;
     }
 
     /**
@@ -211,11 +220,17 @@ public class WorkHistoryRepository {
      */
     public IncidentStatusChange record(UUID incident, UUID assignment, UUID actor, String from, String to, Instant at,
             String reason, String notes) {
-        return sql.sql("""
+        var change = sql.sql("""
                 insert into incident_status_changes(incident_id,assignment_id,changed_by_user_id,from_status,
                     to_status,changed_at,reason,resolution_notes) values(?,?,?,?,?,?,?,?) returning *
                 """).params(incident, assignment, actor, from, to, Timestamp.from(at), reason, notes)
                 .query(IncidentStatusChange.class).single();
+        var details = new java.util.HashMap<String,String>();
+        details.put("changeId",change.id().toString());
+        details.put("fromStatus",from); details.put("toStatus",to);
+        if (assignment != null) details.put("assignmentId",assignment.toString());
+        recorder.record("INCIDENT_STATUS_CHANGED","INCIDENT",incident,actor,null,incident,at,details);
+        return change;
     }
 
     /**

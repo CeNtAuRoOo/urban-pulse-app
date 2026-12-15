@@ -129,7 +129,7 @@ public class Attachment {
      */
     public void markAsDeleted() {
         if (this.deletedAt == null) {
-            this.deletedAt = Instant.now();
+            this.deletedAt = es.grupo18.urbanpulse.shared.time.BusinessTime.after(Instant.now(), createdAt);
         }
     }
 }

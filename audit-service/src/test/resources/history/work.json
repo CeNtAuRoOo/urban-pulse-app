@@ -1,0 +1,625 @@
+{
+  "messages": [
+    {
+      "id": "01a27a5a-ec2a-73c8-963b-046910e35095",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.772162Z",
+      "requestId": "3114fe16-9b06-4433-a6f4-b336c351b3cc",
+      "summary": null,
+      "details": {
+        "toStatus": "CLOSED",
+        "changeId": "01a27a5a-ec28-7acf-85c0-037056618ff5",
+        "fromStatus": "RESOLVED"
+      }
+    },
+    {
+      "id": "01a27a5a-ec0f-7033-9e1f-0fe89f4f3958",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e86e-71af-b682-086a160bee54",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.743908Z",
+      "requestId": "5258218f-3077-461d-9c46-ef345c48af12",
+      "summary": null,
+      "details": {
+        "changeId": "01a27a5a-ec0d-78d3-b295-d28f9d0b1aef",
+        "fromStatus": "IN_PROGRESS",
+        "toStatus": "RESOLVED",
+        "assignmentId": "01a27a5a-eb90-7492-9056-0dd7ed613a15"
+      }
+    },
+    {
+      "id": "01a27a5a-ec0a-7df1-ad20-c62e2aee4c0e",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "WORK_ENDED",
+      "resourceType": "ASSIGNMENT",
+      "resourceId": "01a27a5a-eb90-7492-9056-0dd7ed613a15",
+      "actorUserId": "01a27a5a-e86e-71af-b682-086a160bee54",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.743908Z",
+      "requestId": "5258218f-3077-461d-9c46-ef345c48af12",
+      "summary": null,
+      "details": {
+        "outcome": "RESOLVED"
+      }
+    },
+    {
+      "id": "01a27a5a-ebe9-7109-9c2c-8982088e29c2",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e86e-71af-b682-086a160bee54",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.710233Z",
+      "requestId": "890e5a1e-7db7-4158-af33-fc56880176b2",
+      "summary": null,
+      "details": {
+        "changeId": "01a27a5a-ebe7-77f4-b35f-3514ca8dff0a",
+        "fromStatus": "WORK_ASSIGNED",
+        "toStatus": "IN_PROGRESS",
+        "assignmentId": "01a27a5a-eb90-7492-9056-0dd7ed613a15"
+      }
+    },
+    {
+      "id": "01a27a5a-ebcb-71ce-9d63-0f3e7abe5bb0",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "WORK_ACCEPTED",
+      "resourceType": "ASSIGNMENT",
+      "resourceId": "01a27a5a-eb90-7492-9056-0dd7ed613a15",
+      "actorUserId": "01a27a5a-e86e-71af-b682-086a160bee54",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.678655Z",
+      "requestId": "3452c812-39e2-4ec6-9eb0-a70c0fe4d6b3",
+      "summary": null,
+      "details": {}
+    },
+    {
+      "id": "01a27a5a-eb99-7590-89fd-5e29255dd30c",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.622512Z",
+      "requestId": "328abcd9-aabf-4ab3-a8a3-0276b186e051",
+      "summary": null,
+      "details": {
+        "changeId": "01a27a5a-eb97-727a-9860-c5daf23dcfe1",
+        "fromStatus": "ASSIGNED_TO_DEPARTMENT",
+        "toStatus": "WORK_ASSIGNED",
+        "assignmentId": "01a27a5a-eb90-7492-9056-0dd7ed613a15"
+      }
+    },
+    {
+      "id": "01a27a5a-eb93-7633-b2a8-226251f453c8",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "WORK_ASSIGNED",
+      "resourceType": "ASSIGNMENT",
+      "resourceId": "01a27a5a-eb90-7492-9056-0dd7ed613a15",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.622512Z",
+      "requestId": "328abcd9-aabf-4ab3-a8a3-0276b186e051",
+      "summary": null,
+      "details": {
+        "technicianMembershipId": "01a27a5a-e967-75dd-9452-102ddcebfd10",
+        "departmentId": "01a27a5a-e888-7489-9b6b-f0eba8d2b2e3"
+      }
+    },
+    {
+      "id": "01a27a5a-eb67-7d1d-8363-a88e99f01f83",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.578510Z",
+      "requestId": "cecc5309-c441-42a4-8cd8-053a3b5ddab9",
+      "summary": null,
+      "details": {
+        "toStatus": "ASSIGNED_TO_DEPARTMENT",
+        "changeId": "01a27a5a-eb65-740d-897d-b3b5a70b443f",
+        "fromStatus": "RESOLVED"
+      }
+    },
+    {
+      "id": "01a27a5a-eb38-768e-a146-8d5579070b30",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e86e-71af-b682-086a160bee54",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.524088Z",
+      "requestId": "3dd18c0f-7b06-4043-8ea9-356e9ed12562",
+      "summary": null,
+      "details": {
+        "changeId": "01a27a5a-eb35-78a0-a597-dc760394c99d",
+        "fromStatus": "IN_PROGRESS",
+        "toStatus": "RESOLVED",
+        "assignmentId": "01a27a5a-ea74-77b5-aa13-b78556cbca60"
+      }
+    },
+    {
+      "id": "01a27a5a-eb31-728b-82e2-08d389ec038d",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "WORK_ENDED",
+      "resourceType": "ASSIGNMENT",
+      "resourceId": "01a27a5a-ea74-77b5-aa13-b78556cbca60",
+      "actorUserId": "01a27a5a-e86e-71af-b682-086a160bee54",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.524088Z",
+      "requestId": "3dd18c0f-7b06-4043-8ea9-356e9ed12562",
+      "summary": null,
+      "details": {
+        "outcome": "RESOLVED"
+      }
+    },
+    {
+      "id": "01a27a5a-eaf4-7988-8239-d3c7382c3759",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e86e-71af-b682-086a160bee54",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.464055Z",
+      "requestId": "3e0d2047-40c0-45a1-b974-64d73ceb38cc",
+      "summary": null,
+      "details": {
+        "changeId": "01a27a5a-eaf1-7eb5-8a1f-6c9282c6497f",
+        "fromStatus": "WORK_ASSIGNED",
+        "toStatus": "IN_PROGRESS",
+        "assignmentId": "01a27a5a-ea74-77b5-aa13-b78556cbca60"
+      }
+    },
+    {
+      "id": "01a27a5a-eab7-7688-a37b-9fb85fb5e483",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "WORK_ACCEPTED",
+      "resourceType": "ASSIGNMENT",
+      "resourceId": "01a27a5a-ea74-77b5-aa13-b78556cbca60",
+      "actorUserId": "01a27a5a-e86e-71af-b682-086a160bee54",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.402502Z",
+      "requestId": "90ec7ff6-ca87-4f8f-bbde-fccdd8f0ddc6",
+      "summary": null,
+      "details": {}
+    },
+    {
+      "id": "01a27a5a-ea80-7619-86e8-1def0a145976",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.338859Z",
+      "requestId": "c13f9af2-37df-49fd-ba14-d39e2df9b292",
+      "summary": null,
+      "details": {
+        "changeId": "01a27a5a-ea7d-74b3-869d-f611417a0f32",
+        "fromStatus": "ASSIGNED_TO_DEPARTMENT",
+        "toStatus": "WORK_ASSIGNED",
+        "assignmentId": "01a27a5a-ea74-77b5-aa13-b78556cbca60"
+      }
+    },
+    {
+      "id": "01a27a5a-ea77-7d93-aa9e-251b4e178659",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "WORK_ASSIGNED",
+      "resourceType": "ASSIGNMENT",
+      "resourceId": "01a27a5a-ea74-77b5-aa13-b78556cbca60",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.338859Z",
+      "requestId": "c13f9af2-37df-49fd-ba14-d39e2df9b292",
+      "summary": null,
+      "details": {
+        "technicianMembershipId": "01a27a5a-e967-75dd-9452-102ddcebfd10",
+        "departmentId": "01a27a5a-e888-7489-9b6b-f0eba8d2b2e3"
+      }
+    },
+    {
+      "id": "01a27a5a-ea48-7ce1-ad01-f8b34aee2952",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.278967Z",
+      "requestId": "67170851-6553-46a3-8ce9-57ba43c6831e",
+      "summary": null,
+      "details": {
+        "changeId": "01a27a5a-ea45-7894-a31e-4d121befadf3",
+        "fromStatus": "WORK_ASSIGNED",
+        "toStatus": "ASSIGNED_TO_DEPARTMENT",
+        "assignmentId": "01a27a5a-e9a0-7eb3-8a10-9875e015e2ff"
+      }
+    },
+    {
+      "id": "01a27a5a-ea3f-727b-b6cf-cf4c994d5261",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "WORK_ENDED",
+      "resourceType": "ASSIGNMENT",
+      "resourceId": "01a27a5a-e9a0-7eb3-8a10-9875e015e2ff",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.278967Z",
+      "requestId": "67170851-6553-46a3-8ce9-57ba43c6831e",
+      "summary": null,
+      "details": {
+        "outcome": "WITHDRAWN"
+      }
+    },
+    {
+      "id": "01a27a5a-ea0c-7386-8eb4-2c8ff41566c5",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "WORK_ACCEPTED",
+      "resourceType": "ASSIGNMENT",
+      "resourceId": "01a27a5a-e9a0-7eb3-8a10-9875e015e2ff",
+      "actorUserId": "01a27a5a-e86e-71af-b682-086a160bee54",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.229505Z",
+      "requestId": "e28c4512-1b19-464c-af42-69b98133171e",
+      "summary": null,
+      "details": {}
+    },
+    {
+      "id": "01a27a5a-e9bb-7b6e-aa8b-8ec0bf342489",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.124169Z",
+      "requestId": "ab4b88e1-2763-4cc6-a30b-bc74cbf1da00",
+      "summary": null,
+      "details": {
+        "changeId": "01a27a5a-e9b7-72a2-8427-b5fec863639f",
+        "fromStatus": "ASSIGNED_TO_DEPARTMENT",
+        "toStatus": "WORK_ASSIGNED",
+        "assignmentId": "01a27a5a-e9a0-7eb3-8a10-9875e015e2ff"
+      }
+    },
+    {
+      "id": "01a27a5a-e9ac-7d04-9be3-b0f176b80f68",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "WORK_ASSIGNED",
+      "resourceType": "ASSIGNMENT",
+      "resourceId": "01a27a5a-e9a0-7eb3-8a10-9875e015e2ff",
+      "actorUserId": "01a27a5a-e611-7d65-bfe4-f9b625d65882",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.124169Z",
+      "requestId": "ab4b88e1-2763-4cc6-a30b-bc74cbf1da00",
+      "summary": null,
+      "details": {
+        "technicianMembershipId": "01a27a5a-e967-75dd-9452-102ddcebfd10",
+        "departmentId": "01a27a5a-e888-7489-9b6b-f0eba8d2b2e3"
+      }
+    },
+    {
+      "id": "01a27a5a-e95d-7aa3-b833-b1155afb2170",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_STATUS_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e3b6-72ac-90a5-904dd7cfb904",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.036240Z",
+      "requestId": "faf291a5-ce8c-4184-8211-67e54c5314c4",
+      "summary": null,
+      "details": {
+        "toStatus": "ASSIGNED_TO_DEPARTMENT",
+        "changeId": "01a27a5a-e959-7862-a272-230f8dd95dc9",
+        "fromStatus": "PENDING"
+      }
+    },
+    {
+      "id": "01a27a5a-e952-7b4e-82c5-94c9dbc5131d",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "DEPARTMENT_REFERRED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e3b6-72ac-90a5-904dd7cfb904",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:28.036240Z",
+      "requestId": "faf291a5-ce8c-4184-8211-67e54c5314c4",
+      "summary": null,
+      "details": {
+        "referralId": "01a27a5a-e948-7604-b4d8-a0b4aeb1fbe8",
+        "toDepartmentId": "01a27a5a-e888-7489-9b6b-f0eba8d2b2e3"
+      }
+    },
+    {
+      "id": "01a27a5a-e917-7125-9beb-2370b1ae9d7c",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_PRIORITY_CHANGED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e3b6-72ac-90a5-904dd7cfb904",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:27.973605Z",
+      "requestId": "bd74cc31-7b7e-4a56-8a03-7ea410303856",
+      "summary": null,
+      "details": {
+        "decisionId": "01a27a5a-e90a-7346-8d64-7bd8e5b50044",
+        "priority": "HIGH",
+        "version": "2"
+      }
+    },
+    {
+      "id": "01a27a5a-e8e0-7b74-962a-421fdfdd5631",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_CLASSIFIED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e3b6-72ac-90a5-904dd7cfb904",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:27.895556Z",
+      "requestId": "1052f62a-f57b-4037-a35d-84d9e72f26be",
+      "summary": null,
+      "details": {
+        "version": "1",
+        "categoryId": "0a317464-08bc-4ffe-ad9d-9ac16428fea7"
+      }
+    },
+    {
+      "id": "01a27a5a-e8db-744a-bea0-b8af5053e8ac",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "REPORT_REVIEWED",
+      "resourceType": "REPORT",
+      "resourceId": "01a27a5a-e3d5-7ce6-a1f4-751c532cad5f",
+      "actorUserId": "01a27a5a-e3b6-72ac-90a5-904dd7cfb904",
+      "reportId": "01a27a5a-e3d5-7ce6-a1f4-751c532cad5f",
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:27.895556Z",
+      "requestId": "1052f62a-f57b-4037-a35d-84d9e72f26be",
+      "summary": null,
+      "details": {
+        "decision": "VALIDATE",
+        "version": "1",
+        "reviewId": "01a27a5a-e8c6-7b3c-bdd8-3602b60332fe",
+        "categoryId": "0a317464-08bc-4ffe-ad9d-9ac16428fea7",
+        "status": "VALIDATED"
+      }
+    },
+    {
+      "id": "01a27a5a-e3e9-7b8f-ba9c-efe5043c9127",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "REPORT_CREATED",
+      "resourceType": "REPORT",
+      "resourceId": "01a27a5a-e3d5-7ce6-a1f4-751c532cad5f",
+      "actorUserId": "01a27a5a-e224-76e9-add3-34ea96df866b",
+      "reportId": "01a27a5a-e3d5-7ce6-a1f4-751c532cad5f",
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:26.645251Z",
+      "requestId": "afd8ef68-f094-4fbd-a359-29f19a668fbb",
+      "summary": null,
+      "details": {
+        "version": "0"
+      }
+    },
+    {
+      "id": "01a27a5a-e3e0-7e99-89d7-d16b4de95aaa",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_CREATED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "actorUserId": "01a27a5a-e224-76e9-add3-34ea96df866b",
+      "reportId": null,
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "occurredAt": "2026-12-15T15:38:26.645251Z",
+      "requestId": "afd8ef68-f094-4fbd-a359-29f19a668fbb",
+      "summary": null,
+      "details": {
+        "version": "0"
+      }
+    }
+  ],
+  "context": {
+    "contractVersion": 1,
+    "userId": "01a27a5a-e224-76e9-add3-34ea96df866b",
+    "auditRead": false,
+    "securityRevision": "bfb1040c592c35f9a3385369f546e32bd3669dc6495e41691ab0845b2cdc86b4",
+    "history": {
+      "reportId": "01a27a5a-e3d5-7ce6-a1f4-751c532cad5f",
+      "incidentId": "01a27a5a-e3d5-7ce6-916f-c8535bc8deeb",
+      "associatedAt": "2026-12-15T15:38:26.645251Z",
+      "status": "VALIDATED",
+      "includeIncidentEvents": true,
+      "identifyReporter": true,
+      "visibleReporter": {
+        "id": "01a27a5a-e224-76e9-add3-34ea96df866b",
+        "displayName": "Usuario sintético"
+      },
+      "reportVersion": 1,
+      "incidentVersion": 16,
+      "departmentNames": {
+        "01a27a5a-e888-7489-9b6b-f0eba8d2b2e3": "Unidad 6b5271bd-3d20-4f6d-8eb0-5957d03749d4"
+      }
+    }
+  },
+  "expected": {
+    "data": [
+      {
+        "id": "01a27a5a-e3e5-7560-be15-9a30f4354611",
+        "eventType": "CREATED",
+        "occurredAt": "2026-12-15T15:38:26.645251Z",
+        "actor": {
+          "id": "01a27a5a-e224-76e9-add3-34ea96df866b",
+          "displayName": "Usuario sintético"
+        },
+        "summary": "Reporte registrado.",
+        "details": {
+          "version": "0"
+        }
+      },
+      {
+        "id": "01a27a5a-e8d6-7c24-80e1-81d24542375e",
+        "eventType": "REVIEWED",
+        "occurredAt": "2026-12-15T15:38:27.895556Z",
+        "summary": "Reporte validado.",
+        "details": {
+          "decision": "VALIDATE"
+        }
+      },
+      {
+        "id": "01a27a5a-e912-79ca-89fe-19cb3ca23ae7",
+        "eventType": "PRIORITY_CHANGED",
+        "occurredAt": "2026-12-15T15:38:27.973605Z",
+        "summary": "Prioridad de la incidencia actualizada.",
+        "details": {
+          "priority": "HIGH"
+        }
+      },
+      {
+        "id": "01a27a5a-e948-7604-b4d8-a0b4aeb1fbe8",
+        "eventType": "DEPARTMENT_REFERRED",
+        "occurredAt": "2026-12-15T15:38:28.036240Z",
+        "summary": "Incidencia derivada.",
+        "details": {
+          "departmentName": "Unidad 6b5271bd-3d20-4f6d-8eb0-5957d03749d4",
+          "departmentId": "01a27a5a-e888-7489-9b6b-f0eba8d2b2e3"
+        }
+      },
+      {
+        "id": "01a27a5a-e9b7-72a2-8427-b5fec863639f",
+        "eventType": "WORK_ASSIGNED",
+        "occurredAt": "2026-12-15T15:38:28.124169Z",
+        "summary": "Trabajo asignado.",
+        "details": {}
+      },
+      {
+        "id": "01a27a5a-ea45-7894-a31e-4d121befadf3",
+        "eventType": "ASSIGNED_TO_DEPARTMENT",
+        "occurredAt": "2026-12-15T15:38:28.278967Z",
+        "summary": "Incidencia pendiente de asignación de trabajo.",
+        "details": {}
+      },
+      {
+        "id": "01a27a5a-ea7d-74b3-869d-f611417a0f32",
+        "eventType": "WORK_ASSIGNED",
+        "occurredAt": "2026-12-15T15:38:28.338859Z",
+        "summary": "Trabajo asignado.",
+        "details": {}
+      },
+      {
+        "id": "01a27a5a-eaf1-7eb5-8a1f-6c9282c6497f",
+        "eventType": "IN_PROGRESS",
+        "occurredAt": "2026-12-15T15:38:28.464055Z",
+        "summary": "Trabajo en curso.",
+        "details": {}
+      },
+      {
+        "id": "01a27a5a-eb35-78a0-a597-dc760394c99d",
+        "eventType": "RESOLVED",
+        "occurredAt": "2026-12-15T15:38:28.524088Z",
+        "summary": "Incidencia resuelta.",
+        "details": {}
+      },
+      {
+        "id": "01a27a5a-eb65-740d-897d-b3b5a70b443f",
+        "eventType": "REOPENED",
+        "occurredAt": "2026-12-15T15:38:28.578510Z",
+        "summary": "Incidencia reabierta.",
+        "details": {}
+      },
+      {
+        "id": "01a27a5a-eb97-727a-9860-c5daf23dcfe1",
+        "eventType": "WORK_ASSIGNED",
+        "occurredAt": "2026-12-15T15:38:28.622512Z",
+        "summary": "Trabajo asignado.",
+        "details": {}
+      },
+      {
+        "id": "01a27a5a-ebe7-77f4-b35f-3514ca8dff0a",
+        "eventType": "IN_PROGRESS",
+        "occurredAt": "2026-12-15T15:38:28.710233Z",
+        "summary": "Trabajo en curso.",
+        "details": {}
+      },
+      {
+        "id": "01a27a5a-ec0d-78d3-b295-d28f9d0b1aef",
+        "eventType": "RESOLVED",
+        "occurredAt": "2026-12-15T15:38:28.743908Z",
+        "summary": "Incidencia resuelta.",
+        "details": {}
+      },
+      {
+        "id": "01a27a5a-ec28-7acf-85c0-037056618ff5",
+        "eventType": "CLOSED",
+        "occurredAt": "2026-12-15T15:38:28.772162Z",
+        "summary": "Incidencia cerrada.",
+        "details": {}
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 100,
+      "totalItems": 14,
+      "totalPages": 1
+    }
+  }
+}

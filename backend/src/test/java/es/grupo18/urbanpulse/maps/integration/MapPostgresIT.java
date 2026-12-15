@@ -90,7 +90,7 @@ class MapPostgresIT {
     @BeforeEach
     void cleanIncidents() {
         jdbc.execute(
-                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
+                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_outbox");
     }
 
     @Test
@@ -500,7 +500,7 @@ class MapPostgresIT {
             var migration = org.flywaydb.core.Flyway.configure()
                     .dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()).schemas("map_upgrade")
                     .defaultSchema("map_upgrade").load();
-            assertThat(migration.migrate().migrationsExecuted).isOne();
+            assertThat(migration.migrate().migrationsExecuted).isEqualTo(4);
             UUID author = UUID.randomUUID(), id = UUID.randomUUID();
             isolated.update(
                     "insert into map_upgrade.users(id,display_name,email,password_hash,created_at,updated_at) "
@@ -514,7 +514,7 @@ class MapPostgresIT {
             isolated.execute("reindex index map_upgrade.maps_public_location_idx");
             assertThat(isolated.queryForList("select version from map_upgrade.flyway_schema_history "
                     + "where success and version is not null order by installed_rank", String.class))
-                            .containsExactly("1");
+                            .containsExactly("1", "2", "3", "4");
             assertThat(
                     isolated.queryForObject("select latitude from map_upgrade.incidents where id=?", Double.class, id))
                             .isEqualTo(36.7213);

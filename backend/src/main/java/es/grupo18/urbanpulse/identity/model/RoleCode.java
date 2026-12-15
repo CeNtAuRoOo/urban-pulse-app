@@ -12,6 +12,8 @@ public enum RoleCode {
     OPERATOR,
     /** Administración global y supervisión del trabajo municipal. */
     ADMIN,
+    /** Consulta general de auditoría; no concede competencia municipal sobre expedientes. */
+    AUDITOR,
     /** Coordinación durante un episodio vigente en el departamento responsable. */
     DEPARTMENT_COORDINATOR,
     /** Competencia departamental para ejecutar asignaciones individuales o de equipo. */
@@ -24,7 +26,7 @@ public enum RoleCode {
      */
     public boolean isGlobal() {
         return switch (this) {
-        case CITIZEN, OPERATOR, ADMIN -> true;
+        case CITIZEN, OPERATOR, ADMIN, AUDITOR -> true;
         case DEPARTMENT_COORDINATOR, TECHNICIAN -> false;
         };
     }

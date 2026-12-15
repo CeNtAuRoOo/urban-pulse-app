@@ -1,15 +1,17 @@
 import {readFileSync, writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 const root = new URL('../', import.meta.url);
-const java = readFileSync(new URL('src/main/java/es/grupo18/urbanpulse/audit/messaging/EventContract.java', root), 'utf8');
+const version = process.argv.includes('--v2') ? 2 : 1;
+const java = readFileSync(new URL('src/main/java/es/grupo18/urbanpulse/audit/messaging/' + (version === 2 ? 'EventRulesV2.java' : 'EventContract.java'), root), 'utf8');
 const uuid = {type:'string', pattern:'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', format:'uuid'};
 const nullableUuid = {anyOf:[uuid,{type:'null'}]};
 const rules = [...java.matchAll(/Map.entry\("([A-Z_]+)", rule\("([^"]+)", "([^"]*)", "([^"]*)"\)\)/g)];
-if (rules.length !== 24) throw new Error('Review schema generator after catalog change.');
+if (rules.length !== (version === 2 ? 37 : 24)) throw new Error('Review schema generator after catalog change.');
 const detail = name => {
   if (name.endsWith('Id') && name !== 'assetId') return uuid;
   if (['version','assetId'].includes(name)) return {type:'string',pattern:'^[0-9]{1,19}$'};
   const enums = {
+    ...(version === 2 ? {outcome:['REASSIGNED','WITHDRAWN','RESOLVED'],visibility:['INTERNAL','PUBLIC'],active:['true','false'],previousActive:['true','false'],nameChanged:['true'],codeChanged:['true'],descriptionChanged:['true']} : {}),
     priority:['LOW','MEDIUM','HIGH','CRITICAL'], previousPriority:['LOW','MEDIUM','HIGH','CRITICAL'],
     decision:['VALIDATE','REJECT','REQUEST_INFORMATION'], status:['REPORTED','AWAITING_INFORMATION','VALIDATED','REJECTED'],
     fromStatus:['PENDING','ASSIGNED_TO_DEPARTMENT','WORK_ASSIGNED','IN_PROGRESS','RESOLVED','CLOSED'],
@@ -43,7 +45,22 @@ const schema = {
     return {if:{properties:{action:{const:action}},required:['action']},then:{properties,required:topRequired}};
   })
 };
-const path = fileURLToPath(new URL('docs/event-v1.schema.json',root));
+if (version === 2) {
+  schema.$id='urn:urbanpulse:audit:event:2'; schema.title='UrbanPulse AuditMessage v2';
+  schema.properties.schemaVersion.const=2;
+  schema.required.push('requestId');schema.properties.requestId=uuid;schema.properties.summary={type:'null'};
+  for (const constraint of schema.allOf) {
+    const resource=constraint.then.properties.resourceType.const;
+    if (['ASSIGNMENT','COMMENT'].includes(resource)) {
+      constraint.then.properties.incidentId=uuid;constraint.then.properties.reportId={type:'null'};
+      constraint.then.required.push('incidentId');
+    }
+    if (['TEAM','TEAM_MEMBERSHIP','DEPARTMENT','CATEGORY'].includes(resource)) {
+      constraint.then.properties.incidentId={type:'null'};constraint.then.properties.reportId={type:'null'};
+    }
+  }
+}
+const path = fileURLToPath(new URL(`docs/event-v${version}.schema.json`,root));
 const content = JSON.stringify(schema,null,2)+'\n';
 if (process.argv.includes('--check')) {
   if (readFileSync(path,'utf8') !== content) throw new Error('event-v1.schema.json está desactualizado.');

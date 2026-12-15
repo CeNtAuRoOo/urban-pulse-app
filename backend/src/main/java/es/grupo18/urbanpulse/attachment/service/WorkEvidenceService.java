@@ -43,6 +43,7 @@ public class WorkEvidenceService {
     private final ObjectStorageService storage;
     private final ImageSanitizer images;
     private final Clock clock;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
     private final TransactionTemplate read;
     private final TransactionTemplate write;
     private static final String ACTIVE = " from work_evidence where assignment_id=? and deleted_at is null";
@@ -51,7 +52,8 @@ public class WorkEvidenceService {
     /** Configura confirmación independiente e instantáneas de lectura cortas. */
     WorkEvidenceService(JdbcClient sql, WorkHistoryRepository jobs, MunicipalContext context,
             IncidentRepository incidents, ObjectStorageService storage, ImageSanitizer images, Clock clock,
-            PlatformTransactionManager manager) {
+            PlatformTransactionManager manager, es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
+        this.recorder = recorder;
         this.sql = sql;
         this.jobs = jobs;
         this.context = context;
@@ -128,13 +130,16 @@ public class WorkEvidenceService {
                 });
                 checkUpload(s, job, true);
                 Instant at = BusinessTime.after(clock.instant(), incidents.latestActorActivity(s.incident(), s.actor()));
-                return sql
+                var evidence = sql
                         .sql("""
                                 insert into work_evidence(assignment_id,uploaded_by,file_name,content_type,size_bytes,
                                     storage_key,description,created_at) values(?,?,?,?,?,?,?,?) returning *
                                 """).params(job, s.actor(), photo.filename(), photo.type().getMimeType(),
                                 photo.bytes().length, key, description, Timestamp.from(at))
                         .query(WorkEvidence.class).single();
+                recorder.record("TECHNICAL_EVIDENCE_CREATED","TECHNICAL_EVIDENCE",evidence.id(),s.actor(),null,s.incident(),at,
+                        java.util.Map.of("assignmentId",job.toString()));
+                return evidence;
             });
         } catch (RuntimeException failure) {
             compensate(key, completion.get(), failure);
@@ -241,6 +246,8 @@ public class WorkEvidenceService {
             Instant at = BusinessTime.after(clock.instant(), incidents.latestActorActivity(s.incident(), s.actor()));
             sql.sql("update work_evidence set deleted_at=?,deleted_by=? where id=?")
                     .params(Timestamp.from(at), s.actor(), id).update();
+            recorder.record("TECHNICAL_EVIDENCE_DELETED","TECHNICAL_EVIDENCE",id,s.actor(),null,s.incident(),at,
+                    java.util.Map.of("assignmentId",job.toString()));
         });
     }
 

@@ -36,6 +36,9 @@ const summary = {
   updatedAt: date,
 };
 const detail = { ...summary, description: "Descripción sintética del aviso", reporter: person };
+const parentId = "32126143-821b-4dce-81ce-636b9752678e";
+const report = { ...detail, associatedAt: date, reportId: id, incidentId: parentId };
+delete report.id;
 const event = {
   id,
   eventType: "CREATED",
@@ -51,7 +54,7 @@ const review = {
   reason: null,
   responsible: "Ayuntamiento",
 };
-const outcome = { incidentId: id, status: "VALIDATED", informationPending: false, latestReview: review };
+const outcome = { reportId: id, status: "VALIDATED", informationPending: false, latestReview: review };
 const page = (data) => ({
   data,
   pagination: { page: 1, pageSize: 20, totalItems: data.length, totalPages: data.length ? 1 : 0 },
@@ -322,7 +325,7 @@ for (const [label, mutate] of Object.entries({
     d.informationPending = true;
   },
   "ID distinto": (d) => {
-    d.incidentId = owner;
+    d.reportId = owner;
   },
   "correo raíz": (d) => {
     d.email = "private@example.test";
@@ -419,7 +422,7 @@ test("Tramitación interna: DTO completo, nullable histórico y ASSISTED legíti
   const rows = {
     reviews: {
       id,
-      incidentId: id,
+      reportId: id,
       decision: "VALIDATE",
       reason: "Motivo histórico interno",
       reviewedBy: person,
@@ -437,7 +440,7 @@ test("Tramitación interna: DTO completo, nullable histórico y ASSISTED legíti
     },
     "information-responses": {
       id,
-      incidentId: id,
+      reportId: id,
       reviewId: id,
       message: "Respuesta",
       respondedBy: person,
@@ -455,7 +458,7 @@ test("Tramitación interna: DTO completo, nullable histórico y ASSISTED legíti
   }
 });
 test("Duplicados: vacío, candidato exigido y reasons tipados", () => {
-  const data = [{ candidateIncidentId: owner, score: 0.5, reasons: ["Proximidad"] }];
+  const data = [{ candidateIncidentId: owner, score: 0.5, distanceMeters: 12, differenceHours: 3, nonRejectedCount: 2, reasons: ["NEARBY_LOCATION"] }];
   assert.equal(checks.duplicateCandidates(data, id, owner), true);
   assert.equal(checks.duplicateCandidates([], id), true);
   assert.equal(checks.duplicateCandidates([], id, owner), false);
@@ -472,7 +475,7 @@ test("Configuración: defaults solo en ausencia; vacío se rechaza también en o
     assert.throws(() => api.choice("ACTOR", "CITIZEN", ["CITIZEN"]), /vacío/);
     context.__ENV.CATEGORY_ID = empty;
     assert.throws(() => api.uuid("CATEGORY_ID", false), /UUID/);
-    context.__ENV.INCIDENT_PRIORITY = empty;
+    context.__ENV.REPORT_STATUS = empty;
     assert.throws(() => api.staffQuery(), /vacío/);
   }
   for (const BASE_URL of [
@@ -638,11 +641,11 @@ test("Smoke personal: setup propaga informante y el historial detecta actor muni
   let exposedActor = person;
   const run = await offline(
     "scenarios/smoke-read.js",
-    { ACTOR: "OPERATOR", OPERATOR_TOKEN: syntheticToken(staff), OPERATOR_INCIDENT_ID: id },
+    { ACTOR: "OPERATOR", OPERATOR_TOKEN: syntheticToken(staff), OPERATOR_INCIDENT_ID: parentId, OPERATOR_REPORT_ID: id },
     (call) => {
       const op = call.params.tags.operation;
       if (op === "profile") return response({ ...profile, id: staff, roles: ["CITIZEN", "OPERATOR"] });
-      if (op === "detail") return response(detail, 200, { ETag: etag });
+      if (op === "detail") return response(report, 200, { ETag: etag });
       if (op === "history") return response(page([{ ...event, actor: exposedActor }]));
       if (op === "map") return response(marker);
       if (op === "review_outcome") return response(outcome);
@@ -670,17 +673,17 @@ test("Escritura offline: un POST, If-Match literal del GET, historial y aborto s
   const getEtag = `"sha256-${"c".repeat(64)}"`;
   const run = await offline("scenarios/smoke-incidents-write.js", env, (call) => {
     if (call.method === "POST")
-      return response({ ...detail, title: JSON.parse(call.body).title }, 201, {
+      return response({ ...report, title: JSON.parse(call.body).title }, 201, {
         ETag: etag,
-        Location: `/api/v1/incidents/${id}`,
+        Location: `/api/v1/reports/${id}`,
       });
     if (call.method === "PATCH")
-      return response({ ...detail, description: JSON.parse(call.body).description, version: 1 }, 200, {
+      return response({ ...report, description: JSON.parse(call.body).description, version: 1 }, 200, {
         ETag: newEtag,
       });
     if (call.url.includes("/history"))
       return response(page([event, { ...event, eventType: "UPDATED", details: { version: "1" } }]));
-    return response(detail, 200, { ETag: getEtag });
+    return response(report, 200, { ETag: getEtag });
   });
   run.api.default();
   assert.equal(run.calls.length, 4);
@@ -692,15 +695,15 @@ test("Escritura offline: un POST, If-Match literal del GET, historial y aborto s
   );
   const conflict = await offline("scenarios/smoke-incidents-write.js", env, (call) => {
     if (call.method === "POST")
-      return response({ ...detail, title: JSON.parse(call.body).title }, 201, {
+      return response({ ...report, title: JSON.parse(call.body).title }, 201, {
         ETag: etag,
-        Location: `/api/v1/incidents/${id}`,
+        Location: `/api/v1/reports/${id}`,
       });
     if (call.method === "PATCH")
       return response({ status: 412, title: "Conflicto" }, 412, {
         "Content-Type": "application/problem+json",
       });
-    return response(detail, 200, { ETag: getEtag });
+    return response(report, 200, { ETag: getEtag });
   });
   assert.throws(() => conflict.api.default(), /ABORT: PATCH/);
   assert.equal(conflict.calls.length, 3);
@@ -772,20 +775,21 @@ test("Todos los perfiles de lectura enlazan imports; setup conserva el informant
       "scenarios/read.js",
       {
         CITIZEN_TOKEN: syntheticToken(owner),
-        CITIZEN_INCIDENT_ID: id,
+        CITIZEN_INCIDENT_ID: parentId, CITIZEN_REPORT_ID: id,
         READ_PROFILE,
         K6_ALLOW_HEAVY: "1",
         READ_WEIGHTS: "0,0,100,0,0,0",
       },
       (call) => {
         if (call.params.tags.operation === "profile") return response(profile);
-        if (call.params.tags.operation === "detail") return response(detail, 200, { ETag: etag });
+        if (call.params.tags.operation === "detail") return response(report, 200, { ETag: etag });
         return response(page([event]));
       }
     );
     run.api.default(run.api.setup());
     assert.equal(run.calls.length, 3);
     assert.equal(run.calls[2].params.tags.operation, "history");
+    assert.ok(run.calls[2].url.startsWith(`http://127.0.0.1:8081/api/v1/reports/${id}/history?`));
     assert.equal(
       run.samples.filter((s) => s.name === "semantic_failures").every((s) => !s.value),
       true
@@ -798,11 +802,11 @@ test("Lecturas internas offline: colecciones vacías y duplicados sin nuevas ope
   for (const STAFF_FLOW of ["processing", "duplicates"]) {
     const run = await offline(
       "scenarios/staff-read.js",
-      { OPERATOR_TOKEN: syntheticToken(staff), OPERATOR_INCIDENT_ID: id, STAFF_FLOW },
+      { OPERATOR_TOKEN: syntheticToken(staff), OPERATOR_INCIDENT_ID: parentId, OPERATOR_REPORT_ID: id, STAFF_FLOW },
       (call) => {
         if (call.params.tags.operation === "profile")
           return response({ ...profile, id: staff, roles: ["CITIZEN", "OPERATOR"] });
-        if (call.params.tags.operation === "detail") return response(detail, 200, { ETag: etag });
+        if (call.params.tags.operation === "detail") return response(report, 200, { ETag: etag });
         if (call.params.tags.operation === "review_outcome") return response(outcome);
         return response(STAFF_FLOW === "duplicates" ? [] : page([]));
       }
@@ -832,9 +836,9 @@ test("Escritura: preflight de categoría y aborto tras alta inválida sin reinte
   const run = await offline("scenarios/smoke-incidents-write.js", env, (call) => {
     if (call.params.tags.operation === "profile") return response(profile);
     if (call.params.tags.operation === "category_fixture") return response({ ...category, active });
-    return response({ ...detail, title: JSON.parse(call.body).title }, 201, {
+    return response({ ...report, title: JSON.parse(call.body).title }, 201, {
       ETag: '"obsoleta"',
-      Location: `/api/v1/incidents/${id}`,
+      Location: `/api/v1/reports/${id}`,
     });
   });
   assert.throws(() => run.api.setup(), /ABORT: CATEGORY_ID/);
@@ -850,4 +854,26 @@ test("Escritura: preflight de categoría y aborto tras alta inválida sin reinte
     run.calls.some((call) => call.method === "PATCH"),
     false
   );
+});
+
+test("AUDITOR es global y no puede hacerse pasar por el perfil ciudadano de control", () => {
+  const data = { ...profile, roles: ["CITIZEN", "AUDITOR"] };
+  assert.ok(checks.userProfile(data, {subject: owner, role: "AUDITOR"}));
+  assert.equal(checks.userProfile(data, {subject: owner, role: "CITIZEN"}), false);
+});
+
+test("Historial de reporte: estados y derivaciones sin identidad del personal ni datos internos", () => {
+  for (const eventType of ["DEPARTMENT_REFERRED", "DEPARTMENT_TRANSFERRED", "WORK_ASSIGNED", "IN_PROGRESS",
+    "ASSIGNED_TO_DEPARTMENT", "RESOLVED", "REOPENED", "CLOSED"]) {
+    const details = eventType.startsWith("DEPARTMENT_") ? {departmentId: id, departmentName: "Obras"} : {};
+    const item = {id, occurredAt: date, summary: "Hecho público", eventType, details};
+    assert.ok(checks.historyItem(item, owner));
+    assert.equal(checks.historyItem({...item, actor: person}, owner), false);
+    assert.equal(checks.historyItem({...item, details: {...details, reason: "nota"}}, owner), false);
+  }
+});
+
+test("El origen de auditoría no admite redirección del Bearer a terceros", async () => {
+  for (const AUDIT_BASE_URL of ["http://externo.test:8081", "http://localhost:8081@externo.test", "http://localhost:0"])
+    await assert.rejects(offline("lib/config.js", { AUDIT_BASE_URL }), /AUDIT_BASE_URL/);
 });

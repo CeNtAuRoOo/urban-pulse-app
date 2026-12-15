@@ -5,7 +5,7 @@ InvitationRequest:
   description: El rol selecciona dos variantes disjuntas; el destinatario se registra y verifica por Autenticación.
 StaffGlobalRoleCode:
   type: string
-  enum: [OPERATOR, ADMIN]
+  enum: [OPERATOR, ADMIN, AUDITOR]
 InvitationStatus:
   type: string
   enum: [ACTIVE, REDEEMED, REVOKED, EXPIRED]
@@ -65,7 +65,7 @@ InvitationDTO:
       maxLength: 254
     role:
       type: string
-      enum: [OPERATOR, ADMIN, TECHNICIAN, DEPARTMENT_COORDINATOR]
+      enum: [OPERATOR, ADMIN, AUDITOR, TECHNICIAN, DEPARTMENT_COORDINATOR]
     departmentId:
       type: string
       format: uuid
@@ -114,7 +114,7 @@ InvitationRedemptionDTO:
       format: uuid
     role:
       type: string
-      enum: [OPERATOR, ADMIN, TECHNICIAN, DEPARTMENT_COORDINATOR]
+      enum: [OPERATOR, ADMIN, AUDITOR, TECHNICIAN, DEPARTMENT_COORDINATOR]
     scope:
       type: string
       enum: [GLOBAL, DEPARTMENT]

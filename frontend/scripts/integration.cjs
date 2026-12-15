@@ -3,6 +3,7 @@ require("./load-source.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+process.env.EXPO_PUBLIC_AUDIT_API_URL = "http://127.0.0.1:8081";
 process.env.EXPO_PUBLIC_API_URL = "http://127.0.0.1:8080";
 const { request, ApiError } = require("../src/services/http.ts");
 const { incidentBody, incidentFields } = require("../src/features/incident-form.ts");
@@ -53,9 +54,9 @@ async function main() {
   assert(!technician.user.roles.includes("OPERATOR"));
   assert.equal(technician.user.departmentMemberships.length, 1);
   await fails(c("/users"), 403);
-  await fails(c("/incidents"), 403);
-  await fails(t("/incidents"), 403);
-  assert.equal((await o("/incidents")).status, 200);
+  await fails(c("/reports"), 403);
+  await fails(t("/reports"), 403);
+  assert.equal((await o("/reports")).status, 200);
   ok("Login y permisos globales frente a adscripciones departamentales");
   const preflight = await fetch(
     "http://127.0.0.1:8080/api/v1/incidents/019a0000-0000-7000-8000-000000000001",
@@ -106,29 +107,28 @@ async function main() {
     accuracy: "3",
     categoryId: category.data.id,
   };
-  const created = await c("/incidents", { method: "POST", body: incidentBody(fields) });
+  const created = await c("/reports", { method: "POST", body: incidentBody(fields) });
   assert.equal(created.status, 201);
   assert.match(created.etag, /^"sha256-[a-f0-9]+"$/);
   assert(created.location);
-  const route = `/incidents/${created.data.id}`;
+  const route = `/reports/${created.data.reportId}`;
   assert(
-    (await c("/incidents/mine", { query: { page: 1, pageSize: 100 } })).data.data.some(
-      (item) => item.id === created.data.id
+    (await c("/reports/mine", { query: { page: 1, pageSize: 100 } })).data.data.some(
+      (item) => item.reportId === created.data.reportId
     )
   );
   assert(
     (
-      await o("/incidents", {
+      await o("/reports", {
         query: {
           status: "REPORTED",
-          categoryId: category.data.id,
           createdFrom: new Date(stamp - 60000).toISOString(),
           createdTo: new Date().toISOString(),
           page: 1,
           pageSize: 100,
         },
       })
-    ).data.data.some((item) => item.id === created.data.id)
+    ).data.data.some((item) => item.reportId === created.data.reportId)
   );
   const detail = await c(route);
   assert.equal(detail.etag, created.etag);
@@ -149,12 +149,17 @@ async function main() {
   ok("PATCH real con ETag opaca y 412 sin sobrescritura");
   const removed = await c(route, { method: "PATCH", etag: updated.etag, body: { categoryId: null } });
   assert.equal(removed.data.category, undefined);
-  const history = await c(`${route}/history`, { query: { page: 1, pageSize: 1 } });
+  const historyPage = page => c(route + "/history", { service: "audit", query: { page, pageSize: 1 } });
+  let history = await historyPage(1);
+  for (let attempt = 0; history.data.pagination.totalItems < 3 && attempt < 30; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    history = await historyPage(1);
+  }
   assert.equal(history.data.pagination.page, 1);
   assert.equal(history.data.pagination.totalItems, 3);
   assert.equal(history.data.data[0].eventType, "CREATED");
   assert.equal(
-    (await c(`${route}/history`, { query: { page: 2, pageSize: 1 } })).data.data[0].eventType,
+    (await historyPage(2)).data.data[0].eventType,
     "UPDATED"
   );
   ok("Desclasificación explícita e historial paginado");
@@ -185,7 +190,7 @@ async function main() {
   const pending = client(registered);
   assert.equal(registered.user.emailVerified, false);
   await fails(pending("/users/me"), 403);
-  await fails(pending("/incidents/mine"), 403);
+  await fails(pending("/reports/mine"), 403);
   const verificationCode = await emailCode(invitedEmail, /\b[0-9]{8}\b/);
   const confirmed = await pending("/auth/email-verifications/confirm", {
     method: "POST",

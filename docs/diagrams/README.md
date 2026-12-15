@@ -1,8 +1,12 @@
 # Diagramas de UrbanPulse
 
-La primera entrega independiente de auditoría añade un [C4 complementario y secuencia de autorización en Mermaid](audit-service.md). Distingue la delegación REST implementada, el doble HTTP local y la publicación de negocio y frontend pendientes; no sustituye todavía los diagramas del sistema integrado.
+La [vista de contenedores y autorización en Mermaid](audit-service.md) describe la entrega integrada y distingue el entorno independiente de pruebas.
 
 Las tres fuentes editables distinguen el esquema implementado del dominio objetivo. Las ocho exportaciones SVG reproducen páginas individuales. Su correspondencia visual se sigue en [O04](../pending.md#o04).
+
+## Integración de auditoría
+
+La [vista C4 complementaria](audit-service.md) documenta la topología integrada y su autorización. La pareja general draw.io/SVG conserva la instantánea anterior; ampliar y reexportar ambas juntas desde diagrams.net queda pendiente.
 
 ## Inventario verificable
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Inspección sin cuerpos y reproducción manual de UN mensaje, conservando el UUID original."""
-import json
+from event_route import envelope, publish
 import os
 import sys
 import pika
@@ -18,16 +18,14 @@ with pika.BlockingConnection(parameters) as connection:
     print(f"DLQ pendientes: {state.method.message_count}")
     method, properties, body = channel.basic_get(queue="urbanpulse.audit.dlq", auto_ack=False)
     if method:
-        try:
-            data = json.loads(body)
-            print(f"Evento: {data.get('id', '(sin UUID)')}; versión: {data.get('schemaVersion', '(ausente)')}")
-        except (ValueError, AttributeError):
+        metadata = envelope(body)
+        if metadata:
+            print(f"Evento: {metadata[0]}; versión: {metadata[1]}")
+        else:
             print("Mensaje no interpretable; cuerpo omitido.")
         if mode == "replay-one":
-            channel.confirm_delivery()
-            # Se retiran cabeceras de transporte x-death, nunca se modifica el contenido.
-            channel.basic_publish(exchange="urbanpulse.audit", routing_key="audit.v1", mandatory=True, body=body,
-                properties=pika.BasicProperties(content_type="application/json", delivery_mode=2, message_id=properties.message_id))
+            # Pika genera una excepción ante NACK o devolución mandatory; al cerrar se reencola el original.
+            publish(channel, body, pika.BasicProperties(content_type="application/json", delivery_mode=2))
             channel.basic_ack(method.delivery_tag)
             print("Reenvío confirmado; ACK de la copia en DLQ. Verificar resultado del consumidor.")
         else:

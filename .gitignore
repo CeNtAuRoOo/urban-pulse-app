@@ -51,6 +51,7 @@ pnpm-debug.log*
 **/.env
 **/.env.*
 !**/.env.example
+!/audit-service/.env.integration.example
 
 # Herramientas
 repomix-output.xml

@@ -81,7 +81,7 @@ class DuplicatePostgresIT {
         var operator = account("OPERATOR");
         var response = http(operator, UUID.randomUUID(), "duplicate-links", "{}");
         assertThat(response.statusCode()).isEqualTo(404);
-        assertThat(jdbc.queryForObject("select count(*) from audit_events where action in "
+        assertThat(jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'action' in "
                 + "('DUPLICATE_LINK_CONFIRMED','REPORT_REASSOCIATED')", Integer.class)).isZero();
     }
 

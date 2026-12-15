@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: UrbanPulse API REST
   version: 0.10.0
-  description: Contrato de los tags Autenticación, Usuarios e Invitaciones implementados en el backend (registro, login, cambio de contraseña, verificación de correo, perfil, administración de usuarios y concesión de permisos por invitación). Departamentos y Categorías admiten consulta, alta y PATCH. Los equipos y episodios técnicos se administran dentro de cada departamento. La asignación vigente da acceso a la ejecución y a las evidencias del trabajo. El seguimiento distingue comunicaciones institucionales y comentarios internos. El registro ciudadano crea un reporte y una incidencia operativa en la misma transacción. Revisiones, solicitudes de información, evidencias e historial se consultan por reporte. La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia conservan un historial departamental de la incidencia. El mapa provincial aplica precisión según el ámbito vigente. Contexto urbano conserva el catálogo de activos.
+  description: Contrato de los tags Autenticación, Usuarios e Invitaciones implementados en el backend (registro, login, cambio de contraseña, verificación de correo, perfil, administración de usuarios y concesión de permisos por invitación). Departamentos y Categorías admiten consulta, alta y PATCH. Los equipos y episodios técnicos se administran dentro de cada departamento. La asignación vigente da acceso a la ejecución y a las evidencias del trabajo. El seguimiento distingue comunicaciones institucionales y comentarios internos. El registro ciudadano crea un reporte y una incidencia operativa en la misma transacción. Revisiones, solicitudes de información y evidencias se consultan por reporte. El historial de cada reporte se consulta en Audit Service. La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia conservan un historial departamental de la incidencia. El mapa provincial aplica precisión según el ámbito vigente. Contexto urbano conserva el catálogo de activos.
   contact:
     name: Equipo UrbanPulse
 servers:
@@ -1521,7 +1521,7 @@ paths:
       tags:
         - Incidencias
       summary: Registrar reporte ciudadano y abrir expediente
-      description: Implementado. Cuenta activa y verificada; informante exclusivamente desde JWT. Cuerpo bruto máximo 65536 bytes, incluidos espacios y escapes JSON; exceso 413 antes de deserializar. Crea un expediente PENDING, su primer reporte REPORTED y AuditEvent REPORT_CREATED atómicamente, sin StatusChange, prioridad ni procesos externos.
+      description: Implementado. Cuenta activa y verificada; informante exclusivamente desde JWT. Cuerpo bruto máximo 65536 bytes, incluidos espacios y escapes JSON; exceso 413 antes de deserializar. Crea un expediente PENDING, su primer reporte REPORTED y los hechos INCIDENT_CREATED y REPORT_CREATED en Outbox atómicamente, sin StatusChange, prioridad ni procesos externos.
       operationId: postReports
       x-implementation: implemented
       x-roles:
@@ -1811,44 +1811,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/IncidentDTO'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-  /reports/{reportId}/history:
-    get:
-      tags:
-        - Incidencias
-      summary: Consultar historial
-      description: Informante u OPERATOR/ADMIN activos y verificados. Hechos individuales y seguimiento autorizado del expediente, orden histórico occurredAt ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni decisor. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada. Desde associatedAt inclusive se incluyen derivación, transferencia y estados públicos de trabajo. Una retirada indica vuelta a cola y una reapertura se identifica como REOPENED. Se omiten el actor, la asignación, las notas y el motivo de trabajo. La primera derivación se publica una sola vez.
-      operationId: getReportsReportIdHistory
-      x-implementation: implemented
-      x-roles:
-        - AUTHENTICATED
-        - DEPARTMENT_COORDINATOR
-        - TECHNICIAN
-      parameters:
-        - $ref: '#/components/parameters/ReportId'
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PageSize'
-      responses:
-        '200':
-          description: Historial público paginado.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/PrivateCache'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HistoryPageDTO'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -4341,67 +4303,6 @@ components:
       required:
         - data
         - pagination
-    HistoryEventDTO:
-      type: object
-      description: El historial incluye los hechos propios del reporte (CREATED, UPDATED, REVIEWED e INFORMATION_RESPONDED). Desde associatedAt, inclusive, publica los cambios de prioridad (PRIORITY_CHANGED), las derivaciones y transferencias (DEPARTMENT_REFERRED y DEPARTMENT_TRANSFERRED) y las transiciones públicas del trabajo (WORK_ASSIGNED, IN_PROGRESS, ASSIGNED_TO_DEPARTMENT por retirada, RESOLVED, REOPENED y CLOSED). Cada hecho se publica una vez. La aceptación y la reasignación que conserva el estado carecen de evento propio. El informante original puede ver su identidad en sus propios hechos CREATED, UPDATED e INFORMATION_RESPONDED. La lectura departamental omite las identidades. Los hechos operativos se proyectan sin motivos ni datos internos.
-      properties:
-        id:
-          type: string
-          format: uuid
-        eventType:
-          type: string
-          enum:
-            - CREATED
-            - UPDATED
-            - REVIEWED
-            - INFORMATION_RESPONDED
-            - DEPARTMENT_REFERRED
-            - DEPARTMENT_TRANSFERRED
-            - WORK_ASSIGNED
-            - IN_PROGRESS
-            - ASSIGNED_TO_DEPARTMENT
-            - RESOLVED
-            - REOPENED
-            - CLOSED
-            - PRIORITY_CHANGED
-        occurredAt:
-          type: string
-          format: date-time
-        actor:
-          $ref: '#/components/schemas/UserSummaryDTO'
-        summary:
-          type: string
-          description: Texto estable del servidor; nunca el summary arbitrario del evento interno.
-        details:
-          type: object
-          additionalProperties: false
-          properties:
-            departmentId:
-              type: string
-              format: uuid
-            departmentName:
-              type: string
-            version:
-              type: string
-              pattern: ^[0-9]{1,19}$
-            decision:
-              type: string
-              enum:
-                - VALIDATE
-                - REJECT
-                - REQUEST_INFORMATION
-            reason:
-              type: string
-              description: Solo rechazo o solicitud de información.
-            priority:
-              $ref: '#/components/schemas/IncidentPriority'
-          description: Lista permitida de datos públicos; no replica el JSONB de auditoría.
-      required:
-        - id
-        - eventType
-        - occurredAt
-        - summary
-        - details
     UserSummaryDTO:
       type: object
       properties:
@@ -4496,6 +4397,7 @@ components:
         - CITIZEN
         - OPERATOR
         - ADMIN
+        - AUDITOR
         - DEPARTMENT_COORDINATOR
         - TECHNICIAN
       description: Catálogo completo de códigos; el ámbito se deduce del código (sin RoleScope persistido). Para DTO por ámbito se emplean GlobalRoleCode y DepartmentRoleCode.
@@ -4525,7 +4427,8 @@ components:
         - CITIZEN
         - OPERATOR
         - ADMIN
-      description: Roles globales definidos en ADR-009. CITIZEN es inherente a toda cuenta; OPERATOR y ADMIN son privilegios adicionales.
+        - AUDITOR
+      description: Roles globales definidos en ADR-009. CITIZEN es inherente a toda cuenta; AUDITOR permite consultar auditoría sin otorgar las capacidades municipales de OPERATOR o ADMIN.
     DepartmentRoleCode:
       type: string
       enum:
@@ -4655,6 +4558,7 @@ components:
           enum:
             - OPERATOR
             - ADMIN
+            - AUDITOR
             - TECHNICIAN
             - DEPARTMENT_COORDINATOR
         departmentId:
@@ -4714,6 +4618,7 @@ components:
           enum:
             - OPERATOR
             - ADMIN
+            - AUDITOR
             - TECHNICIAN
             - DEPARTMENT_COORDINATOR
         scope:
@@ -4754,6 +4659,7 @@ components:
       enum:
         - OPERATOR
         - ADMIN
+        - AUDITOR
     GlobalInvitationRequest:
       type: object
       additionalProperties: false
@@ -5590,18 +5496,6 @@ components:
           format: date-time
         accepted:
           type: boolean
-    HistoryPageDTO:
-      type: object
-      properties:
-        data:
-          type: array
-          items:
-            $ref: '#/components/schemas/HistoryEventDTO'
-        pagination:
-          $ref: '#/components/schemas/PageMetadata'
-      required:
-        - data
-        - pagination
     ValidateReviewRequest:
       type: object
       properties:

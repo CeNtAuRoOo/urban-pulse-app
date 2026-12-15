@@ -28,8 +28,10 @@ import { useAction, useResource } from "../services/hooks";
 import { ApiError, type ApiResponse, type Query } from "../services/http";
 import { useSession } from "../services/session";
 import { permissions } from "../services/permissions";
-import type { Category, HistoryEvent, Incident, IncidentSummary, Page } from "../types/api";
+import type { Category, Incident, IncidentSummary, Page } from "../types/api";
 import { incidentBody, incidentFields } from "./incident-form";
+import { ReportRows } from "./Reports";
+import type { ReportSummary } from "../types/audit";
 import { Processing, ProcessingHistory } from "./Processing";
 import { Attachments } from "./Attachments";
 import { Duplicates } from "./Duplicates";
@@ -611,7 +613,7 @@ export function IncidentDetail() {
           ) : null}
           {tab === "history" ? (
             <ProcessingHistory key={`history-${revision}`} incident={incident}>
-              <IncidentHistory id={id} />
+              {p.staff ? <IncidentReports id={id} /> : <NavLink href="/reports">Ver el historial de mis reportes</NavLink>}
             </ProcessingHistory>
           ) : null}
           {tab === "attachments" ? <Attachments incident={incident} /> : null}
@@ -621,29 +623,16 @@ export function IncidentDetail() {
     </>
   );
 }
-function IncidentHistory({ id }: { id: string }) {
-  const [page, setPage] = useState(1),
-    resource = useResource<Page<HistoryEvent>>(`/incidents/${id}/history`, {
-      page,
-      pageSize: 20,
-    });
+function IncidentReports({ id }: { id: string }) {
+  const [page, setPage] = useState(1);
+  const resource = useResource<Page<ReportSummary>>(`/incidents/${id}/reports`, { page, pageSize: 20 });
   return (
-    <Panel title="Historial">
+    <Panel title="Historial por reporte">
       <QueryState {...resource} empty={resource.result?.data.data.length === 0} />
-      {resource.result ? (
-        <>
-          {resource.result.data.data.map((e) => (
-            <View style={styles.divider} key={e.id}>
-              <Body>{e.summary}</Body>
-              <Body muted>
-                {date(e.occurredAt)}
-                {e.actor ? ` · ${e.actor.displayName}` : ""}
-              </Body>
-            </View>
-          ))}
-          <Pager pagination={resource.result.data.pagination} onPage={setPage} />
-        </>
-      ) : null}
+      {resource.result && <>
+        <ReportRows items={resource.result.data.data} />
+        <Pager pagination={resource.result.data.pagination} onPage={setPage} />
+      </>}
     </Panel>
   );
 }

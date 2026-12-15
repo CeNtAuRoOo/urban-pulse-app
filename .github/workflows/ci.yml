@@ -52,6 +52,7 @@ jobs:
       CI: "true"
       EXPO_NO_TELEMETRY: "1"
       EXPO_PUBLIC_API_URL: http://localhost:8080
+      EXPO_PUBLIC_AUDIT_API_URL: http://localhost:8081
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +87,7 @@ jobs:
         run: npm --prefix tools/openapi run check
       - name: Validate development Compose configuration
         run: |
+          cp audit-service/.env.example .env
           cp backend/.env.example backend/.env.development
           cp frontend/.env.example frontend/.env
           docker compose config --quiet

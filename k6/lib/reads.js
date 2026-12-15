@@ -4,12 +4,12 @@ import { request } from "./http.js";
 import {
   catalog,
   historyItem,
-  incident,
+  reportDetail,
+  reportSummary,
   map,
   outcome,
   pageOf,
   strongEtag,
-  summary,
   userProfile,
 } from "./checks.js";
 import { isUuid, page, pageSize, pagination, pauseSeconds, staffQuery } from "./config.js";
@@ -20,14 +20,14 @@ export function profile(actor, traffic = "nominal") {
   });
 }
 
-export function detail(actor, traffic = "nominal", id = actor.incidentId) {
+export function detail(actor, traffic = "nominal", id = actor.reportId) {
   return request(
     actor,
     "GET",
-    `/incidents/${id}`,
-    "/incidents/{incidentId}",
+    `/reports/${id}`,
+    "/reports/{reportId}",
     "detail",
-    (data) => incident(data, id, actor.role === "CITIZEN" ? actor.subject : undefined),
+    (data) => data.incidentId === actor.incidentId && reportDetail(data, id, actor.role === "CITIZEN" ? actor.subject : undefined),
     { traffic, extraChecks: { "ETag fuerte opaca": strongEtag } }
   );
 }
@@ -51,8 +51,8 @@ export function departments(actor) {
 }
 
 export function mine(actor) {
-  return request(actor, "GET", `/incidents/mine?${pagination}`, "/incidents/mine", "mine", (data) =>
-    pageOf(data, page, pageSize, summary)
+  return request(actor, "GET", `/reports/mine?${pagination}`, "/reports/mine", "mine", (data) =>
+    pageOf(data, page, pageSize, reportSummary)
   );
 }
 
@@ -60,26 +60,23 @@ export function staffList(actor, search = staffQuery()) {
   const filters = Object.fromEntries(
     search.split("&").map((pair) => pair.split("=").map(decodeURIComponent))
   );
-  return request(actor, "GET", `/incidents?${search}`, "/incidents", "staff_list", (data) =>
+  return request(actor, "GET", `/reports?${search}`, "/reports", "staff_list", (data) =>
     pageOf(
       data,
       page,
       pageSize,
       (item) =>
-        summary(item) &&
-        item.status === filters.status &&
-        (!filters.priority || item.priority === filters.priority) &&
-        (!filters.categoryId || (item.category && item.category.id === filters.categoryId))
+        reportSummary(item) && item.status === filters.status
     )
   );
 }
 
-export function history(actor, id = actor.incidentId, traffic = "nominal") {
+export function history(actor, id = actor.reportId, traffic = "nominal") {
   return request(
     actor,
     "GET",
-    `/incidents/${id}/history?${pagination}`,
-    "/incidents/{incidentId}/history",
+    `/reports/${id}/history?${pagination}`,
+    "/reports/{reportId}/history",
     "history",
     (data) =>
       pageOf(data, page, pageSize, (item) =>
@@ -93,10 +90,10 @@ export function reviewOutcome(actor) {
   return request(
     actor,
     "GET",
-    `/incidents/${actor.incidentId}/review-outcome`,
-    "/incidents/{incidentId}/review-outcome",
+    `/reports/${actor.reportId}/review-outcome`,
+    "/reports/{reportId}/review-outcome",
     "review_outcome",
-    (data) => outcome(data, actor.incidentId)
+    (data) => outcome(data, actor.reportId)
   );
 }
 
@@ -143,18 +140,21 @@ export function weightedRead(actor, weights, search) {
 }
 
 export function internalPage(actor, resource, itemCheck) {
+  const priority = resource === "priority-decisions";
+  const root = priority ? "/incidents/" : "/reports/";
+  const id = priority ? actor.incidentId : actor.reportId;
   return request(
     actor,
     "GET",
-    `/incidents/${actor.incidentId}/${resource}?${pagination}`,
-    `/incidents/{incidentId}/${resource}`,
+    `${root}${id}/${resource}?${pagination}`,
+    root + (priority ? "{incidentId}/" : "{reportId}/") + resource,
     resource.replace(/-/g, "_"),
     (data) =>
       pageOf(
         data,
         page,
         pageSize,
-        (item) => isUuid(item.id) && item.incidentId === actor.incidentId && itemCheck(item)
+        (item) => isUuid(item.id) && (priority ? item.incidentId : item.reportId) === id && itemCheck(item)
       )
   );
 }

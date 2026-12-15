@@ -71,6 +71,9 @@ class UserServiceTest {
         return actor;
     }
 
+    @Mock
+    private es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
+
     @InjectMocks
     private UserService userService;
 
@@ -184,6 +187,8 @@ class UserServiceTest {
         UserDTO result = userService.updateUser(actor, 0, userId, request);
 
         verify(user).deactivate(at);
+        verify(recorder).record("USER_DEACTIVATED", "USER", userId, actor, null, null,
+                user.getUpdatedAt(), java.util.Map.of());
 
         assertNotNull(result);
         assertTrue(result.active());

@@ -43,6 +43,7 @@ public class UserService {
      */
     private final UserRepository users;
     private final AccountWork work;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /**
      * Repositorio utilizado para recuperar las pertenencias departamentales activas e históricas de uno o varios
@@ -129,10 +130,17 @@ public class UserService {
             throw new ApiException(HttpStatus.CONFLICT, "LAST_ACTIVE_ADMIN",
                     "Debe permanecer al menos un administrador activo con correo verificado.");
         }
+        boolean changed = user.isActive() != request.active();
         if (user.isActive() && !request.active())
             user.deactivate(work.withdraw(actor, userId, user.getUpdatedAt()));
         else if (!user.isActive() && request.active())
             user.reactivate();
+
+        if (changed) {
+            users.flush();
+            recorder.record(request.active() ? "USER_ACTIVATED" : "USER_DEACTIVATED","USER",userId,actor,null,null,
+                    user.getUpdatedAt(),java.util.Map.of());
+        }
 
         return toUserDTO(user);
     }

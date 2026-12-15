@@ -37,3 +37,7 @@ Cada orden de trabajo contrasta expectedIncidentVersion tras autorizar y bloquea
 ## Consecuencias
 
 La transacción bloquea la cuenta, el expediente y el reporte antes de comprobar la precondición. Una corrección efectiva registra `REPORT_UPDATED` y el alta registra `REPORT_CREATED`. Una petición sin cambios conserva fecha, versión e historial. El seguimiento ciudadano incluye solo hechos autorizados del reporte y, tras la validación, del expediente actual desde su incorporación. [Protocolo de concurrencia y auditoría](../design-docs/DD-002-expediente.md).
+
+## Nota de implementación de auditoría · 15/12/2026
+
+El productor usa el instante efectivo del hecho y la transacción existente. La proyección de auditoría es eventual; no sustituye los bloqueos, versiones ni decisiones locales. [Decisiones de integración](../../audit-service/docs/integration.md) · [Pruebas](../../audit-service/docs/verification-integration.md).

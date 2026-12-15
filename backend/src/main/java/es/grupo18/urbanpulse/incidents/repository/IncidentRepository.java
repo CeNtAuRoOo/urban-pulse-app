@@ -224,7 +224,7 @@ public interface IncidentRepository extends JpaRepository<Incident, UUID> {
                 or exists(select from incident_comments where incident_id=:id)
                 or exists(select from incident_status_changes where incident_id=:id)
                 or exists(select from incidents where merged_into_id=:id)
-                or exists(select from audit_events where resource_type='INCIDENT' and resource_id=cast(:id as text))
+                or exists(select from assignments where incident_id=:id)
             """, nativeQuery = true)
     boolean needsArchive(UUID id);
 

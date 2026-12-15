@@ -1,10 +1,10 @@
 # UrbanPulse Audit Service
 
-Primera entrega independiente del DD-009 (borrador revisado el 02/12/2026). Recibe acontecimientos mediante RabbitMQ y ofrece registro general, estadísticas e historial funcional. Funciona con mensajes sintéticos y un doble HTTP de autorización. **El backend todavía no publica eventos y mantiene su auditoría e historial.** No se ha modificado el frontend ni el rol de identidad del monolito.
+[Integración con el backend real](docs/integration.md) · [Cobertura por operación](docs/integration-coverage.md) · [Verificación de la segunda entrega](docs/verification-integration.md). DD-009 sigue en borrador. El [desarrollo habitual](../docs/development.md) ya incluye Audit Service, RabbitMQ y PostgreSQL de auditoría con el backend real. Los comandos de esta página corresponden al modo independiente con doble de autorización y mensajes sintéticos.
 
 Java 25, Spring Boot **4.1.3** (igual que backend), Maven, Spring MVC/Security/AMQP, JDBC, PostgreSQL 18, Flyway y Bean Validation. Tests JUnit con PostgreSQL y RabbitMQ reales mediante Testcontainers. No necesita PostGIS, SMTP ni S3.
 
-- [Contrato JSON v1 y catálogo](docs/event-contract.md) · [JSON Schema](docs/event-v1.schema.json).
+- [Contrato JSON v1/v2 y catálogo](docs/event-contract.md) · [Schema v1](docs/event-v1.schema.json) · [Schema v2](docs/event-v2.schema.json).
 - [OpenAPI del servicio](../docs/api/audit-service/openapi.yaml).
 - [Decisiones, contrato REST y límites](docs/decisions.md).
 - [C4 complementario y secuencia de autorización](../docs/diagrams/audit-service.md).
@@ -29,7 +29,7 @@ No sobrescribir un `.env` ya personalizado. Los valores del ejemplo son exclusiv
 | RabbitMQ AMQP | localhost:5673, vhost urbanpulse | Volumen rabbit-data |
 | RabbitMQ Management | http://localhost:15673 | Usuario operativo del .env |
 
-Los puertos solo se enlazan a loopback. `docker compose … stop` y `start` conservan bases y colas. `down` también conserva los volúmenes; **no usar `down -v` para ensayos de recuperación**, porque elimina los datos. Flyway aplica V2 también a la base de auditoría existente, sin limpiar sus eventos. El Compose principal sigue funcionando por separado.
+Los puertos solo se enlazan a loopback. `docker compose … stop` y `start` conservan bases y colas. `down` también conserva los volúmenes; **no usar `down -v` para ensayos de recuperación**, porque elimina los datos. Flyway aplica V2 y V3 también a la base de auditoría existente, sin limpiar sus eventos. Detener el Compose principal antes del ensayo independiente porque comparte puertos con este modo.
 
 Las consultas pueden devolver 503 mientras arranca el backend. El proceso y el consumo no dependen de ella. Consultar:
 
@@ -73,7 +73,7 @@ Reporte sintético: `019b0000-0000-7000-8000-000000000030`, incidencia `…0020`
 
 El doble permite POST /_fixture/state con la clave técnica y JSON parcial: admin/auditor/coordinator (booleanos), incidentId, status, version y mode (normal, revoked, unavailable, malformed, timeout). POST /_fixture/reset restaura el estado. Estos controles solo existen en el doble; no son API de UrbanPulse. Detener backend-fixture simula caída real del servidor HTTP.
 
-Para utilizar el backend real, configurar AUDIT_SERVICE_KEY con el mismo secreto independiente en ambos procesos y BACKEND_BASE_URL con su origen (por ejemplo http://host.docker.internal:8080 desde Docker Desktop). Usar el token del login real; AUDITOR todavía no está incorporado al catálogo de identidad. Las rutas internas usan DatabaseJwtAuthenticationConverter y ReportAccess. Fuera de desarrollo, usar HTTPS y restringir la red de acceso; la clave técnica no sustituye al token del usuario.
+Para utilizar el backend real, configurar AUDIT_SERVICE_KEY con el mismo secreto independiente en ambos procesos y BACKEND_BASE_URL con su origen (por ejemplo http://host.docker.internal:8080 desde Docker Desktop). Usar el token del login real; AUDITOR es un rol global de consulta, disponible por invitación y en el seed. Las rutas internas usan DatabaseJwtAuthenticationConverter y ReportAccess. Fuera de desarrollo, usar HTTPS y restringir la red de acceso; la clave técnica no sustituye al token del usuario.
 El publicador opcional requiere Python 3 y pika únicamente como herramienta local; no es dependencia del servicio. Preparar un entorno virtual y cargar el `.env` en el proceso mediante el bloque anterior:
 
 ```powershell
@@ -98,7 +98,7 @@ Las rutas generales requieren ADMIN/AUDITOR. El historial admite al titular y a 
 
 ## RabbitMQ, reintentos y recuperación
 
-Exchange directo durable `urbanpulse.audit`, routing key `audit.v1`, cola quorum durable `urbanpulse.audit.v1`. DLX directo durable `urbanpulse.audit.dlx`, routing key `audit.failed`, DLQ quorum `urbanpulse.audit.dlq`. El aprovisionador configura dead-letter-strategy at-least-once y overflow reject-publish. No hay TTL, auto-delete ni limpieza automática. El nodo local único no proporciona redundancia física.
+Exchange directo durable `urbanpulse.audit`, claves `audit.v1` y `audit.v2`, colas quorum durables `urbanpulse.audit.v1` y `urbanpulse.audit.v2`. DLX directo durable `urbanpulse.audit.dlx`, routing key `audit.failed`, DLQ quorum `urbanpulse.audit.dlq`. El aprovisionador configura dead-letter-strategy at-least-once y overflow reject-publish. No hay TTL, auto-delete ni limpieza automática. El nodo local único no proporciona redundancia física.
 
 Dos consumidores, prefetch 1, AUTO ack después de commit. Cuatro intentos de persistencia con pausas 1/2/4 segundos; después rechazo sin requeue hacia DLQ. Inválidos, versiones desconocidas y conflictos se aíslan inmediatamente. Caídas repetidas del proceso están además acotadas por delivery-limit 20 de la política. Un fallo de base nunca transforma un error en éxito. Los mensajes desordenados se almacenan sin revalidar negocio y se ordenan al consultar.
 
@@ -109,7 +109,7 @@ audit-service/.venv/Scripts/python audit-service/scripts/dlq.py inspect
 
 Tras corregir la causa, `dlq.py replay-one` reenvía **un** original con mandatory/confirms y confirma su copia de DLQ solo después. Una interrupción entre ambas confirmaciones puede duplicar; la PK y comparación completa lo resuelven. No reproducir en bucle mensajes incompatibles/conflictivos. Nunca modificar el original para forzar su equivalencia. La herramienta necesita la credencial operativa; el consumidor carece de acceso a DLQ.
 
-Para ensayar recuperación, detener audit-service, publicar un archivo, comprobar cola pendiente y volver a iniciarlo. Para identidad, detener backend-fixture: consultas protegidas devuelven 503 y la ingesta sigue almacenando. Reiniciar rabbitmq conserva mensajes pendientes en el volumen. Detener audit-postgres durante más de la política de reintento envía mensajes a DLQ; restablecerlo y reproducir uno cada vez. No atribuir estos ensayos al backend/Outbox, que todavía no está conectado.
+Para ensayar recuperación, detener audit-service, publicar un archivo, comprobar cola pendiente y volver a iniciarlo. Para identidad, detener backend-fixture: consultas protegidas devuelven 503 y la ingesta sigue almacenando. Reiniciar rabbitmq conserva mensajes pendientes en el volumen. Detener audit-postgres durante más de la política de reintento envía mensajes a DLQ; restablecerlo y reproducir uno cada vez. El ensayo del productor real se ejecuta mediante `integration-e2e.mjs` en el Compose integrado.
 
 ## Pruebas y alcance
 
@@ -117,13 +117,15 @@ Para ensayar recuperación, detener audit-service, publicar un archivo, comproba
 mvn -B -ntp -f audit-service/pom.xml test
 mvn -B -ntp -f audit-service/pom.xml clean verify -Pintegration
 node audit-service/scripts/generate-event-schema.mjs --check
+node audit-service/scripts/generate-event-schema.mjs --v2 --check
+node audit-service/scripts/sync-producer-contract.mjs --check
 node tools/openapi/node_modules/@redocly/cli/bin/cli.js lint docs/api/audit-service/openapi.yaml docs/api/audit-internal/openapi.yaml
 docker compose --env-file audit-service/.env.example -f compose.audit.yaml config --quiet
 ```
 
 La suite integration requiere Docker accesible y descarga postgres:18-alpine/rabbitmq:4.2-management. Usa contenedores descartables propios y no utiliza credenciales del backend. Los tests ordinarios cubren contrato y reintentos; los IT recorren SQL, REST, API, revalidación, permisos efectivos, RabbitMQ, DLQ, commit y reinicio del broker. Los informes reales quedan en target/surefire-reports y target/failsafe-reports; [verificación documentada](docs/verification.md).
 
-Auditoría no contiene clave de firma ni valida JWT. Las consultas protegidas dependen de disponibilidad del backend; no hay caché ni instantánea distribuida. Retención, backups, TLS productivo, dimensionamiento, pruebas cloud, Outbox, migración del historial, dashboard y pruebas E2E quedan pendientes. [Decisiones y segunda entrega](docs/decisions.md).
+Auditoría no contiene clave de firma ni valida JWT. Las consultas protegidas dependen de disponibilidad del backend; no hay caché ni instantánea distribuida. Retención, backups, TLS productivo, dimensionamiento, pruebas cloud y recuperación de datos anteriores al corte quedan pendientes. [Decisiones y segunda entrega](docs/decisions.md).
 
 El contrato interno está documentado en [OpenAPI interno](../docs/api/audit-internal/openapi.yaml). Flyway usa credenciales de migración distintas de audit_writer; V2 revoca concesiones amplias heredadas y concede SELECT/INSERT únicamente en audit_events. El Compose de desarrollo entrega ambas credenciales al proceso de arranque; un despliegue productivo deberá ejecutar migraciones por separado y retirar la credencial elevada del proceso permanente.
 

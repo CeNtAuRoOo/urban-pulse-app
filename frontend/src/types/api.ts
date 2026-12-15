@@ -1,5 +1,5 @@
 export type Role =
-  "CITIZEN" | "ADMIN" | "OPERATOR" | "TECHNICIAN" | "DEPARTMENT_COORDINATOR";
+  "CITIZEN" | "AUDITOR" | "ADMIN" | "OPERATOR" | "TECHNICIAN" | "DEPARTMENT_COORDINATOR";
 export interface Category {
   id: string;
   name: string;

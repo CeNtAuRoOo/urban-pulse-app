@@ -89,7 +89,7 @@ class UrbanAssetControllerIT {
     @Test
     void instalaV1RealSinSemillasYValidaPostgisUuidv7EIndices() throws Exception {
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1");
+                String.class)).containsExactly("1", "2", "3", "4");
         assertThat(jdbc.queryForObject("select current_setting('server_version')", String.class)).startsWith("18.");
         assertThat(jdbc.queryForObject("select postgis_lib_version()", String.class)).startsWith("3.6");
         assertThat(jdbc.queryForObject("select uuidv7()", UUID.class).version()).isEqualTo(7);

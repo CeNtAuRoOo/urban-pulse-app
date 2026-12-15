@@ -474,7 +474,7 @@ export function Pager({ pagination, onPage }: { pagination: Pagination; onPage: 
   return (
     <View style={[styles.row, { justifyContent: "space-between", paddingTop: 16 }]}>
       <Body muted>
-        {pagination.totalItems.toLocaleString("es-ES")} resultados · {pagination.page} /{" "}
+        {pagination.totalItems.toLocaleString("es-ES")} {pagination.totalItems === 1 ? "resultado" : "resultados"} · {pagination.page} /{" "}
         {Math.max(1, pagination.totalPages)}
       </Body>
       <Row>
@@ -593,6 +593,7 @@ export const date = (value?: string | null) =>
 export const roleNames: Record<string, string> = {
   CITIZEN: "Ciudadano",
   ADMIN: "Administrador",
+  AUDITOR: "Auditor",
   OPERATOR: "Operador",
   TECHNICIAN: "Técnico",
   DEPARTMENT_COORDINATOR: "Coordinador departamental",

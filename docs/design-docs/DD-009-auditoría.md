@@ -339,3 +339,7 @@ Se definirán posteriormente los experimentos de carga con k6 para comparar la l
 Hemos optado por trasladar las consultas de historial al microservicio y centralizar la autenticación y autorización en el backend mediante REST restringido. El diseño reserva al backend la publicación de eventos de negocio. La primera entrega usa un publicador de pruebas. Se aplazan el precálculo de estadísticas, la caché, la reconciliación automática y la configuración avanzada de observabilidad y despliegue.
 
 La propuesta queda pendiente de revisión por el equipo y validación por el cliente. Los ADR afectados se actualizarán al aprobar el diseño y las diferencias respecto a la propuesta se documentarán durante el desarrollo. Las comprobaciones ejecutadas, sus resultados y límites se documentan en [verificación](../../audit-service/docs/verification.md). No acreditan la publicación real de negocio ni integración frontend, todavía pendientes.
+
+## Nota de implementación de auditoría · 15/12/2026
+
+Se han implementado productor v2, Outbox, consumo, autorización delegada, AUDITOR, historial por reporte y panel. Tras comparar seis historiales se retiraron los escritores y la consulta locales. V4 retira la tabla antigua y exige confirmación de archivo si contiene filas. Los apartados de contexto y planificación conservan la situación de partida. Esta nota no cambia la autoría ni el estado de validación del diseño. [Decisiones de integración](../../audit-service/docs/integration.md) · [Pruebas](../../audit-service/docs/verification-integration.md).

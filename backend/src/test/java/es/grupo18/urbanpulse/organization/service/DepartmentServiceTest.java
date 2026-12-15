@@ -106,6 +106,9 @@ class DepartmentServiceTest {
     @Mock
     es.grupo18.urbanpulse.identity.repository.UserRepository users;
 
+    @Mock
+    private es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
+
     @InjectMocks
     private DepartmentService departmentService;
 

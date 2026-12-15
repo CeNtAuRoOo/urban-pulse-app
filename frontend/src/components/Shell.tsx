@@ -50,13 +50,16 @@ export function Shell() {
   if (verified && ["/login", "/register", "/verify"].includes(path)) return <Redirect href="/" />;
   if (!verified && path === "/verify") return <AuthLayout />;
   const forbidden =
+    (path === "/audit" && !p.audit) ||
     (["/users", "/staff-invitations", "/categories", "/departments"].includes(path) && !p.admin) ||
     (path === "/incidents/all" && !p.staff);
   const main: NavItem[] = [
     ["/", "Inicio", "home"],
     ["/incidents", "Mis incidencias", "file-text"],
+    ["/reports", "Mis reportes", "clipboard"],
     ...(p.staff ? [["/incidents/all", "Gestión municipal", "briefcase"] as NavItem] : []),
     ["/map", "Mapa provincial", "map"],
+    ...(p.audit ? [["/audit", "Auditoría", "layers"] as NavItem] : []),
     ...(p.staff ? [["/urban-assets", "Activos urbanos", "layers"] as NavItem] : []),
   ];
   const admin: NavItem[] = [
@@ -162,7 +165,7 @@ export function Shell() {
               <View style={{ flex: 1 }}>
                 <Text style={[styles.text, { fontWeight: "600" }]}>{session.user.displayName}</Text>
                 <Text style={[styles.muted, { fontSize: 12 }]}>
-                  {p.staff ? "Espacio municipal" : "Espacio ciudadano"}
+                  {path === "/audit" ? "Auditoría" : p.staff ? "Espacio municipal" : "Espacio ciudadano"}
                 </Text>
               </View>
               <Button secondary icon="log-out" onPress={() => guard.request(() => logout())}>

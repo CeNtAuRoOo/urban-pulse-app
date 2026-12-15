@@ -1,6 +1,6 @@
-# Contrato de acontecimientos v1
+# Contrato de acontecimientos v1 y v2
 
-Estado: decisión de implementación de la primera entrega de DD-009, pendiente de validación del equipo. No acredita publicación desde el backend.
+La primera entrega conserva el formato v1. El [formato v2](event-v2.schema.json) se publica desde el backend integrado. Ambos son decisiones de implementación sujetas a validación de DD-009.
 
 La referencia estructural es [event-v1.schema.json](event-v1.schema.json); este documento completa sus invariantes entre campos. El consumidor aplica ambas mediante `EventContract` y Bean Validation. El esquema se reproduce con `node audit-service/scripts/generate-event-schema.mjs` desde la raíz y se verifica con `--check`. Es JSON UTF-8 de hasta 32768 bytes; se rechazan propiedades desconocidas, claves repetidas, tokens adicionales y conversiones implícitas. No se admiten serialización Java ni cabeceras que seleccionen clases.
 
@@ -22,7 +22,7 @@ Los UUID de referencias son canónicos minúsculos. Los detalles no admiten null
 
 ## Catálogo que ya registra el backend
 
-La columna “actual” significa que existe auditoría local en el monolito; **ninguna de estas acciones se publica todavía en RabbitMQ**.
+«Actual» en esta tabla se refiere al registro local de la primera entrega. La [matriz v2](integration-coverage.md) distingue producción real y acciones reservadas.
 
 | Acción | Recurso | details obligatorios | details opcionales |
 | --- | --- | --- | --- |
@@ -37,7 +37,7 @@ En evidencias se promueve el actual `details.reportId` a la referencia común `r
 
 Las decisiones son `VALIDATE → VALIDATED`, `REJECT → REJECTED`, `REQUEST_INFORMATION → AWAITING_INFORMATION`. reason es obligatorio para las dos últimas y está prohibido para VALIDATE. Las respuestas llevan status REPORTED. Invitaciones requieren scope GLOBAL para OPERATOR/ADMIN/AUDITOR y prohíben departmentId; TECHNICIAN/DEPARTMENT_COORDINATOR requieren scope DEPARTMENT y departmentId. CITIZEN no es invitable. AUDITOR solo se prepara en el contrato y fixtures.
 
-## Catálogo preparado para integración futura
+## Catálogo reservado en v1
 
 | Acción | Recurso | details obligatorios | Opcionales |
 | --- | --- | --- | --- |
@@ -52,7 +52,7 @@ Las decisiones son `VALIDATE → VALIDATED`, `REJECT → REJECTED`, `REQUEST_INF
 | URBAN_ASSET_ASSOCIATED, URBAN_ASSET_DISSOCIATED | INCIDENT | assetId | reason solo en retirada |
 | TECHNICAL_EVIDENCE_CREATED, TECHNICAL_EVIDENCE_DELETED | TECHNICAL_EVIDENCE | — | — |
 
-El backend conserva hechos de reasociación, derivación, asignación, ejecución, supervisión, comentarios y evidencias técnicas. Su publicación sigue pendiente. El [inventario municipal](../../docs/pending.md#integración-municipal-de-auditoría) recoge las referencias y los datos de correlación previstos. El consumidor v1 acepta exclusivamente las acciones y los campos del esquema actual. La proyección externa del historial se limita a los hechos del reporte, la prioridad y las decisiones departamentales. Las transiciones de trabajo se consultan en el historial local.
+El consumidor v1 conserva sus reglas. En v2 se incorporan las transiciones públicas; véase [integración](integration.md).
 
 En REPORT_REASSOCIATED el destino coincide con incidentId y difiere del origen. Se conserva reportId y ambas incidencias aunque se elimine el origen. `incidentId` en la API filtra tanto la columna principal/destino como `details.originIncidentId`; `reportId` mantiene la trazabilidad completa del reporte. No hay FK a dominio. Las evidencias técnicas requieren incidentId y no reportId. Los roles de pertenencia son solo TECHNICIAN/DEPARTMENT_COORDINATOR; los cambios globales solo CITIZEN/OPERATOR/ADMIN/AUDITOR.
 
@@ -69,3 +69,11 @@ v1 es cerrado. Cambiar significado, campos, acciones o nulabilidad requiere una 
 Las listas cerradas excluyen contraseñas, tokens, códigos, HMAC, emails y rutas de almacenamiento. Un esquema no puede detectar un secreto escrito dentro de un motivo libre: el productor autorizado es responsable de sanear esos textos. Los logs del consumidor contienen UUID, resultado, intento y código de fallo, no el cuerpo. La DLQ conserva el original para recuperación y requiere acceso operativo restringido; no es una API ciudadana.
 
 Ejemplos válidos: [alta](examples/report-created.json), [reasociación](examples/reassociation.json). Inválidos: [versión desconocida](examples/invalid-version.json), [campo sensible](examples/invalid-sensitive-field.json). Duplicar el alta exacta debe conservar una fila; cambiar su version manteniendo el UUID debe producir conflicto.
+
+## Publicación v2
+
+Cada cuerpo v2 (máximo 32 768 bytes UTF-8) incluye UUIDv7 de evento, schemaVersion 2, source urbanpulse-backend, acción, tipo e identificador del recurso, occurredAt UTC de precisión máxima microsegundos, requestId UUID de correlación y details cerrado por acción. Actor y referencias siguen el [inventario](integration-coverage.md). No se proporciona summary. Solo la revisión de rechazo o petición de información incluye el motivo público. La identidad del técnico no forma parte del DTO funcional.
+
+La clave audit.v2 dirige a urbanpulse.audit.v2. La versión de la cola debe coincidir con la del cuerpo. La DLQ es común; una reproducción usa la versión original. Las restricciones cruzadas (por ejemplo equipo XOR episodio técnico, coherencia de decisión/estado y destino de reasociación) se validan en EventContract además de la forma del JSON Schema. Modificar primero en Audit Service, ejecutar desde la raíz node audit-service/scripts/generate-event-schema.mjs --v2 y node audit-service/scripts/sync-producer-contract.mjs; CI comprueba ambos con --check. El backend compila por separado. Nunca añadir una acción a v1 para resolver una incompatibilidad.
+
+En v2 los parches de catálogo pueden indicar cambios efectivos mediante nameChanged, descriptionChanged y, en departamentos, codeChanged. Solo se incluye el indicador cuando vale la cadena true. Su ausencia en mensajes anteriores no permite deducir qué campo cambió. Se conserva la compatibilidad de lectura.

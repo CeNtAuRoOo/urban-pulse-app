@@ -30,8 +30,8 @@ export default function () {
     request(
       identity,
       "GET",
-      `/incidents/${identity.incidentId}/duplicate-candidates`,
-      "/incidents/{incidentId}/duplicate-candidates",
+      `/reports/${identity.reportId}/duplicate-candidates`,
+      "/reports/{reportId}/duplicate-candidates",
       "duplicate_candidates",
       (data) => duplicateCandidates(data, identity.incidentId, expectedCandidate)
     );

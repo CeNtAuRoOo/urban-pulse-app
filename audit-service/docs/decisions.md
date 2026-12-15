@@ -24,7 +24,7 @@ Las dos primeras requieren el Bearer original del usuario y `X-UrbanPulse-Servic
 
 El contexto contiene includeIncidentEvents, identifyReporter y, solo si corresponde, visibleReporter (id/displayName). Las etiquetas actuales de destinos históricos se resuelven en una consulta desde associatedAt inclusive, sin HTTP por evento. Máximo 1000 etiquetas; un contexto excesivo se rechaza, no se recorta para autorizar. Ausencia de etiqueta para un evento sintético/histórico conserva el UUID y muestra «Departamento no disponible».
 
-ADMIN habilita auditoría general en el backend actual. El contrato y los dobles prueban también AUDITOR; su incorporación al catálogo y gestión de identidad sigue pendiente. AUDITOR no concede acceso funcional por sí solo. ReportAccess resuelve la titularidad, el acceso global, la coordinación y el trabajo técnico vigente. La vía técnica exige un reporte validado y una asignación individual o de equipo elegible. Al cambiar la composición se vuelve a comprobar el permiso.
+ADMIN y AUDITOR habilitan auditoría general con permisos vigentes revalidados en el backend. AUDITOR no concede acceso funcional por sí solo. ReportAccess resuelve la titularidad, el acceso global, la coordinación y el trabajo técnico vigente. La vía técnica exige un reporte validado y una asignación individual o de equipo elegible. Al cambiar la composición se vuelve a comprobar el permiso.
 
 ## Flujo y fallos
 
@@ -62,6 +62,6 @@ Compose sustituye PostgreSQL de identidad por un doble HTTP Node sin paquetes ad
 
 ## Segunda entrega y validación pendiente
 
-Outbox, Polling Publisher y eventos reales de negocio; cobertura de acciones; gestión AUDITOR; coordinación de seeds; retirada de entidad/repositorio/tabla audit_events e historial del monolito; cambio local de needsArchive y EmailVerificationCleanup; frontend/dashboard/k6 y E2E integrado. Ninguna de estas funcionalidades se acredita por los fixtures.
+[Decisiones de integración](integration.md) y [verificación](verification-integration.md). La V4 del backend retira el registro local. Se exige revisar el archivo de datos previos al corte si la tabla contiene filas.
 
 Equipo/profesor deben validar contrato interno, clave técnica y topología de despliegue, límites operativos, revisión DD-009 y cambios futuros de ADR. TLS productivo, rotación, recursos cloud, backups, retención y carga siguen pendientes. Los resultados ejecutados se registran en [verificación](verification.md).

@@ -87,7 +87,7 @@ public class EventContract {
         if (e == null || !validator.validate(e).isEmpty()) throw invalid();
         if (e.id().version() != 7 || e.id().variant() != 2
                 || !e.occurredAt().equals(e.occurredAt().truncatedTo(ChronoUnit.MICROS))) throw invalid();
-        Rule rule = RULES.get(e.action());
+        Rule rule = (e.schemaVersion() == 1 ? RULES : EventRulesV2.RULES).get(e.action());
         if (rule == null || !rule.resource().equals(e.resourceType())) throw invalid();
         canonicalUuid(e.resourceId());
         if (!e.details().keySet().containsAll(rule.required()) || !rule.allowed().containsAll(e.details().keySet())) throw invalid();
@@ -122,6 +122,32 @@ public class EventContract {
         }
         if (e.resourceType().equals("DEPARTMENT_MEMBERSHIP") && !Set.of("TECHNICIAN", "DEPARTMENT_COORDINATOR").contains(e.details().get("role"))) throw invalid();
         if (e.action().startsWith("USER_ROLE_") && !Set.of("CITIZEN", "OPERATOR", "ADMIN", "AUDITOR").contains(e.details().get("role"))) throw invalid();
+        if (e.schemaVersion() == 2) validateV2(e);
+    }
+
+    private void validateV2(AuditMessage e) {
+        if (e.summary() != null || e.requestId() == null) throw invalid();
+        UUID correlation = canonicalUuid(e.requestId());
+        if (correlation.equals(e.id()) || e.requestId().equals(e.resourceId())
+                || e.details().containsValue(e.requestId())) throw invalid();
+        if (Set.of("ASSIGNMENT", "COMMENT").contains(e.resourceType())
+                && (e.incidentId() == null || e.reportId() != null)) throw invalid();
+        if (Set.of("TEAM", "TEAM_MEMBERSHIP", "DEPARTMENT", "CATEGORY").contains(e.resourceType())
+                && (e.reportId() != null || e.incidentId() != null)) throw invalid();
+        for (String key : Set.of("active", "previousActive")) {
+            if (e.details().containsKey(key) && !Set.of("true", "false").contains(e.details().get(key))) throw invalid();
+        }
+        for (String key : Set.of("nameChanged", "codeChanged", "descriptionChanged")) {
+            if (e.details().containsKey(key) && !"true".equals(e.details().get(key))) throw invalid();
+        }
+        if (e.action().equals("WORK_ASSIGNED") && (e.details().containsKey("teamId")
+                == e.details().containsKey("technicianMembershipId"))) throw invalid();
+        if (e.action().equals("WORK_ENDED") && !Set.of("REASSIGNED", "WITHDRAWN", "RESOLVED")
+                .contains(e.details().get("outcome"))) throw invalid();
+        if (e.action().equals("COMMENT_CREATED") && !Set.of("INTERNAL", "PUBLIC")
+                .contains(e.details().get("visibility"))) throw invalid();
+        if (e.action().equals("INCIDENT_STATUS_CHANGED") && e.details().get("fromStatus").equals(e.details().get("toStatus"))) throw invalid();
+        if (e.action().equals("DEPARTMENT_TRANSFERRED") && e.details().get("fromDepartmentId").equals(e.details().get("toDepartmentId"))) throw invalid();
     }
 
     public static UUID canonicalUuid(String value) {

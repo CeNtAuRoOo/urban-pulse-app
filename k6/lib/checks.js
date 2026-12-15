@@ -53,11 +53,11 @@ export function userProfile(data, actor) {
     data.emailVerified === true &&
     timestamp(data.createdAt) &&
     Array.isArray(data.roles) &&
-    data.roles.every((role) => ["CITIZEN", "OPERATOR", "ADMIN"].includes(role)) &&
+    data.roles.every((role) => ["CITIZEN", "OPERATOR", "ADMIN", "AUDITOR"].includes(role)) &&
     new Set(data.roles).size === data.roles.length &&
     data.roles.includes("CITIZEN") &&
     data.roles.includes(actor.role) &&
-    (actor.role !== "CITIZEN" || !data.roles.some((role) => ["ADMIN", "OPERATOR"].includes(role))) &&
+    (actor.role !== "CITIZEN" || !data.roles.some((role) => ["ADMIN", "OPERATOR", "AUDITOR"].includes(role))) &&
     Array.isArray(data.departmentMemberships) &&
     data.departmentMemberships.every(
       (membership) =>
@@ -130,7 +130,13 @@ export function incident(data, id, owner) {
 }
 
 function historyDetails(type, details) {
-  // IncidentService proyecta claves por evento; un mapa vacío histórico también es válido.
+  if (["DEPARTMENT_REFERRED", "DEPARTMENT_TRANSFERRED"].includes(type)) {
+    return shape(details, ["departmentId", "departmentName"]) && isUuid(details.departmentId) &&
+      text(details.departmentName) && details.departmentName.trim().length > 0;
+  }
+  if (["WORK_ASSIGNED", "IN_PROGRESS", "ASSIGNED_TO_DEPARTMENT", "RESOLVED", "REOPENED", "CLOSED"].includes(type))
+    return shape(details, []);
+  // La proyección admite mapas vacíos de la primera versión.
   if (type === "CREATED" || type === "UPDATED") {
     return (
       shape(details, [], ["version"]) &&
@@ -151,6 +157,24 @@ function historyDetails(type, details) {
     );
   }
   return type === "INFORMATION_RESPONDED" && shape(details, []);
+}
+
+export function reportSummary(item) {
+  return shape(item, ["reportId", "incidentId", ...summaryRequired.slice(1)], summaryOptional) &&
+    isUuid(item.incidentId) && item.reportId !== item.incidentId &&
+    ["REPORTED", "AWAITING_INFORMATION", "VALIDATED", "REJECTED"].includes(item.status) &&
+    summaryValues({ ...item, id: item.reportId });
+}
+
+export function reportDetail(data, id, owner) {
+  const { description, reporter, associatedAt, incidentVersion, incidentStatus, validatedReportCount, assignedDepartment,
+    resolvedAt, closedAt, ...item } = data;
+  return timestamp(associatedAt) && reportSummary(item) && item.reportId === id && text(description) && userSummary(reporter) &&
+    (!owner || reporter.id === owner) && [incidentVersion, validatedReportCount].every(value =>
+      value === undefined || (Number.isSafeInteger(value) && value >= 0)) &&
+    (incidentStatus === undefined || states.includes(incidentStatus) || incidentStatus === "PENDING") &&
+    (assignedDepartment === undefined || department(assignedDepartment)) &&
+    [resolvedAt, closedAt].every(value => value === undefined || timestamp(value));
 }
 
 export function historyItem(item, owner) {
@@ -174,9 +198,9 @@ export function historyItem(item, owner) {
 
 export function outcome(data, id) {
   if (
-    !shape(data, ["incidentId", "status", "informationPending", "latestReview"]) ||
-    !isUuid(data.incidentId) ||
-    data.incidentId !== id ||
+    !shape(data, ["reportId", "status", "informationPending", "latestReview"]) ||
+    !isUuid(data.reportId) ||
+    data.reportId !== id ||
     !states.includes(data.status) ||
     data.informationPending !== (data.status === "AWAITING_INFORMATION")
   )
@@ -196,12 +220,12 @@ export function outcome(data, id) {
 }
 
 export function processingItem(resource, item) {
-  const parent = (value) => isUuid(value.id) && isUuid(value.incidentId);
+  const parent = (value) => isUuid(value.id) && isUuid(resource === "priority-decisions" ? value.incidentId : value.reportId);
   if (resource === "reviews") {
     return (
       shape(item, [
         "id",
-        "incidentId",
+        "reportId",
         "decision",
         "reason",
         "reviewedBy",
@@ -219,7 +243,8 @@ export function processingItem(resource, item) {
   }
   if (resource === "priority-decisions") {
     return (
-      shape(item, ["id", "incidentId", "priority", "source", "justification", "decidedBy", "decidedAt"]) &&
+      shape(item, ["id", "incidentId", "priority", "source", "justification", "decidedBy", "decidedAt"], ["departmentId"]) &&
+      (item.departmentId == null || isUuid(item.departmentId)) &&
       parent(item) &&
       priorities.includes(item.priority) &&
       ["MANUAL", "ASSISTED"].includes(item.source) &&
@@ -230,7 +255,7 @@ export function processingItem(resource, item) {
   }
   return (
     resource === "information-responses" &&
-    shape(item, ["id", "incidentId", "reviewId", "message", "respondedBy", "respondedAt"]) &&
+    shape(item, ["id", "reportId", "reviewId", "message", "respondedBy", "respondedAt"]) &&
     parent(item) &&
     isUuid(item.reviewId) &&
     text(item.message) &&
@@ -245,14 +270,17 @@ export function duplicateCandidates(data, incidentId, expectedId) {
     data.length <= 20 &&
     data.every(
       (item) =>
-        shape(item, ["candidateIncidentId", "score", "reasons"]) &&
+        shape(item, ["candidateIncidentId", "score", "reasons", "distanceMeters", "differenceHours", "nonRejectedCount"]) &&
+        Number.isFinite(item.distanceMeters) && item.distanceMeters >= 0 && item.distanceMeters <= 250 &&
+        Number.isFinite(item.differenceHours) && item.differenceHours >= 0 &&
+        Number.isSafeInteger(item.nonRejectedCount) && item.nonRejectedCount >= 0 &&
         isUuid(item.candidateIncidentId) &&
         item.candidateIncidentId !== incidentId &&
         Number.isFinite(item.score) &&
         item.score >= 0 &&
         item.score <= 1 &&
         Array.isArray(item.reasons) &&
-        item.reasons.every(text)
+        item.reasons.every(reason => ["NEARBY_LOCATION", "CLOSE_IN_TIME", "SAME_CATEGORY", "REPORT_SUPPORT"].includes(reason))
     ) &&
     new Set(data.map((item) => item.candidateIncidentId)).size === data.length &&
     (expectedId === undefined ||

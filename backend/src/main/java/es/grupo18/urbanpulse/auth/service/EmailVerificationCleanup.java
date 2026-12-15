@@ -18,7 +18,7 @@ import es.grupo18.urbanpulse.auth.config.EmailVerificationProperties;
 /**
  * Limpieza limitada por lotes y número de transacciones por barrido.
  *
- * Las cuentas con referencias históricas desde pertenencias, invitaciones o auditoría se conservan íntegramente y se
+ * Las cuentas con referencias históricas desde pertenencias, invitaciones o hechos de dominio se conservan íntegramente y se
  * excluyen antes de limitar el lote. Se revalida la ausencia de referencias bajo bloqueo de usuario; no se borra
  * historia ni se añade CASCADE. Los códigos caducados se limpian por separado.
  *
@@ -36,7 +36,6 @@ public class EmailVerificationCleanup {
             not exists (select 1 from department_memberships m where m.user_id = u.id)
             and not exists (select 1 from staff_invitations i where i.created_by_user_id = u.id
                 or i.redeemed_by_user_id = u.id or i.revoked_by_user_id = u.id)
-            and not exists (select 1 from audit_events a where a.actor_user_id = u.id)
             and not exists (select 1 from reports i where i.reporter_user_id = u.id)
             and not exists (select 1 from attachments a where a.uploaded_by = u.id)
             and not exists (select 1 from incident_comments c where c.author_id = u.id)

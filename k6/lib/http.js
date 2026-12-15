@@ -1,6 +1,6 @@
 import http from "k6/http";
 import { check } from "k6";
-import { baseUrl, timeoutSeconds } from "./config.js";
+import { auditBaseUrl, baseUrl, timeoutSeconds } from "./config.js";
 import { semanticFailures, unexpectedResponses } from "./metrics.js";
 import { header } from "./headers.js";
 export { header } from "./headers.js";
@@ -17,7 +17,7 @@ export function request(
   const tags = { name: `${method} /api/v1${template}`, operation, traffic };
   const response = http.request(
     method,
-    `${baseUrl}/api/v1${path}`,
+    `${operation === "history" ? auditBaseUrl : baseUrl}/api/v1${path}`,
     body === undefined ? null : JSON.stringify(body),
     {
       headers: {

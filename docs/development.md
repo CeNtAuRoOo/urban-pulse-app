@@ -2,25 +2,31 @@
 
 ## 1. Configuración privada
 
-Se necesita Docker Engine/Desktop en ejecución y Docker Compose con `up --wait`. No hace falta instalar Java, Maven o Node en el host para arrancar la aplicación. El único archivo Compose es `compose.yaml`, exclusivamente de desarrollo, con el proyecto `urban-pulse-app`.
+Se necesita Docker Desktop o Engine con Docker Compose compatible con `volume.subpath` y `service_completed_successfully`. Se verificó con Engine 29.9.2 y Compose 5.6.1. El arranque habitual usa [compose.yaml](../compose.yaml), proyecto `urban-pulse-app`. Docker compila y ejecuta el backend y Expo con los montajes de código y las cachés habituales. No hace falta construir un JAR en el host.
 
 Copiar las plantillas **solo si no existen los archivos privados**. Desde la raíz, en PowerShell:
 
 ```powershell
+if (!(Test-Path .env)) { Copy-Item audit-service/.env.example .env }
 if (!(Test-Path backend/.env.development)) { Copy-Item backend/.env.example backend/.env.development }
 if (!(Test-Path frontend/.env)) { Copy-Item frontend/.env.example frontend/.env }
 ```
 
-Completar los valores antes de arrancar. No se utiliza un `.env` en la raíz. `backend/.env.production` pertenece al futuro despliegue y Compose no lo carga; sus marcadores `#####` se completarán al preparar producción.
+Completar los valores antes de arrancar. El `.env` de la raíz aporta las variables de interpolación de Compose. Si ya existe, integrar las variables necesarias sin sobrescribirlo. No copiar `.env.integration.example` al backend ni sustituir sus claves JWT, SMTP o almacenamiento. `backend/.env.production` pertenece al futuro despliegue y Compose no lo carga; sus marcadores `#####` se completarán al preparar producción.
 
 | Archivo                                   | Configuración                                                                                                |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `.env` en la raíz | Copia local de [audit-service/.env.example](../audit-service/.env.example) para credenciales de auditoría, RabbitMQ, CORS y delegación. Excluido de Git. |
 | `backend/.env.example`                    | Plantilla versionada de nombres y comentarios para ambos entornos; no contiene secretos.                     |
 | `backend/.env.development`                | JDBC local, Neon Object Storage de desarrollo, JWT/HMAC, CORS y Mailpit. Privado, cargado por Compose.       |
 | `backend/.env.production`                 | Neon PostgreSQL, Object Storage y SMTP productivos, con sus secretos propios. Privado, fuera de Compose.     |
-| `frontend/.env.example` / `frontend/.env` | Plantilla versionada / configuración privada local del cliente. `EXPO_PUBLIC_API_URL=http://localhost:8080`. |
+| `frontend/.env.example` / `frontend/.env` | Plantilla versionada / configuración privada local del cliente. `EXPO_PUBLIC_API_URL=http://localhost:8080` y `EXPO_PUBLIC_AUDIT_API_URL=http://localhost:8081`. |
 
-Compose fija el JDBC, el usuario y la contraseña del servicio PostgreSQL local. El backend y el cliente se configuran con los archivos privados de la tabla.
+Compose fija la conexión de dominio al PostGIS local y activa el publicador. Mantiene el SMTP, las claves de identidad y las cinco variables S3 de `backend/.env.development`. La conexión y las credenciales de almacenamiento siguen siendo las del entorno privado de desarrollo. No se monta el almacén inactivo del ensayo integrado.
+
+Los valores de ejemplo son públicos y solo sirven en una máquina local aislada. Para personalizarlos, fijar en la raíz contraseñas distintas para migración, escritura, administrador de RabbitMQ, productor y consumidor, y una `AUDIT_SERVICE_KEY` independiente de al menos 32 caracteres. Hacerlo antes del primer arranque. El bootstrap requiere `AUDIT_DB_USER=audit_writer`. No cambiar las contraseñas de un volumen ya inicializado sin coordinar la rotación con las cuentas existentes. La misma clave técnica se inyecta en ambos servidores. En Compose prevalece sobre la que pudiera existir en `backend/.env.development`.
+
+Las direcciones de contenedor se fijan en Compose, incluido `BACKEND_BASE_URL=http://backend:8080`. La dirección del doble HTTP de la plantilla no se usa en desarrollo habitual. El navegador recibe los orígenes públicos de `frontend/.env` sobre los valores por defecto de su plantilla. Para cambiar el origen web usar `CORS_ALLOWED_ORIGINS` del archivo raíz, aplicado a ambas API.
 
 Configurar `MAIL_HOST=mailpit`, `MAIL_PORT=1025`, `MAIL_SMTP_AUTH=false`, `MAIL_STARTTLS=false`, usuario/contraseña SMTP vacíos y un remitente de desarrollo. `CORS_ALLOWED_ORIGINS=http://localhost:8888` autoriza el origen del navegador. La URL pública del frontend apunta al backend publicado, nunca a `http://backend:8080`; `localhost` y `127.0.0.1` son orígenes distintos.
 
@@ -32,24 +38,39 @@ docker run --rm node:24-bookworm-slim node -e "console.log(require('node:crypto'
 
 Completar también `JWT_ISSUER`. No reutilizar claves de tests ni productivas. Neon Object Storage requiere `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `STORAGE_BUCKET` del recurso de desarrollo autorizado. La base SQL local no aísla el bucket: no hacer pruebas mutativas compartidas sin un escenario preparado y autorización. El CI usa dobles S3 y no necesita esas credenciales.
 
-## Arranque desde cero
+## Arranque habitual
 
-Desde la raíz, sobre el proyecto de desarrollo cuyos datos se quieran descartar:
+Desde la raíz, después de preparar las variables:
 
 ```powershell
-docker compose down
+docker compose config --quiet
 docker compose up --build
 ```
 
-PostgreSQL 18 guarda PGDATA bajo `/var/lib/postgresql` en un tmpfs de hasta 512 MiB. Detener el contenedor descarta los datos. Para recuperar toda la aplicación después de detener PostgreSQL, repetir el ciclo completo. Un `up` sobre servicios que siguen activos conserva los datos. Las cachés Maven y Node sobreviven a `down`. Un volumen SQL de la configuración anterior queda desconectado. Su checksum de V1 es anterior al reordenamiento del bloque provincial y reutilizarlo requiere una transición independiente.
+Para trabajar en segundo plano, usar `docker compose up -d --build`. El backend espera a PostGIS y Mailpit. Puede iniciar y guardar operaciones aunque RabbitMQ o Audit Service estén caídos. El publicador vuelve a intentar la entrega. El historial y el panel dependen de la API de auditoría y pueden mostrar datos atrasados mientras haya pendientes.
 
-El backend espera a PostgreSQL y ejecuta Flyway. El auxiliar comprueba el éxito de V1 y la presencia de la tabla de asignaciones durante un plazo acotado. Aplica el [SQL de desarrollo](../backend/dev/database/seed.sql) con psql y rollback ante error. Una marca confirmada en esa misma transacción permite repetir el arranque del auxiliar. El frontend espera su salida correcta. El auxiliar conecta al DNS interno fijo y el SQL exige la marca del servidor de desarrollo.
+El auxiliar `db-seed` espera a Flyway V4 y aplica el [SQL de desarrollo](../backend/dev/database/seed.sql) en una transacción. El marcador `dev_seed_completed` impide cargar dos veces. Expo espera a que termine el seed. La publicación inicial de 11.572 mensajes es asíncrona. Consultar antes de comparar el historial completo.
+
+### Persistencia y reinicio
+
+`dev-data-init` prepara tres directorios de un volumen Docker **por proyecto**. PostGIS monta únicamente `domain`, PostgreSQL de auditoría monta `audit` y RabbitMQ monta `rabbit`. Los procesos no comparten sus directorios de datos. El volumen sustituye al tmpfs anterior. Antes de abandonar un contenedor antiguo en uso, conservar su información temporal si fuera necesaria.
+
+```powershell
+docker compose stop
+docker compose up -d
+```
+
+Detener o recrear un contenedor conserva el estado. Evitar el borrado parcial de directorios, el vaciado de una sola base o la restauración de copias de momentos distintos. El seed usa UUID deterministas y fechas relativas. Para obtener un conjunto limpio sin borrar el anterior, detener la pila y usar `docker compose -p urban-pulse-nuevo up -d --build`. Conservar el mismo `-p` al consultar o detener ese proyecto. Usar proyectos distintos para los dos modos de ensayo y dejar libres los puertos compartidos.
 
 ## Comprobar el arranque
 
 ```powershell
 docker compose ps -a
-docker compose logs db-seed
+docker compose logs db-seed rabbit-init
+docker compose exec postgres psql -U urbanpulse -d urban-pulse -c "SELECT state, count(*) FROM audit_outbox GROUP BY state"
+docker compose exec rabbitmq rabbitmqctl list_queues -p urbanpulse name messages consumers
+Invoke-RestMethod http://localhost:8081/actuator/health/ingestion
+Invoke-RestMethod http://localhost:8081/actuator/health/queries
 docker compose exec postgres psql -U urbanpulse -d urban-pulse -c "SELECT version, success FROM flyway_schema_history"
 docker compose exec postgres psql -U urbanpulse -d urban-pulse -c "SELECT status, count(*) FROM incidents GROUP BY status"
 ```
@@ -64,11 +85,11 @@ Remove-Variable login
 
 Mailpit recibe SMTP en el puerto 1025 y muestra los correos en `http://localhost:9999`. Las cuentas de pruebas de frontend mantienen sus UUID y sus pertenencias. Los expedientes de referencia de rendimiento se describen en [fixtures k6](../k6/fixtures/README.md).
 
-## Auditoría independiente
+## Auditoría en desarrollo y modos de ensayo
 
-El [Compose de Auditoría](../compose.audit.yaml) publica la API en 8081, el doble HTTP en 8082, PostgreSQL en 5433 y RabbitMQ en 5673 con consola en 15673. Usa volúmenes propios. El Compose municipal mantiene la API en 8080 y PostgreSQL en 5432. El seed municipal carga datos locales y el publicador de pruebas envía mensajes sintéticos por separado. [Arranque y pruebas](../audit-service/README.md).
+Acceder a Auditoría con `demo.auditor@urbanpulse.test` o `demo.admin@urbanpulse.test`, contraseña local `demo-password`. La API pública de auditoría escucha en 8081, su base en 5433 y RabbitMQ en 5673 con consola en 15673. Los puertos se enlazan a loopback. El aprovisionador crea las colas v1, v2 y de mensajes fallidos. La firma JWT permanece en el backend.
 
-Para probar la delegación real, configura la misma `AUDIT_SERVICE_KEY` temporal en los dos servicios y apunta `BACKEND_BASE_URL` al backend desde la red de Auditoría. La firma JWT permanece en el backend. El [workflow de Auditoría](../.github/workflows/audit-service.yml) ejecuta las pruebas de PostgreSQL y RabbitMQ, comprueba el esquema de eventos y los contratos REST y valida el Compose y la imagen. La [CI principal](../.github/workflows/ci.yml) prueba el adaptador interno con PostgreSQL.
+El [modo independiente](../compose.audit.yaml) usa un doble HTTP y el [ensayo integrado](../compose.audit-integration.yaml) usa un JAR y almacenamiento inactivo. Los [comandos y límites de ambos](../audit-service/docs/integration.md) se mantienen para pruebas específicas. No son necesarios para el arranque habitual.
 
 ## Verificación del backend
 
@@ -121,6 +142,7 @@ La [CI del proyecto](../.github/workflows/ci.yml) define los cuatro trabajos. Lo
 
 (cd tools/openapi && npm ci)
 npm --prefix tools/openapi run check
+cp audit-service/.env.example .env
 cp backend/.env.example backend/.env.development
 cp frontend/.env.example frontend/.env
 docker compose config --quiet
@@ -174,3 +196,7 @@ Estos resultados del backend corresponden al cierre del contrato 0.9.0. La verif
 ProcessingMigrationPostgresIT contrasta filas, versiones, fechas y geografía al volver a ejecutar Flyway sobre la V1 ya poblada. DevelopmentSeedPostgresIT ejecuta dos veces el SQL de desarrollo y compara la población, los destinatarios y el historial. ProcessingPostgresIT ejercita órdenes concurrentes sobre PostgreSQL, la reversión de transacciones, permisos y respuestas HTTP. Para las transferencias de fotografías se sustituye el almacén por un doble local.
 
 MapPerformancePostgresIT comprueba cardinalidades y planes con datos sintéticos. El tiempo que indica EXPLAIN ANALYZE corresponde a la consulta en esa base. Para fijar un SLO de servicio se necesita medir la operación completa, con volumen, percentiles, periodo y tasa de errores acordados. Las pruebas offline de k6 comprueban los scripts, mientras que la compatibilidad de los escenarios en línea requiere adaptar el cliente al contrato de reportes.
+
+## Verificación de auditoría
+
+Consultar los [ensayos de arranque, caída y recuperación](../audit-service/docs/verification-integration.md) y el [procedimiento de archivo](../audit-service/docs/integration.md) si se reutiliza una base con auditoría anterior a V4. No editar V1 ni activar la confirmación de archivo por defecto.

@@ -1,4 +1,4 @@
-import { API_URL } from "../config/api";
+import { API_URL, AUDIT_API_URL } from "../config/api";
 
 export type Query = Record<string, string | number | boolean | undefined>;
 export interface ApiResponse<T> {
@@ -36,6 +36,7 @@ export class ApiError extends Error {
   }
 }
 export interface RequestOptions {
+  service?: "business" | "audit";
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   query?: Query;
@@ -48,7 +49,10 @@ export async function request<T>(
   options: RequestOptions = {},
   token?: string
 ): Promise<ApiResponse<T>> {
-  const url = new URL(`${API_URL}${path}`);
+  const audit = options.service === "audit";
+  if (audit && ((options.method && options.method !== "GET") || options.body !== undefined))
+    throw new Error("Auditoría solo permite consultas.");
+  const url = new URL(`${audit ? AUDIT_API_URL : API_URL}${path}`);
   Object.entries(options.query || {}).forEach(([key, value]) => {
     if (value !== undefined && value !== "") url.searchParams.set(key, String(value));
   });

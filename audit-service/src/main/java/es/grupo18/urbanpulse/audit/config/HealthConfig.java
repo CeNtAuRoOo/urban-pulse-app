@@ -24,10 +24,13 @@ public class HealthConfig {
     @Bean
     public HealthIndicator consumer(RabbitListenerEndpointRegistry registry) {
         return () -> {
-            var container = registry.getListenerContainer("auditConsumer");
-            boolean running = container instanceof SimpleMessageListenerContainer simple && simple.isRunning()
-                && simple.getActiveConsumerCount() > 0;
-            return running ? Health.up().build() : Health.down().build();
+            for (String id : java.util.List.of("auditConsumer", "auditConsumerV2")) {
+                if (!(registry.getListenerContainer(id) instanceof SimpleMessageListenerContainer listener)
+                        || !listener.isRunning() || listener.getActiveConsumerCount() == 0) {
+                    return Health.down().build();
+                }
+            }
+            return Health.up().build();
         };
     }
     private Health check(NamedParameterJdbcTemplate jdbc, String query) {

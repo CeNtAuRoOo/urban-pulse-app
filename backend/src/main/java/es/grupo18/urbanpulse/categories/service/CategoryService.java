@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.categories.service;
 
+import es.grupo18.urbanpulse.audit.outbox.CatalogChanges;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,12 +26,17 @@ public class CategoryService {
 
     private final CategoryRepository repository;
 
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
+
     /**
      * Configura el acceso transaccional al catálogo.
      *
+     * @param recorder registro transaccional de cambios
      * @param repository repositorio con unicidad y bloqueo de escritura
      */
-    public CategoryService(CategoryRepository repository) {
+    public CategoryService(CategoryRepository repository,
+            es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
+        this.recorder = recorder;
         this.repository = repository;
     }
 
@@ -69,7 +75,11 @@ public class CategoryService {
         String name = normalizeName(request.name());
         validateDescription(request.description());
         assertUnique(name, null);
-        return persist(new Category(name, request.description(), request.active() == null || request.active()));
+        var category = new Category(name, request.description(), request.active() == null || request.active());
+        var result = persist(category);
+        recorder.record("CATEGORY_CREATED", "CATEGORY", result.id(), recorder.currentActor(), null, null,
+                java.time.Instant.now(), java.util.Map.of("active", String.valueOf(result.active())));
+        return result;
     }
 
     /**
@@ -91,6 +101,7 @@ public class CategoryService {
         validateDescription(request.description());
         String requestedName = request.name() == null ? null : normalizeName(request.name());
         Category category = repository.findForUpdate(id).orElseThrow(CategoryNotFoundException::new);
+        var before = toResponse(category);
         if (requestedName != null) {
             assertUnique(requestedName, id);
             category.setName(requestedName);
@@ -101,7 +112,13 @@ public class CategoryService {
         if (request.active() != null) {
             category.setActive(request.active());
         }
-        return persist(category);
+        var result = persist(category);
+        if (!result.equals(before)) {
+            recorder.record("CATEGORY_UPDATED", "CATEGORY", id, recorder.currentActor(), null, null, java.time.Instant.now(),
+                    CatalogChanges.details(before.active(), result.active(), !before.name().equals(result.name()),
+                            false, !java.util.Objects.equals(before.description(), result.description())));
+        }
+        return result;
     }
 
     /**

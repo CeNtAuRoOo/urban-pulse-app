@@ -93,10 +93,10 @@ class DepartmentPostgresIT {
     static void initialSchemaStartsWithoutDepartments(@Autowired JdbcTemplate jdbc) {
         assertThat(jdbc.queryForObject("select count(*) from departments", Integer.class)).isZero();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1");
+                String.class)).containsExactly("1", "2", "3", "4");
         assertThat(jdbc.queryForList("select table_name from information_schema.tables where table_schema='public'",
                 String.class)).contains("users", "roles", "user_roles", "email_verifications", "departments",
-                        "department_memberships", "staff_invitations", "audit_events");
+                        "department_memberships", "staff_invitations", "audit_outbox");
     }
 
     @Test
@@ -116,6 +116,16 @@ class DepartmentPostgresIT {
         String location = result.getResponse().getHeader("Location");
         mvc.perform(patch(location).header("Authorization", bearer).contentType(APPLICATION_JSON)
                 .content("{\"active\":false}")).andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
+        for (int repeat = 0; repeat < 2; repeat++) {
+            mvc.perform(patch(location).header("Authorization", bearer).contentType(APPLICATION_JSON)
+                    .content("{\"description\":\"Texto no transportable\"}")).andExpect(status().isOk());
+        }
+        assertThat(jdbc.queryForList("""
+                select payload from audit_outbox where payload::jsonb->>'actorUserId'=?
+                  and payload::jsonb->>'action'='DEPARTMENT_UPDATED'
+                  and payload::jsonb->'details'->>'descriptionChanged'='true'
+                """, String.class, token.user().id().toString())).singleElement()
+                .satisfies(bodyText -> assertThat(bodyText).doesNotContain("Texto no transportable", "nameChanged"));
         jdbc.update("delete from user_roles where user_id=? and role_code='ADMIN'", token.user().id());
         mvc.perform(patch(location).header("Authorization", bearer).contentType(APPLICATION_JSON)
                 .content("{\"active\":true}")).andExpect(status().isForbidden());
@@ -165,7 +175,7 @@ class DepartmentPostgresIT {
     @Test
     void migratesInitialSchemaAndRoundTripsLifecycle() {
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isOne();
+                .isEqualTo(4);
         assertThat(jdbc.queryForObject(
                 "select count(*) from departments where id in ('0199f6de-0001-7000-8000-000000000001', '0199f6de-0002-7000-8000-000000000002', '0199f6de-0003-7000-8000-000000000003')",
                 Integer.class)).isZero();
