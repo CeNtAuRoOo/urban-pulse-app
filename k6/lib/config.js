@@ -1,4 +1,4 @@
-import { isUuid, states } from "./contracts.js";
+import { isUuid } from "./contracts.js";
 export { isUuid, states } from "./contracts.js";
 
 export function number(name, fallback, min, max, integer = true) {
@@ -55,6 +55,11 @@ if (
   );
 }
 
+// No se propaga el Bearer a un origen arbitrario. En remoto solo se admite el mismo proxy autorizado.
+export const auditBaseUrl = __ENV.AUDIT_BASE_URL ?? (local ? "http://127.0.0.1:8081" : baseUrl);
+if (auditBaseUrl !== baseUrl && (!local || !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):[1-9]\d{0,4}$/i.test(auditBaseUrl)
+    || Number(auditBaseUrl.split(":").pop()) > 65535)) throw new Error("AUDIT_BASE_URL debe ser local o el mismo proxy autorizado.");
+
 export const timeoutSeconds = number("HTTP_TIMEOUT_SECONDS", 10, 1, 30);
 export const page = number("PAGE", 1, 1, 10000);
 export const pageSize = number("PAGE_SIZE", 20, 1, 100);
@@ -69,20 +74,8 @@ export function query(parameters) {
 }
 
 export function staffQuery() {
-  const status = choice("INCIDENT_STATUS", "REPORTED", states);
-  // Los valores se contrastan con el enum del backend; no se aceptan filtros futuros.
-  const priority =
-    __ENV.INCIDENT_PRIORITY !== undefined
-      ? choice("INCIDENT_PRIORITY", "", ["LOW", "MEDIUM", "HIGH", "CRITICAL"])
-      : undefined;
-  return query({
-    page,
-    pageSize,
-    status,
-    categoryId: uuid("CATEGORY_ID", false),
-    priority,
-    sort: choice("INCIDENT_SORT", "priority,desc", ["priority,asc", "priority,desc"]),
-  });
+  const status = choice("REPORT_STATUS", "REPORTED", ["REPORTED", "AWAITING_INFORMATION", "VALIDATED", "REJECTED"]);
+  return query({ page, pageSize, status });
 }
 
 export function mapQuery() {

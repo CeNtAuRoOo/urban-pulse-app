@@ -23,6 +23,12 @@ CheckHttp '/api/v1/audit-events' 403 'fixture-citizen'
 CheckHttp '/api/v1/audit-events' 401 'fixture-invalid'
 CheckHttp '/api/v1/reports/019b0000-0000-7000-8000-000000000030/history' 200 'fixture-citizen'
 CheckHttp '/api/v1/reports/019b0000-0000-7000-8000-000000000030/history' 404 'fixture-auditor'
+$queues = Compose exec -T rabbitmq rabbitmqctl list_queues -p $env:RABBITMQ_VHOST name messages consumers
+foreach ($queue in 'urbanpulse.audit.v1','urbanpulse.audit.v2','urbanpulse.audit.dlq') {
+    $row = $queues | Where-Object { ($_ -split '\s+')[0] -eq $queue }
+    if (-not $row) { throw "Falta la cola $queue" }
+    Write-Output $row
+}
 foreach ($group in 'liveness','queries','ingestion') { CheckHttp "/actuator/health/$group" 200 }
 
 Compose stop backend-fixture

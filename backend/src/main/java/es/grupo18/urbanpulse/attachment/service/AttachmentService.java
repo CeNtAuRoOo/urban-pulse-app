@@ -20,8 +20,6 @@ import es.grupo18.urbanpulse.attachment.dto.AttachmentDTO;
 import es.grupo18.urbanpulse.attachment.mappers.AttachmentMapper;
 import es.grupo18.urbanpulse.attachment.model.Attachment;
 import es.grupo18.urbanpulse.attachment.repository.AttachmentRepository;
-import es.grupo18.urbanpulse.audit.model.AuditEvent;
-import es.grupo18.urbanpulse.audit.repository.AuditEventRepository;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.incidents.service.IncidentAccess;
 import es.grupo18.urbanpulse.reports.model.Report;
@@ -44,7 +42,7 @@ public class AttachmentService {
     private final ImageSanitizer imageSanitizer;
     private final AttachmentMapper mapper;
     private final TransactionTemplate transactionTemplate;
-    private final AuditEventRepository audit;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /**
      * Sanea y sube fuera de SQL; revalida y bloquea usuario → reporte para confirmar. Suspende cualquier transacción
@@ -231,9 +229,9 @@ public class AttachmentService {
      */
     private void record(User actor, Attachment attachment, String action) {
 
-        audit.saveAndFlush(new AuditEvent(actor, action, "ATTACHMENT", attachment.getId().toString(),
-                Map.of("reportId", attachment.getReportId().toString()),
-                attachment.getDeletedAt() == null ? attachment.getCreatedAt() : attachment.getDeletedAt()));
+        recorder.record(action,"ATTACHMENT",attachment.getId(),actor.getId(),attachment.getReportId(),
+                attachment.getReport().getIncident().getId(),
+                attachment.getDeletedAt() == null ? attachment.getCreatedAt() : attachment.getDeletedAt(),Map.of());
     }
 
     /**

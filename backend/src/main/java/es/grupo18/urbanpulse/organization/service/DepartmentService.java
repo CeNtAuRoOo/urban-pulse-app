@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.organization.service;
 
+import es.grupo18.urbanpulse.audit.outbox.CatalogChanges;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -28,13 +29,18 @@ public class DepartmentService {
     private final DepartmentRepository departmentRepository;
     private final UserRepository users;
 
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
+
     /**
      * Configura la persistencia compartida con Invitaciones.
      *
+     * @param recorder registro transaccional de cambios
      * @param users                bloqueo transaccional de organización
      * @param departmentRepository repositorio único de departamentos
      */
-    public DepartmentService(DepartmentRepository departmentRepository, UserRepository users) {
+    public DepartmentService(DepartmentRepository departmentRepository, UserRepository users,
+            es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
+        this.recorder = recorder;
         this.users = users;
         this.departmentRepository = departmentRepository;
     }
@@ -75,7 +81,10 @@ public class DepartmentService {
         assertUnique(fields.name(), fields.code(), null);
 
         Department department = new Department(fields, request.active() == null || request.active());
-        return persist(department);
+        var result = persist(department);
+        recorder.record("DEPARTMENT_CREATED", "DEPARTMENT", result.id(), recorder.currentActor(), null, null,
+                department.getUpdatedAt(), java.util.Map.of("active", String.valueOf(result.active())));
+        return result;
     }
 
     /**
@@ -95,6 +104,7 @@ public class DepartmentService {
         }
         Department department = departmentRepository.findForUpdate(id)
                 .orElseThrow(() -> new DepartmentNotFoundException(id));
+        var before = toResponse(department);
         var fields = fields(Objects.requireNonNullElse(request.name(), department.getName()),
                 Objects.requireNonNullElse(request.code(), department.getCode()),
                 request.description() == null ? department.getDescription() : request.description());
@@ -110,7 +120,13 @@ public class DepartmentService {
             }
             department.setActive(request.active());
         }
-        return persist(department);
+        var result = persist(department);
+        if (!result.equals(before)) {
+            recorder.record("DEPARTMENT_UPDATED", "DEPARTMENT", id, recorder.currentActor(), null, null, department.getUpdatedAt(),
+                    CatalogChanges.details(before.active(), result.active(), !before.name().equals(result.name()),
+                            !before.code().equals(result.code()), !java.util.Objects.equals(before.description(), result.description())));
+        }
+        return result;
     }
 
     /**

@@ -21,7 +21,7 @@ class WorkEvidenceServiceTest {
     private final ObjectStorageService storage = mock(ObjectStorageService.class);
     private final JdbcClient sql = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
     private final WorkEvidenceService service = new WorkEvidenceService(sql, null, null, null, storage, null,
-            Clock.systemUTC(), mock(PlatformTransactionManager.class));
+            Clock.systemUTC(), mock(PlatformTransactionManager.class), mock(es.grupo18.urbanpulse.audit.outbox.AuditRecorder.class));
     private final String key = "work/" + UUID.randomUUID();
 
     /** Ni una lectura posterior vacía ni un fallo de verificación acreditan rollback. */

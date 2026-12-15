@@ -57,6 +57,9 @@ class DepartmentMembershipServiceTest {
     @Mock
     private java.time.Clock clock;
 
+    @Mock
+    private es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
+
     @InjectMocks
     private DepartmentMembershipService service;
 

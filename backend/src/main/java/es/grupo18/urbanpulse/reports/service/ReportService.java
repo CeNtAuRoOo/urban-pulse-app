@@ -19,8 +19,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import es.grupo18.urbanpulse.audit.model.AuditEvent;
-import es.grupo18.urbanpulse.audit.repository.AuditEventRepository;
 import es.grupo18.urbanpulse.categories.dto.CategoryResponse;
 import es.grupo18.urbanpulse.categories.model.Category;
 import es.grupo18.urbanpulse.categories.repository.CategoryRepository;
@@ -36,8 +34,6 @@ import es.grupo18.urbanpulse.incidents.service.IncidentAccess;
 import es.grupo18.urbanpulse.organization.dto.DepartmentSummaryDTO;
 import es.grupo18.urbanpulse.reports.api.ReportETags;
 import es.grupo18.urbanpulse.reports.dto.CreateReportRequest;
-import es.grupo18.urbanpulse.reports.dto.HistoryEventDTO;
-import es.grupo18.urbanpulse.reports.dto.HistoryPageDTO;
 import es.grupo18.urbanpulse.reports.dto.ReportDTO;
 import es.grupo18.urbanpulse.reports.dto.ReportPageDTO;
 import es.grupo18.urbanpulse.reports.dto.ReportSummaryDTO;
@@ -45,7 +41,6 @@ import es.grupo18.urbanpulse.reports.dto.UpdateReportRequest;
 import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.repository.ReportRepository;
-import es.grupo18.urbanpulse.reports.repository.TrackingRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
@@ -64,8 +59,7 @@ public class ReportService {
     private final ReportAccess access;
     private final IncidentAccess incidentAccess;
     private final CategoryRepository categories;
-    private final AuditEventRepository audit;
-    private final TrackingRepository tracking;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
     private final Clock clock;
     private final JsonMapper mapper;
     private final jakarta.persistence.EntityManager entities;
@@ -78,22 +72,21 @@ public class ReportService {
      * @param access         autorización por titularidad y ámbito
      * @param incidentAccess validación de la cuenta y de su competencia municipal
      * @param categories     clasificación vigente
-     * @param tracking       selección SQL de hechos comunicables
-     * @param audit          registro transaccional de los hechos del reporte
+     * @param recorder       Outbox transaccional
      * @param clock          reloj de negocio inyectado
      * @param mapper         serialización de la proyección que determina la ETag
      * @param entities       contexto de persistencia del agregado bloqueado
      */
     public ReportService(IncidentRepository incidents, ReportRepository reports, ReportAccess access,
-            IncidentAccess incidentAccess, CategoryRepository categories, AuditEventRepository audit,
-            TrackingRepository tracking, Clock clock, JsonMapper mapper, jakarta.persistence.EntityManager entities) {
+            IncidentAccess incidentAccess, CategoryRepository categories, Clock clock, JsonMapper mapper,
+            jakarta.persistence.EntityManager entities,
+            es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
+        this.recorder = recorder;
         this.incidents = incidents;
         this.reports = reports;
         this.access = access;
         this.incidentAccess = incidentAccess;
         this.categories = categories;
-        this.audit = audit;
-        this.tracking = tracking;
         this.clock = clock;
         this.mapper = mapper;
         this.entities = entities;
@@ -119,6 +112,11 @@ public class ReportService {
         var incident = incidents.save(new Incident(activeCategory(request.categoryId()), location, at));
         Report report = new Report(reporter, request.title(), request.description(), incident, location, at);
         reports.saveAndFlush(report);
+        var creation = new java.util.HashMap<String,String>();
+        creation.put("version", Long.toString(incident.getVersion()));
+        if (incident.getCategory() != null) creation.put("categoryId", incident.getCategory().getId().toString());
+        recorder.record("INCIDENT_CREATED", "INCIDENT", incident.getId(), actor, null, incident.getId(),
+                incident.getCreatedAt(), creation);
         record(reporter, report, "REPORT_CREATED", report.getCreatedAt());
         return detail(report, reporter);
     }
@@ -176,6 +174,7 @@ public class ReportService {
         }
         var parent = report.getIncident();
         Category category = parent.getCategory();
+        UUID previousCategoryId = category == null ? null : category.getId();
         boolean classificationChanged = false;
         if (request.categoryPresent()) {
             if (!editableCategory(report)) {
@@ -200,6 +199,13 @@ public class ReportService {
                 throw stale();
             }
             record(user, report, "REPORT_UPDATED", at);
+            if (classificationChanged) {
+                var classification = new java.util.HashMap<String,String>();
+                classification.put("version",Long.toString(parent.getVersion()));
+                if (previousCategoryId != null) classification.put("previousCategoryId",previousCategoryId.toString());
+                if (category != null) classification.put("categoryId",category.getId().toString());
+                recorder.record("INCIDENT_CLASSIFIED","INCIDENT",parent.getId(),actor,null,parent.getId(),at,classification);
+            }
         }
         return detail(report, user);
     }
@@ -269,55 +275,6 @@ public class ReportService {
     public ReportPageDTO mine(UUID actor, long tokenVersion, int page, int pageSize) {
         account(actor, tokenVersion, false);
         return search(actor, page, pageSize, null, null, null, null);
-    }
-
-    /**
-     * Proyecta únicamente eventos públicos del recurso exacto, paginados en SQL.
-     *
-     * @param actor        sujeto JWT
-     * @param tokenVersion versión JWT
-     * @param id           reporte autorizado
-     * @param page         página desde 1
-     * @param pageSize     máximo 100
-     * @return historial ocurrido ASC, UUID ASC; nunca detalles arbitrarios de auditoría
-     */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public HistoryPageDTO history(UUID actor, long tokenVersion, UUID id, int page, int pageSize) {
-        User user = account(actor, tokenVersion, false);
-        Report report = visible(user, id);
-        UUID reporterId = ReportAccess.canIdentifyReporter(user, report) ? report.getReporter().getId() : null;
-        PageMetadata.validate(page, pageSize);
-        if (report.getStatus() != ReportStatus.VALIDATED) {
-            var events = audit.reportHistory(id.toString(), null, report.getAssociatedAt(),
-                    PageRequest.of(page - 1, pageSize, Sort.by("occurredAt", "id")));
-            return new HistoryPageDTO(events.map(event -> historyEvent(event, reporterId)).getContent(),
-                    metadata(events));
-        }
-        var keys = tracking.tracking(id.toString(), report.getIncident().getId(), report.getAssociatedAt(),
-                PageRequest.of(page - 1, pageSize));
-        var byId = new java.util.HashMap<UUID, AuditEvent>();
-        var auditIds = keys.stream().filter(k -> "AUDIT".equals(k.getKind())).map(k -> k.getId()).toList();
-        if (!auditIds.isEmpty())
-            audit.findByIdIn(auditIds).forEach(e -> byId.put(e.getId(), e));
-        var events = keys.map(k -> {
-            if ("AUDIT".equals(k.getKind()))
-                return historyEvent(byId.get(k.getId()), reporterId);
-            String summary = switch (k.getKind()) {
-            case "DEPARTMENT_REFERRED" -> "Incidencia derivada.";
-            case "DEPARTMENT_TRANSFERRED" -> "Incidencia transferida.";
-            case "WORK_ASSIGNED" -> "Trabajo asignado.";
-            case "IN_PROGRESS" -> "Trabajo en curso.";
-            case "ASSIGNED_TO_DEPARTMENT" -> "Incidencia pendiente de asignación de trabajo.";
-            case "RESOLVED" -> "Incidencia resuelta.";
-            case "REOPENED" -> "Incidencia reabierta.";
-            case "CLOSED" -> "Incidencia cerrada.";
-            default -> throw new IllegalStateException("Tipo de seguimiento desconocido.");
-            };
-            var details = k.getDepartmentId() == null ? Map.<String, String>of()
-                    : Map.of("departmentId", k.getDepartmentId().toString(), "departmentName", k.getDepartmentName());
-            return new HistoryEventDTO(k.getId(), k.getKind(), k.getOccurredAt(), null, summary, details);
-        });
-        return new HistoryPageDTO(events.getContent(), metadata(keys));
     }
 
     /**
@@ -427,67 +384,8 @@ public class ReportService {
      */
     private void record(User actor, Report report, String action, Instant at) {
 
-        audit.saveAndFlush(new AuditEvent(actor, action, RESOURCE, report.getId().toString(),
-                Map.of("version", Long.toString(report.getVersion())), at));
-    }
-
-    /**
-     * Construye un texto estable y una lista cerrada de detalles; nunca devuelve el mapa de auditoría.
-     *
-     * @param event      evento filtrado previamente por recurso y lista permitida de acciones
-     * @param reporterId informante original obtenido una vez al autorizar el reporte
-     * @return proyección pública con versión opcional e identidad solo del informante; no depende de roles, nombre ni
-     *         actividad posteriores al evento
-     */
-    private HistoryEventDTO historyEvent(AuditEvent event, UUID reporterId) {
-        if ("REPORT_REVIEWED".equals(event.getAction())) {
-            String decision = event.getDetails().get("decision");
-            String description = switch (decision == null ? "" : decision) {
-            case "VALIDATE" -> "Reporte validado.";
-            case "REJECT" -> "Reporte rechazado.";
-            case "REQUEST_INFORMATION" -> "Información adicional solicitada.";
-            default -> "Reporte revisado.";
-            };
-            Map<String, String> details = new java.util.HashMap<>();
-            if (decision != null && List.of("VALIDATE", "REJECT", "REQUEST_INFORMATION").contains(decision)) {
-                details.put("decision", decision);
-                if (!"VALIDATE".equals(decision) && event.getDetails().get("reason") != null) {
-                    details.put("reason", event.getDetails().get("reason"));
-                }
-            }
-            return new HistoryEventDTO(event.getId(), "REVIEWED", event.getOccurredAt(), null, description, details);
-        }
-        if ("INCIDENT_PRIORITY_CHANGED".equals(event.getAction())) {
-            String priority = event.getDetails().get("priority");
-            Map<String, String> details = priority != null
-                    && List.of("LOW", "MEDIUM", "HIGH", "CRITICAL").contains(priority) ? Map.of("priority", priority)
-                            : Map.of();
-            return new HistoryEventDTO(event.getId(), "PRIORITY_CHANGED", event.getOccurredAt(), null,
-                    "Prioridad de la incidencia actualizada.", details);
-        }
-        if ("REPORT_INFORMATION_RESPONDED".equals(event.getAction())) {
-            return new HistoryEventDTO(event.getId(), "INFORMATION_RESPONDED", event.getOccurredAt(),
-                    reporterActor(event, reporterId), "Información adicional recibida.", Map.of());
-        }
-        boolean created = "REPORT_CREATED".equals(event.getAction());
-        String version = event.getDetails().get("version");
-        Map<String, String> details = version != null && version.matches("[0-9]{1,19}") ? Map.of("version", version)
-                : Map.of();
-        return new HistoryEventDTO(event.getId(), created ? "CREATED" : "UPDATED", event.getOccurredAt(),
-                reporterActor(event, reporterId), created ? "Reporte registrado." : "Reporte corregido.", details);
-    }
-
-    /**
-     * Expone exclusivamente al informante original en eventos ciudadanos. El actor real permanece en auditoría; su
-     * relación to-one ya se carga con la página.
-     *
-     * @param event      evento de auditoría autorizado
-     * @param reporterId identidad inmutable del informante
-     * @return identidad mínima propia, o null para cualquier otro actor o ausencia
-     */
-    private static UserSummaryDTO reporterActor(AuditEvent event, UUID reporterId) {
-        User actor = event.getActor();
-        return actor != null && actor.getId().equals(reporterId) ? UserSummaryDTO.from(actor) : null;
+        recorder.record(action, RESOURCE, report.getId(), actor.getId(), report.getId(), report.getIncident().getId(),
+                at, Map.of("version", Long.toString(report.getVersion())));
     }
 
     /** Proyecta solo datos de negocio autorizados y reutiliza DTO de catálogos. */

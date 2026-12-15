@@ -115,6 +115,7 @@ RoleCode:
     - CITIZEN
     - OPERATOR
     - ADMIN
+    - AUDITOR
     - DEPARTMENT_COORDINATOR
     - TECHNICIAN
   description: Catálogo completo de códigos; el ámbito se deduce del código (sin RoleScope persistido). Para DTO por ámbito se emplean GlobalRoleCode y DepartmentRoleCode.
@@ -144,9 +145,10 @@ GlobalRoleCode:
     - CITIZEN
     - OPERATOR
     - ADMIN
+    - AUDITOR
   description: >-
     Roles globales definidos en ADR-009. CITIZEN es inherente a toda cuenta;
-    OPERATOR y ADMIN son privilegios adicionales.
+    AUDITOR permite consultar auditoría sin otorgar las capacidades municipales de OPERATOR o ADMIN.
 DepartmentRoleCode:
   type: string
   enum:

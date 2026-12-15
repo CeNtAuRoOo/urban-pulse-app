@@ -2,10 +2,10 @@ name: Audit Service
 on:
   pull_request:
     branches: [main]
-    paths: ['audit-service/**', 'compose.audit.yaml', 'docs/api/audit-service/**', 'docs/api/audit-internal/**', 'backend/src/main/java/es/grupo18/urbanpulse/audit/**', '.github/workflows/audit-service.yml']
+    paths: ['audit-service/**', 'compose.audit.yaml', 'compose.audit-integration.yaml', 'compose.yaml', 'backend/**', 'docs/api/audit-service/**', 'docs/api/audit-internal/**', 'backend/src/main/java/es/grupo18/urbanpulse/audit/**', '.github/workflows/audit-service.yml']
   push:
     branches: [main]
-    paths: ['audit-service/**', 'compose.audit.yaml', 'docs/api/audit-service/**', 'docs/api/audit-internal/**', 'backend/src/main/java/es/grupo18/urbanpulse/audit/**', '.github/workflows/audit-service.yml']
+    paths: ['audit-service/**', 'compose.audit.yaml', 'compose.audit-integration.yaml', 'compose.yaml', 'backend/**', 'docs/api/audit-service/**', 'docs/api/audit-internal/**', 'backend/src/main/java/es/grupo18/urbanpulse/audit/**', '.github/workflows/audit-service.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,9 +35,17 @@ jobs:
       - name: Check event schema and OpenAPI
         run: |
           node audit-service/scripts/generate-event-schema.mjs --check
+          node audit-service/scripts/generate-event-schema.mjs --v2 --check
+          node audit-service/scripts/sync-producer-contract.mjs --check
           npm --prefix tools/openapi ci
           node tools/openapi/node_modules/@redocly/cli/bin/cli.js lint docs/api/audit-service/openapi.yaml docs/api/audit-internal/openapi.yaml
       - name: Validate independent Compose and image
         run: |
           docker compose --env-file audit-service/.env.example -f compose.audit.yaml config --quiet
+          docker compose --env-file audit-service/.env.integration.example -f compose.audit-integration.yaml --profile demo config --quiet
           docker build -t urbanpulse-audit:ci audit-service
+      - name: Real report, broker outage and recovery
+        run: |
+          mvn -B -ntp -f backend/pom.xml package -DskipTests
+          docker compose -p up-audit-check-ci --env-file audit-service/.env.integration.example -f compose.audit-integration.yaml up -d --build --wait --wait-timeout 180
+          node audit-service/scripts/integration-e2e.mjs up-audit-check-ci

@@ -31,3 +31,7 @@ Consolidar cambios en V1 modifica su checksum. Solo se pueden recrear las bases 
 ## Consecuencias
 
 Las migraciones aplicadas en destinos que deban conservarse requieren evolución compatible y respaldo. No se debe reparar el historial para ocultar diferencias ni habilitar outOfOrder para resolver colisiones entre ramas. [Desarrollo](../development.md) · [Despliegue](../deployment.md).
+
+## Nota de implementación de auditoría · 15/12/2026
+
+Las migraciones aditivas V2 y V3 de la base principal incorporan Outbox y AUDITOR. V4 del backend bloquea y retira la tabla antigua. Si contiene filas, aborta sin confirmación explícita de archivo en la sesión Flyway. No existe importación automática. V3 de la base de auditoría amplía el esquema aceptado. No se reescriben migraciones aplicadas. [Decisiones de integración](../../audit-service/docs/integration.md) · [Pruebas](../../audit-service/docs/verification-integration.md).

@@ -277,3 +277,5 @@ Resultado: 280 pruebas superadas, sin fallos, errores ni omisiones.
 Estas pruebas son una reejecución parcial de las suites previamente verificadas y no incrementan el número total de pruebas distintas contabilizadas.
 
 Queda pendiente confirmar la resolución de las alertas mediante una nueva ejecución de CodeQL.
+
+La [verificación de la segunda entrega](verification-integration.md) documenta por separado la integración posterior y el corte V4.

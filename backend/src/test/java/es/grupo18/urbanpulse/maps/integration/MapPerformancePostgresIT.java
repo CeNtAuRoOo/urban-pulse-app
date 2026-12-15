@@ -79,7 +79,7 @@ class MapPerformancePostgresIT {
     @BeforeEach
     void fixtures() {
         jdbc.execute(
-                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_events");
+                "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_outbox");
         jdbc.execute("drop table if exists map_cases");
         jdbc.execute("create table map_cases(id uuid primary key, reporter_user_id uuid,title text,description text,"
                 + "latitude float8,longitude float8,status text,category_id uuid,created_at timestamptz,updated_at timestamptz)");

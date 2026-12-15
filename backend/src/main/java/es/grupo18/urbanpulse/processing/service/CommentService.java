@@ -35,10 +35,12 @@ public class CommentService {
     private final IncidentRepository incidents;
     private final JdbcClient sql;
     private final Clock clock;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /** Dependencias transaccionales y reloj institucional. */
     CommentService(MunicipalContext context, IncidentAccess accounts, ReportAccess reports,
-            IncidentRepository incidents, JdbcClient sql, Clock clock) {
+            IncidentRepository incidents, JdbcClient sql, Clock clock, es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
+        this.recorder = recorder;
         this.context = context;
         this.accounts = accounts;
         this.reports = reports;
@@ -119,11 +121,14 @@ public class CommentService {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR", "Texto con controles.");
         String body = Report.normalizeText(draft.body(), 1, 4000);
         Instant at = BusinessTime.after(clock.instant(), incidents.latestActorActivity(scope.incident(), scope.actor()));
-        return sql.sql("""
+        var comment = sql.sql("""
                 insert into incident_comments(incident_id,author_id,visibility,body,created_at)
                 values(?,?,?,?,?) returning *
                 """).params(scope.incident(), scope.actor(), draft.visibility().name(), body, Timestamp.from(at))
                 .query(Comment.class).single();
+        recorder.record("COMMENT_CREATED","COMMENT",comment.id(),scope.actor(),null,scope.incident(),at,
+                java.util.Map.of("visibility",draft.visibility().name()));
+        return comment;
     }
 
     /**

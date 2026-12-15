@@ -47,6 +47,19 @@ public class HistoryProjection {
                 details = Map.of("departmentId", department.toString(), "departmentName",
                     state.history().departmentNames().getOrDefault(department, "Departamento no disponible"));
             }
+            case "INCIDENT_STATUS_CHANGED" -> {
+                type = event.details().get("toStatus");
+                if (type.equals("ASSIGNED_TO_DEPARTMENT") && event.details().get("fromStatus").equals("RESOLVED")) type="REOPENED";
+                summary = switch(type) {
+                    case "WORK_ASSIGNED" -> "Trabajo asignado.";
+                    case "IN_PROGRESS" -> "Trabajo en curso.";
+                    case "ASSIGNED_TO_DEPARTMENT" -> "Incidencia pendiente de asignación de trabajo.";
+                    case "RESOLVED" -> "Incidencia resuelta.";
+                    case "REOPENED" -> "Incidencia reabierta.";
+                    case "CLOSED" -> "Incidencia cerrada.";
+                    default -> throw new IllegalStateException("Non-public transition");
+                };
+            }
             default -> throw new IllegalStateException("Non-public event");
         }
         return new HistoryEventDTO(event.id(), type, event.occurredAt(), actor, summary, details);

@@ -10,7 +10,7 @@ info:
     La asignación vigente da acceso a la ejecución y a las evidencias del trabajo.
     El seguimiento distingue comunicaciones institucionales y comentarios internos.
     El registro ciudadano crea un reporte y una incidencia operativa en la misma transacción.
-    Revisiones, solicitudes de información, evidencias e historial se consultan por reporte.
+    Revisiones, solicitudes de información y evidencias se consultan por reporte. El historial de cada reporte se consulta en Audit Service.
     La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia
     conservan un historial departamental de la incidencia. El mapa provincial
     aplica precisión según el ámbito vigente. Contexto urbano conserva el catálogo de activos.
@@ -99,8 +99,6 @@ paths:
     $ref: ./paths/incidencias.yaml#/~1reports~1mine
   /incidents/{incidentId}:
     $ref: ./paths/incidencias.yaml#/~1incidents~1{incidentId}
-  /reports/{reportId}/history:
-    $ref: ./paths/incidencias.yaml#/~1reports~1{reportId}~1history
   /reports/{reportId}/attachments:
     $ref: ./paths/evidencias.yaml#/~1reports~1{reportId}~1attachments
   /reports/{reportId}/attachments/{attachmentId}:
@@ -198,8 +196,6 @@ components:
       $ref: ./components/schemas/incidencias.yaml#/IncidentDTO
     IncidentPageDTO:
       $ref: ./components/schemas/incidencias.yaml#/IncidentPageDTO
-    HistoryEventDTO:
-      $ref: ./components/schemas/incidencias.yaml#/HistoryEventDTO
     UserSummaryDTO:
       $ref: ./components/schemas/usuarios.yaml#/UserSummaryDTO
     UserDTO:

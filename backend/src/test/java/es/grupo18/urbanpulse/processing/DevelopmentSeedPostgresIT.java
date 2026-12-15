@@ -13,7 +13,7 @@ import es.grupo18.urbanpulse.support.PostgisDePruebas;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Instala V1 y ejecuta dos veces el seed completo exclusivamente en el PostgreSQL del test. */
+/** Instala las migraciones y ejecuta dos veces el seed completo exclusivamente en el PostgreSQL del test. */
 @Testcontainers
 class DevelopmentSeedPostgresIT {
     @Container
@@ -31,6 +31,27 @@ class DevelopmentSeedPostgresIT {
             var result = postgres.execInContainer("env", "PGOPTIONS=-c urbanpulse.environment=compose-dev", "psql",
                     "-X", "-U", "urbanpulse", "-d", "urban-pulse", "-f", "/tmp/dev-seed.sql");
             assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+        }
+        var outbox = postgres.execInContainer("psql", "-XAt", "-U", "urbanpulse", "-d", "urban-pulse", "-c", """
+                select count(*) filter(where payload::jsonb->>'action'='REPORT_CREATED'),
+                       count(*) filter(where payload::jsonb->>'action'='REPORT_REASSOCIATED'),
+                       count(*) filter(where payload::jsonb->>'action'='WORK_ASSIGNED'),
+                       count(*) filter(where id::text<>payload::jsonb->>'id' or state<>'PENDING'),
+                       (select count(*) from user_roles where role_code='AUDITOR') from audit_outbox
+                """);
+        assertThat(outbox.getStdout().trim()).isEqualTo("10000|1|9|0|1");
+        // La carga masiva usa SQL: comprobar el cuerpo real con las mismas reglas que usa el consumidor.
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory();
+                var connection = java.sql.DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(),
+                        postgres.getPassword());
+                var query = connection.createStatement();
+                var rows = query.executeQuery("select id,payload,occurred_at from audit_outbox")) {
+            var contract = new es.grupo18.urbanpulse.audit.messaging.EventContract(factory.getValidator());
+            while (rows.next()) {
+                var event = contract.decode(rows.getBytes("payload"));
+                assertThat(event.id()).isEqualTo(rows.getObject("id"));
+                assertThat(event.occurredAt()).isEqualTo(rows.getTimestamp("occurred_at").toInstant());
+            }
         }
         var counts = postgres.execInContainer("psql", "-XAt", "-U", "urbanpulse", "-d", "urban-pulse", "-c",
                 "select count(*),count(distinct incident_id),count(*) filter(where id=incident_id) from reports");

@@ -34,6 +34,9 @@ import static org.mockito.Mockito.when;
 class CategoryServiceTest {
     @Mock
     CategoryRepository repository;
+    @Mock
+    private es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
+
     @InjectMocks
     CategoryService service;
 

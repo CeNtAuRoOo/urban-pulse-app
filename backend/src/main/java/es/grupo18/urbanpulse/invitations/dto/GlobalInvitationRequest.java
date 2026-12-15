@@ -17,7 +17,7 @@ import es.grupo18.urbanpulse.identity.model.User;
  * Solicitud global estricta: no admite departmentId, ni siquiera null.
  *
  * @param email correo obligatorio
- * @param role  OPERATOR o ADMIN
+ * @param role  OPERATOR, AUDITOR o ADMIN
  */
 public record GlobalInvitationRequest(@NotBlank @Email @Size(max = 254) String email, @NotNull RoleCode role)
         implements InvitationRequest {
@@ -31,7 +31,7 @@ public record GlobalInvitationRequest(@NotBlank @Email @Size(max = 254) String e
     @AssertTrue
     @JsonIgnore
     public boolean isInvitableRole() {
-        return role == RoleCode.ADMIN || role == RoleCode.OPERATOR;
+        return role == RoleCode.ADMIN || role == RoleCode.OPERATOR || role == RoleCode.AUDITOR;
     }
 
     /** @return null; este campo no forma parte del JSON global */

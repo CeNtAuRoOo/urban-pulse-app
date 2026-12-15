@@ -25,8 +25,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import es.grupo18.urbanpulse.audit.model.AuditEvent;
-import es.grupo18.urbanpulse.audit.repository.AuditEventRepository;
 import es.grupo18.urbanpulse.identity.model.Role;
 import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.identity.model.User;
@@ -68,7 +66,7 @@ public class StaffInvitationService {
     private final RoleRepository roles;
     private final DepartmentRepository departments;
     private final DepartmentMembershipRepository memberships;
-    private final AuditEventRepository audit;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
     private final InvitationCodeService codes;
     private final StaffInvitationProperties properties;
     private final ApplicationEventPublisher events;
@@ -294,9 +292,17 @@ public class StaffInvitationService {
 
         try {
             // persist evita que merge silencie una inserción duplicada de clave compuesta.
-            entityManager.persist(department == null ? new UserRole(user, role)
-                    : new DepartmentMembership(user, department, role, now));
+            var episode = department == null ? null : new DepartmentMembership(user, department, role, now);
+            entityManager.persist(episode == null ? new UserRole(user, role) : episode);
             entityManager.flush();
+            if (episode == null) {
+                recorder.record("USER_ROLE_GRANTED", "USER", user.getId(), user.getId(), null, null, now,
+                        Map.of("role", role.getCode().name()));
+            } else {
+                recorder.record("DEPARTMENT_MEMBERSHIP_STARTED", "DEPARTMENT_MEMBERSHIP", episode.getId(),
+                        user.getId(), null, null, now, Map.of("role", role.getCode().name(),
+                                "userId", user.getId().toString(), "departmentId", department.getId().toString()));
+            }
         }
 
         catch (RuntimeException ex) {
@@ -331,8 +337,8 @@ public class StaffInvitationService {
             details.put("departmentId", invitation.getDepartment().getId().toString());
         }
 
-        audit.saveAndFlush(
-                new AuditEvent(actor, action, "StaffInvitation", invitation.getId().toString(), details, now));
+        recorder.record(action,"StaffInvitation",invitation.getId(),actor.getId(),null,null,
+                now.truncatedTo(java.time.temporal.ChronoUnit.MICROS),details);
     }
 
     /**

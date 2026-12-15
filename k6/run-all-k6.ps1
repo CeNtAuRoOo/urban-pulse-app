@@ -170,9 +170,13 @@ try {
     Set-LocalEnv K6_ENVIRONMENT 'isolated-test'
     Set-LocalEnv K6_WEB_DASHBOARD 'true'
     Set-LocalEnv K6_WEB_DASHBOARD_HOST '127.0.0.1'
-    Set-LocalEnv CITIZEN_INCIDENT_ID "${prefix}403"
-    Set-LocalEnv OPERATOR_INCIDENT_ID "${prefix}401"
-    Set-LocalEnv DUPLICATE_CANDIDATE_ID "${prefix}402"
+    Set-LocalEnv AUDIT_BASE_URL 'http://127.0.0.1:8081'
+    Set-LocalEnv CITIZEN_REPORT_ID "${prefix}403"
+    Set-LocalEnv OPERATOR_REPORT_ID "${prefix}401"
+    Set-LocalEnv CITIZEN_INCIDENT_ID '129b0000-0000-7000-8000-000000000403'
+    Set-LocalEnv OPERATOR_INCIDENT_ID '129b0000-0000-7000-8000-000000000401'
+    # El origen 402 desaparece al reasociar su reporte en el seed.
+    Set-LocalEnv DUPLICATE_CANDIDATE_ID ''
     Set-LocalEnv CATEGORY_ID "${prefix}104"
     Assert-Compose -BeforeLogin
     Connect-Actor CITIZEN '001'

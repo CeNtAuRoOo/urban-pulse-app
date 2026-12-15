@@ -83,6 +83,23 @@ class AuditAccessPostgresIT {
         me(user).andExpect(status().isUnauthorized());
         mvc.perform(get(BASE + "/me").header("X-UrbanPulse-Service-Key", KEY).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
     }
+    @Test void auditorGrantsOnlyGeneralReadAndCanLoseItWithoutReplacingBearer() throws Exception {
+        var user = account(null);
+        var own = create(user);
+        var other = create(account(null));
+        var id = user.user().id();
+        jdbc.update("insert into user_roles values (?, 'AUDITOR')", id);
+        me(user).andExpect(status().isOk()).andExpect(jsonPath("$.auditRead").value(true));
+        history(user, own.reportId()).andExpect(status().isOk());
+        history(user, other.reportId()).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/users").header("Authorization", bearer(user))).andExpect(status().isForbidden());
+        jdbc.update("insert into user_roles values (?, 'OPERATOR')", id);
+        history(user, other.reportId()).andExpect(status().isOk());
+        jdbc.update("delete from user_roles where user_id=? and role_code='AUDITOR'", id);
+        me(user).andExpect(status().isOk()).andExpect(jsonPath("$.auditRead").value(false));
+        history(user, other.reportId()).andExpect(status().isOk());
+    }
+
     @Test void accountDeactivationRevokesInternalAccess() throws Exception {
         var user = account(null);
         jdbc.update("update users set active=false where id=?", user.user().id());

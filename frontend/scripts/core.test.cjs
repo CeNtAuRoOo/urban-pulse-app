@@ -342,3 +342,25 @@ test("Limpieza nativa: únicamente borra el archivo temporal adoptado; no direct
   await module.exports.pickerTemporaryFile(uri).dispose();
   assert.deepEqual(deleted, [uri]);
 });
+
+test("AUDITOR solo añade lectura general y se combina con OPERATOR", () => {
+  const { permissions } = require("../src/services/permissions.ts");
+  const auditor = { id: "a", emailVerified: true, active: true, roles: ["CITIZEN", "AUDITOR"] };
+  const access = permissions(auditor, { reporter: { id: "b" }, status: "REPORTED" });
+  assert.equal(access.audit, true);
+  assert.equal(access.staff || access.admin || access.visible || access.edit || access.review, false);
+  assert.equal(permissions({ ...auditor, emailVerified: false }).audit, false);
+  assert.equal(permissions({ ...auditor, roles: ["CITIZEN", "OPERATOR"] }).audit, false);
+  assert.equal(permissions({ ...auditor, roles: [...auditor.roles, "OPERATOR"] }).staff, true);
+});
+test("El cliente de auditoría usa su origen y solo envía el Bearer de usuario", async (t) => {
+  const { AUDIT_API_URL } = require("../src/config/api.ts");
+  t.mock.method(global, "fetch", async (url, options) => {
+    assert.equal(url.href, AUDIT_API_URL + "/audit-events?page=2");
+    assert.deepEqual([...options.headers.keys()], ["accept", "authorization"]);
+    assert.equal(options.headers.get("Authorization"), "Bearer synthetic");
+    return new Response("{}", {status: 503});
+  });
+  await assert.rejects(request("/audit-events", {service:"audit",query:{page:2}}, "synthetic"), {status:503});
+  await assert.rejects(request("/audit-events", {service:"audit",method:"POST"}), /solo permite consultas/);
+});

@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import es.grupo18.urbanpulse.audit.dto.AuditAccessDTO;
 import es.grupo18.urbanpulse.identity.dto.UserSummaryDTO;
 import es.grupo18.urbanpulse.identity.model.User;
+import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.incidents.service.IncidentAccess;
 import es.grupo18.urbanpulse.processing.repository.DepartmentReferralRepository;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
@@ -28,7 +29,7 @@ public class AuditAccessService {
         this.accounts = accounts; this.reports = reports; this.referrals = referrals;
     }
 
-    /** Instantánea local de cuenta y capacidad general; AUDITOR sigue pendiente en identidad. */
+    /** Instantánea local de cuenta y capacidad general ADMIN/AUDITOR. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AuditAccessDTO me(UUID actor, long tokenVersion) {
         User user = accounts.account(actor, tokenVersion, false);
@@ -55,8 +56,7 @@ public class AuditAccessService {
     }
 
     private boolean canAudit(User user) {
-        // No añade el rol al catálogo ni a su gestión. Soporta su nombre cuando la segunda entrega lo incorpore.
-        return user.globalRoles().stream().anyMatch(role -> role.name().equals("ADMIN") || role.name().equals("AUDITOR"));
+        return user.globalRoles().contains(RoleCode.ADMIN) || user.globalRoles().contains(RoleCode.AUDITOR);
     }
     private String revision(User user) {
         String state = user.getId() + ":" + user.getTokenVersion() + ":" + user.globalRoles().stream()

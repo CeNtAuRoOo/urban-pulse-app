@@ -22,13 +22,13 @@ await put(`vhosts/${vhost}`, {});
 for (const name of ['urbanpulse.audit', 'urbanpulse.audit.dlx']) {
   await put(`exchanges/${vhost}/${name}`, {type: 'direct', durable: true, auto_delete: false, internal: false, arguments: {}});
 }
-for (const name of ['urbanpulse.audit.v1', 'urbanpulse.audit.dlq']) {
+for (const name of ['urbanpulse.audit.v1', 'urbanpulse.audit.v2', 'urbanpulse.audit.dlq']) {
   await put(`queues/${vhost}/${name}`, {durable: true, auto_delete: false, arguments: {'x-queue-type': 'quorum'}});
 }
-await put(`policies/${vhost}/audit-dead-letter`, {pattern: '^urbanpulse\\.audit\\.v1$', 'apply-to': 'quorum_queues', priority: 10,
+await put(`policies/${vhost}/audit-dead-letter`, {pattern: '^urbanpulse\\.audit\\.v[12]$', 'apply-to': 'quorum_queues', priority: 10,
   definition: {'dead-letter-exchange': 'urbanpulse.audit.dlx', 'dead-letter-routing-key': 'audit.failed',
     'dead-letter-strategy': 'at-least-once', overflow: 'reject-publish', 'delivery-limit': 20}});
-for (const [exchange, queue, key] of [['urbanpulse.audit', 'urbanpulse.audit.v1', 'audit.v1'], ['urbanpulse.audit.dlx', 'urbanpulse.audit.dlq', 'audit.failed']]) {
+for (const [exchange, queue, key] of [['urbanpulse.audit', 'urbanpulse.audit.v1', 'audit.v1'], ['urbanpulse.audit','urbanpulse.audit.v2','audit.v2'], ['urbanpulse.audit.dlx', 'urbanpulse.audit.dlq', 'audit.failed']]) {
   const response = await fetch(`${base}/api/bindings/${vhost}/e/${exchange}/q/${queue}`, {method: 'POST', headers: {authorization: auth, 'content-type': 'application/json'}, body: JSON.stringify({routing_key: key, arguments: {}})});
   if (!response.ok) throw new Error(`Binding failed: ${response.status}`);
 }
@@ -36,6 +36,6 @@ for (const kind of ['PRODUCER', 'CONSUMER']) {
   const user = process.env[`RABBITMQ_${kind}_USER`];
   if (!user || !process.env[`RABBITMQ_${kind}_PASSWORD`]) throw new Error('Missing credentials');
   await put(`users/${encodeURIComponent(user)}`, {password: process.env[`RABBITMQ_${kind}_PASSWORD`], tags: ''});
-  await put(`permissions/${vhost}/${encodeURIComponent(user)}`, {configure: '^$', write: kind === 'PRODUCER' ? '^urbanpulse\\.audit$' : '^$', read: kind === 'CONSUMER' ? '^urbanpulse\\.audit\\.v1$' : '^$'});
+  await put(`permissions/${vhost}/${encodeURIComponent(user)}`, {configure: '^$', write: kind === 'PRODUCER' ? '^urbanpulse\\.audit$' : '^$', read: kind === 'CONSUMER' ? '^urbanpulse\\.audit\\.v[12]$' : '^$'});
 }
 console.log('Audit topology and restricted technical users provisioned.');

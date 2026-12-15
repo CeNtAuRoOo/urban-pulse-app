@@ -54,6 +54,7 @@ public class DepartmentMembershipService {
      */
     private final DepartmentMembershipRepository memberships;
     private final Clock clock;
+    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /**
      * Crea una nueva pertenencia departamental activa. Solo admite roles departamentales, departamentos activos y
@@ -107,7 +108,11 @@ public class DepartmentMembershipService {
         DepartmentMembership membership = new DepartmentMembership(user, department, role, joinedAt);
 
         try {
-            return memberships.saveAndFlush(membership);
+            var saved = memberships.saveAndFlush(membership);
+            recorder.record("DEPARTMENT_MEMBERSHIP_STARTED", "DEPARTMENT_MEMBERSHIP", saved.getId(),
+                    recorder.currentActor(), null, null, joinedAt, java.util.Map.of("role", roleCode.name(),
+                            "userId", userId.toString(), "departmentId", departmentId.toString()));
+            return saved;
         } catch (DataIntegrityViolationException exception) {
             if (isActiveMembershipDuplicate(exception)) {
                 throw duplicateMembership();

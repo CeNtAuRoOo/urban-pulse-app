@@ -1,6 +1,6 @@
 # Modelo de dominio UrbanPulse: diseño v1 y módulos implementados
 
-> La migración inicial V1 contiene 23 tablas de dominio en `public` y una en `cartografia`, sin contar las de extensiones, Flyway o desarrollo. Incluye PostGIS y las funciones del mapa provincial. La [matriz de requisitos](pending.md#trazabilidad-de-requisitos) recoge la cobertura de RF01–RF26.
+> La migración inicial V1 contiene 23 tablas de dominio en `public` y una en `cartografia`, sin contar las de extensiones, Flyway o desarrollo. Incluye PostGIS y las funciones del mapa provincial. V2 añade audit_outbox, V3 incorpora AUDITOR y V4 retira audit_events del dominio. La [matriz de requisitos](pending.md#trazabilidad-de-requisitos) recoge la cobertura de RF01–RF26.
 
 ## Ciclo de la incidencia
 
@@ -35,7 +35,7 @@ Report e Incident conservan sus propias fechas y versiones. Una corrección indi
 
 #### Catálogo Category
 
-Su finalidad es clasificar incidencias y contiene únicamente `id` UUIDv7 de Hibernate, `name`, `description` nullable y `active`. V1 crea `categories` sin semillas; V1 incluye la FK opcional desde Incident. No tiene `code`, `createdAt` ni `updatedAt`: las fechas no son necesarias para las operaciones contratadas ni sustituyen la [auditoría pendiente RF18](pending.md#f10).
+Su finalidad es clasificar incidencias y contiene únicamente `id` UUIDv7 de Hibernate, `name`, `description` nullable y `active`. V1 crea `categories` sin semillas; V1 incluye la FK opcional desde Incident. No tiene `code`, `createdAt` ni `updatedAt`: las fechas no son necesarias para las operaciones contratadas ni sustituyen la [cobertura parcial de RF18](pending.md#f10).
 
 El nombre se normaliza con `trim()`, conserva espacios interiores y admite 2–100 puntos de código Unicode; no puede estar en blanco. La descripción, sin recortar, admite hasta 500. `CodePointLength` cuenta puntos de código, en lugar de unidades UTF-16, para coincidir con PostgreSQL y OpenAPI. V1 usa `name VARCHAR(100) NOT NULL`, `description VARCHAR(500)` nullable y `active BOOLEAN NOT NULL DEFAULT true`; sus restricciones también exigen nombre recortado y no blanco en inserciones SQL externas. El índice único `lower(name)` incluye filas inactivas. Las comprobaciones preventivas del repositorio usan el mismo `lower`, evitando diferencias de conversión de mayúsculas. No se normalizan acentos ni formas Unicode equivalentes.
 
@@ -56,7 +56,7 @@ La relación implementada es **Category 0..N Incident; cada Incident tiene 0..1 
 | `Team`/`TeamMembership`        | Equipos estables e historial de pertenencias/adscripciones                                                                                | Catálogo y adscripciones históricas en V1           |
 | `AuditEvent`                   | Evento administrativo con actor, recurso, instante, detalles y correlación opcional                                                       | JPA y V1, sin endpoint público                      |
 
-**Ámbitos y autorización:** `OPERATOR` actúa transversalmente en operaciones globales de revisión y prioridad; `ADMIN` es global. La coordinación vigente de un departamento activo permite leer sus expedientes y reportes validados. Una pertenencia técnica por sí sola no concede estas operaciones. Un usuario puede conservar `CITIZEN` y sumar permisos. Los roles globales vigentes se leen desde PostgreSQL en cada petición con JWT, que por sí solo **no** incorpora los permisos como fuente de verdad.
+**Ámbitos y autorización:** `OPERATOR` actúa transversalmente en operaciones globales de revisión y prioridad; `ADMIN` es global. `AUDITOR` habilita las consultas generales de auditoría sin dar acceso al expediente. La coordinación vigente de un departamento activo permite leer sus expedientes y reportes validados. Una pertenencia técnica por sí sola no concede estas operaciones. Un usuario puede conservar `CITIZEN` y sumar permisos. Los roles globales vigentes se leen desde PostgreSQL en cada petición con JWT, que por sí solo **no** incorpora los permisos como fuente de verdad.
 
 Un equipo conserva su departamento, incluso cuando se desactiva. La unicidad del código y del nombre comprende los equipos inactivos del mismo departamento. La desactivación conserva las adscripciones abiertas. Al reactivar, cada consulta recalcula la elegibilidad con la cuenta activa y verificada, el rol base, el episodio técnico vigente y el estado del departamento. Un equipo vacío puede figurar en el catálogo.
 
@@ -100,9 +100,9 @@ Category pertenece al módulo `categories`; Department y DepartmentMembership pe
 
 La política general es **UUIDv7** generados en Hibernate para identidades de entidad persistida, con excepciones deliberadas de claves compuestas/naturales (`UserRoleId`, `RoleCode`) y claves externas de proveedores que pueden ser cadenas. Las relaciones se expresan con FK y nulabilidad reales en V1; las representaciones OpenAPI usan `format: uuid` cuando corresponde, sin garantizar la versión específica de UUID por el esquema. Las fechas UTC representan instantes. Los DTO omiten información sensible y no son copias de entidades.
 
-Los cinco códigos de rol son `CITIZEN`, `OPERATOR`, `ADMIN`, `TECHNICIAN` y `DEPARTMENT_COORDINATOR`. `RoleCode` determina ámbito global/departamental; no existe `RoleScope` persistido. Los permisos departamentales se consultarán siempre en el contexto del recurso. Un estado dibujado de incidencia **no** es una transición programada ni autoriza acciones por sí mismo.
+Los seis códigos de rol son `CITIZEN`, `OPERATOR`, `ADMIN`, `AUDITOR`, `TECHNICIAN` y `DEPARTMENT_COORDINATOR`. `RoleCode` determina ámbito global/departamental; no existe `RoleScope` persistido. Los permisos departamentales se consultarán siempre en el contexto del recurso. Un estado dibujado de incidencia **no** es una transición programada ni autoriza acciones por sí mismo.
 
-La reasociación modifica la FK del reporte y su fecha de incorporación en una transacción. El catálogo de auditoría permanece congelado hasta la extracción aprobada.
+La reasociación modifica la FK del reporte y su fecha de incorporación en una transacción. `REPORT_REASSOCIATED` conserva origen y destino aunque se elimine el origen provisional. El archivo depende del historial de dominio local. El registro de transporte `audit_outbox` no tiene FK a recursos eliminables; su UUID identifica el acontecimiento y `requestId` agrupa los efectos de una misma operación. [Matriz de productores](../audit-service/docs/integration-coverage.md).
 
 ## 6. Revisión obligatoria del dominio con cada tag OpenAPI
 

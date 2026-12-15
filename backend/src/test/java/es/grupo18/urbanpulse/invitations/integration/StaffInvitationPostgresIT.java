@@ -31,7 +31,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -46,7 +45,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import es.grupo18.urbanpulse.audit.repository.AuditEventRepository;
 import es.grupo18.urbanpulse.auth.dto.RegisterRequest;
 import es.grupo18.urbanpulse.auth.service.AuthService;
 import es.grupo18.urbanpulse.auth.service.EmailVerificationCleanup;
@@ -135,8 +133,10 @@ class StaffInvitationPostgresIT {
     Clock clock;
     @MockitoBean
     InMemoryRateLimiter limiter;
-    @MockitoSpyBean
-    AuditEventRepository audit;
+    private int invitationEvents() {
+        return jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'resourceType'='StaffInvitation'",
+                Integer.class);
+    }
     private final List<EmailMessage> messages = new CopyOnWriteArrayList<>();
     private UUID admin;
     private UUID citizen;
@@ -158,7 +158,7 @@ class StaffInvitationPostgresIT {
                     priority_decisions,
                     incidents,
                     attachments,
-                    audit_events,
+                    audit_outbox,
                     staff_invitations,
                     department_memberships,
                     departments,
@@ -181,8 +181,8 @@ class StaffInvitationPostgresIT {
             if (message.subject().startsWith("Invitación")) {
                 try (var connection = dataSource.getConnection();
                         var query = connection
-                                .prepareStatement("select count(*) from staff_invitations i join audit_events a "
-                                        + "on a.resource_id=i.id::text where i.email=? and a.action='STAFF_INVITATION_CREATED'")) {
+                                .prepareStatement("select count(*) from staff_invitations i join audit_outbox a "
+                                        + "on a.payload::jsonb->>'resourceId'=i.id::text where i.email=? and a.payload::jsonb->>'action'='STAFF_INVITATION_CREATED'")) {
                     query.setString(1, message.to());
                     try (var rows = query.executeQuery()) {
                         rows.next();
@@ -231,7 +231,7 @@ class StaffInvitationPostgresIT {
     }
 
     @ParameterizedTest
-    @EnumSource(value = RoleCode.class, names = { "ADMIN", "OPERATOR", "TECHNICIAN", "DEPARTMENT_COORDINATOR" })
+    @EnumSource(value = RoleCode.class, names = { "ADMIN", "AUDITOR", "OPERATOR", "TECHNICIAN", "DEPARTMENT_COORDINATOR" })
     void issuesAndRedeemsExactlyOnePermissionWithTransactionalAudit(RoleCode role) {
         var dto = issue(role);
         String secret = code();
@@ -249,9 +249,17 @@ class StaffInvitationPostgresIT {
         assertThat(users.findByEmail("person@example.org").orElseThrow().globalRoles()).contains(RoleCode.CITIZEN);
         assertThat(users.findById(citizen).orElseThrow().getPasswordHash()).isEqualTo(password);
         assertThat(users.count()).isEqualTo(2);
-        assertThat(audit.count()).isEqualTo(2);
-        assertThat(jdbc.queryForList("select details::text from audit_events", String.class))
-                .allSatisfy(details -> assertThat(details).doesNotContain(secret, "codeHash", "person@example.org"));
+        assertThat(invitationEvents()).isEqualTo(2);
+        var grant = role.isDepartmental() ? "DEPARTMENT_MEMBERSHIP_STARTED" : "USER_ROLE_GRANTED";
+        assertThat(jdbc.queryForObject("""
+                select count(distinct payload::jsonb->>'action') from audit_outbox
+                where payload::jsonb->>'requestId' = (select payload::jsonb->>'requestId' from audit_outbox
+                    where payload::jsonb->>'action' = 'STAFF_INVITATION_REDEEMED')
+                  and payload::jsonb->>'action' in ('STAFF_INVITATION_REDEEMED',?)
+                  and payload::jsonb->'details'->>'role'=?
+                """, Integer.class, grant, role.name())).isEqualTo(2);
+        assertThat(jdbc.queryForList("select payload from audit_outbox", String.class))
+                .allSatisfy(payload -> assertThat(payload).doesNotContain(secret, "codeHash", "person@example.org"));
         if (role.isDepartmental()) {
             assertThat(memberships.count()).isEqualTo(1);
             assertThat(memberships.findAll().getFirst().getId().version()).isEqualTo(7);
@@ -343,7 +351,7 @@ class StaffInvitationPostgresIT {
             }
         }
         assertThat(memberships.count()).isZero();
-        assertThat(audit.count()).isEqualTo(1);
+        assertThat(invitationEvents()).isEqualTo(1);
         assertThat(service.get(admin, 0, invitation.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
     }
 
@@ -384,7 +392,7 @@ class StaffInvitationPostgresIT {
             }
         }
         assertThat(memberships.count()).isZero();
-        assertThat(audit.count()).isEqualTo(1);
+        assertThat(invitationEvents()).isEqualTo(1);
         assertThat(service.get(admin, 0, invitation.id()).status()).isEqualTo(InvitationStatus.EXPIRED);
     }
 
@@ -416,7 +424,7 @@ class StaffInvitationPostgresIT {
         assertThat(revoked.revokedAt()).isEqualTo(now);
         assertThat(revoked.redeemedBy()).isNull();
         fails(409, "INVITATION_NOT_ACTIVE", () -> service.revoke(admin, 0, dto.id()));
-        assertThat(audit.count()).isEqualTo(2);
+        assertThat(invitationEvents()).isEqualTo(2);
         fails(404, "INVITATION_NOT_FOUND", () -> service.get(admin, 0, UUID.randomUUID()));
     }
 
@@ -448,7 +456,7 @@ class StaffInvitationPostgresIT {
         fails(409, "PERMISSION_ALREADY_GRANTED", () -> service.redeem(citizen, 0, secret));
         assertThat(invitations.count()).isEqualTo(2);
         assertThat(service.get(admin, 0, duplicate.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
-        assertThat(audit.count()).isEqualTo(3);
+        assertThat(invitationEvents()).isEqualTo(3);
     }
 
     @ParameterizedTest
@@ -467,7 +475,7 @@ class StaffInvitationPostgresIT {
         assertThat(jdbc.queryForObject(
                 "select count(*) from staff_invitations where email='second@example.org' " + "and redeemed_at is null",
                 Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select count(*) from audit_events where action='STAFF_INVITATION_REDEEMED'",
+        assertThat(jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'action'='STAFF_INVITATION_REDEEMED'",
                 Integer.class)).isEqualTo(2);
     }
 
@@ -503,15 +511,22 @@ class StaffInvitationPostgresIT {
         });
         assertThat(messages).hasSize(1);
         assertThat(invitations.count()).isEqualTo(1);
-        doThrow(new IllegalStateException("synthetic audit failure")).when(audit).saveAndFlush(any());
-        assertThatThrownBy(() -> service.redeem(citizen, 0, secret)).isInstanceOf(IllegalStateException.class);
-        assertThat(memberships.count()).isZero();
-        assertThat(service.get(admin, 0, dto.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
-        assertThatThrownBy(() -> issue(RoleCode.ADMIN)).isInstanceOf(IllegalStateException.class);
-        assertThat(invitations.count()).isEqualTo(1);
-        assertThat(messages).hasSize(1);
-        assertThatThrownBy(() -> service.revoke(admin, 0, dto.id())).isInstanceOf(IllegalStateException.class);
-        assertThat(service.get(admin, 0, dto.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
+        jdbc.execute("alter table audit_outbox add constraint reject_invitation_audit check (false) not valid");
+        try {
+            assertThatThrownBy(() -> service.redeem(citizen, 0, secret))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            assertThat(memberships.count()).isZero();
+            assertThat(service.get(admin, 0, dto.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
+            assertThatThrownBy(() -> issue(RoleCode.ADMIN)).isInstanceOf(DataIntegrityViolationException.class);
+            assertThat(invitations.count()).isEqualTo(1);
+            assertThat(messages).hasSize(1);
+            assertThatThrownBy(() -> service.revoke(admin, 0, dto.id()))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            assertThat(service.get(admin, 0, dto.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
+            assertThat(invitationEvents()).isOne();
+        } finally {
+            jdbc.execute("alter table audit_outbox drop constraint reject_invitation_audit");
+        }
     }
 
     @Test
@@ -519,7 +534,7 @@ class StaffInvitationPostgresIT {
         doThrow(new MailSendException("PRIVATE_SMTP person@example.org PRIVATE_SECRET")).when(sender).send(any());
         var dto = issue(RoleCode.ADMIN);
         assertThat(service.get(admin, 0, dto.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
-        assertThat(audit.count()).isEqualTo(1);
+        assertThat(invitationEvents()).isEqualTo(1);
         assertThat(output.getAll()).contains("STAFF_INVITATION_EMAIL_FAILED").doesNotContain("PRIVATE_SMTP",
                 "PRIVATE_SECRET", "person@example.org");
     }
@@ -552,7 +567,7 @@ class StaffInvitationPostgresIT {
                     .satisfies(ex -> assertThat(((ApiException) ex.getCause()).status().value()).isEqualTo(401));
         }
         assertThat(service.get(admin, 0, dto.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
-        assertThat(audit.count()).isEqualTo(1);
+        assertThat(invitationEvents()).isEqualTo(1);
     }
 
     @Test
@@ -585,7 +600,7 @@ class StaffInvitationPostgresIT {
         }
         var saved = service.get(admin, 0, dto.id());
         assertThat(saved.status()).isIn(InvitationStatus.REDEEMED, InvitationStatus.REVOKED);
-        assertThat(audit.count()).isEqualTo(2);
+        assertThat(invitationEvents()).isEqualTo(2);
     }
 
     private static void await(CountDownLatch latch) {
@@ -679,7 +694,7 @@ class StaffInvitationPostgresIT {
         assertThatThrownBy(() -> jdbc.update("delete from users where id=?", admin))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1");
+                String.class)).containsExactly("1", "2", "3", "4");
     }
 
     @Test

@@ -119,8 +119,8 @@ class AuthenticationPostgresIT {
     @Test
     void flywaySchemaValidatesAndPersistsV7DefaultsAndCompositeRoles() {
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isOne();
-        assertThat(roles.findAll()).hasSize(5);
+                .isEqualTo(4);
+        assertThat(roles.findAll()).hasSize(6);
         assertThat(jdbc.queryForObject(
                 "select count(*) from information_schema.columns where table_name='roles' and column_name='scope'",
                 Integer.class)).isZero();

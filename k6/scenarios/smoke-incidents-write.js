@@ -1,8 +1,8 @@
 import exec from "k6/execution";
-import { group } from "k6";
+import { group, sleep } from "k6";
 import { actor } from "../lib/auth.js";
 import { isUuid, number, requireFlag, uuid } from "../lib/config.js";
-import { catalog, historyItem, incident, pageOf, strongEtag } from "../lib/checks.js";
+import { catalog, historyItem, reportDetail, pageOf, strongEtag } from "../lib/checks.js";
 import { header, request } from "../lib/http.js";
 import { optionsFor } from "../lib/metrics.js";
 import { preflight } from "../lib/reads.js";
@@ -56,12 +56,12 @@ export default function () {
       request(
         identity,
         "POST",
-        "/incidents",
-        "/incidents",
+        "/reports",
+        "/reports",
         "create",
         (data) =>
-          isUuid(data.id) &&
-          incident(data, data.id, identity.subject) &&
+          isUuid(data.reportId) &&
+          reportDetail(data, data.reportId, identity.subject) &&
           data.title === title &&
           data.status === "REPORTED",
         {
@@ -75,22 +75,22 @@ export default function () {
           extraChecks: {
             "ETag fuerte opaca": strongEtag,
             "Location del recurso creado": (response, data) =>
-              header(response, "Location") === `/api/v1/incidents/${data.id}`,
+              header(response, "Location") === `/api/v1/reports/${data.reportId}`,
           },
         }
       ),
       "Alta fallida; no se repite el POST. Comprobar posibles residuos en la BD de pruebas."
     );
-    const id = created.data.id;
-    const path = `/incidents/${id}`;
+    const id = created.data.reportId;
+    const path = `/reports/${id}`;
     const current = required(
       request(
         identity,
         "GET",
         path,
-        "/incidents/{incidentId}",
+        "/reports/{reportId}",
         "detail",
-        (data) => incident(data, id, identity.subject) && data.status === "REPORTED",
+        (data) => reportDetail(data, id, identity.subject) && data.status === "REPORTED",
         { extraChecks: { "ETag fuerte opaca": strongEtag } }
       ),
       "Detalle no disponible; se conserva la incidencia creada."
@@ -101,10 +101,10 @@ export default function () {
         identity,
         "PATCH",
         path,
-        "/incidents/{incidentId}",
+        "/reports/{reportId}",
         "patch",
         (data) =>
-          incident(data, id, identity.subject) &&
+          reportDetail(data, id, identity.subject) &&
           data.description === description &&
           data.status === "REPORTED" &&
           data.version > current.data.version,
@@ -119,18 +119,14 @@ export default function () {
       ),
       "PATCH fallido (412 indica carrera); no se reintenta ni se oculta el conflicto."
     );
-    required(
-      request(
-        identity,
-        "GET",
-        `${path}/history?page=1&pageSize=20`,
-        "/incidents/{incidentId}/history",
-        "history",
-        (data) =>
-          pageOf(data, 1, 20, (item) => historyItem(item, identity.subject)) &&
-          ["CREATED", "UPDATED"].every((type) => data.data.some((item) => item.eventType === type))
-      ),
-      "Historial sin los eventos esperados."
-    );
+    // Un GET válido aún puede no contener los dos hechos. No repetir POST ni PATCH.
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const history = required(request(identity, "GET", path + "/history?page=1&pageSize=20",
+        "/reports/{reportId}/history", "history",
+        data => pageOf(data, 1, 20, item => historyItem(item, identity.subject))), "Historial no disponible.");
+      if (["CREATED", "UPDATED"].every(type => history.data.data.some(item => item.eventType === type))) return;
+      sleep(1);
+    }
+    exec.test.abort("Historial sin los eventos esperados en el plazo de entrega.");
   });
 }

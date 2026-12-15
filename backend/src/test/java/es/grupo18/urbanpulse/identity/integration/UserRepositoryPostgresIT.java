@@ -62,7 +62,7 @@ class UserRepositoryPostgresIT {
 
     @BeforeEach
     void cleanDatabase() {
-        jdbc.update("delete from audit_events");
+        jdbc.update("delete from audit_outbox");
         jdbc.update("delete from staff_invitations");
         jdbc.update("delete from department_memberships");
         jdbc.update("delete from email_verifications");
@@ -408,17 +408,18 @@ class UserRepositoryPostgresIT {
                 values (uuidv7(),decode(repeat('02',32),'hex'),'recipient2@example.org','OPERATOR',
                     ?,?,now()-interval '1 hour',now()+interval '1 hour',now())
                 """, creator, revoker);
-        jdbc.update("insert into audit_events(id,actor_user_id,action,resource_type,resource_id,occurred_at) "
-                + "values (uuidv7(),?,'TEST','USER','synthetic',now())", actor);
+        jdbc.update("""
+                insert into audit_outbox(id,schema_version,payload,occurred_at)
+                select uuidv7(),2,jsonb_build_object('actorUserId',?::text)::text,now()
+                """, actor);
         for (int n = 0; n < 3; n++)
             insertUser("Eliminable", "disposable" + n + "@example.org", true, false, 0, old.plusSeconds(60));
         var smallBatch = new es.grupo18.urbanpulse.auth.service.EmailVerificationCleanup(jdbc, manager,
                 new es.grupo18.urbanpulse.auth.config.EmailVerificationProperties("unused-test-secret", 1, 10),
                 java.time.Clock.systemUTC());
-        assertThat(smallBatch.clean().users()).isEqualTo(3);
-        assertThat(users.findAll()).extracting(user -> user.getId()).containsExactlyInAnyOrder(creator, redeemer,
-                revoker, actor);
+        assertThat(smallBatch.clean().users()).isEqualTo(4);
+        assertThat(users.findAll()).extracting(user -> user.getId()).containsExactlyInAnyOrder(creator, redeemer, revoker);
         assertThat(jdbc.queryForObject("select count(*) from staff_invitations", Integer.class)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("select count(*) from audit_events", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from audit_outbox", Integer.class)).isEqualTo(1);
     }
 }

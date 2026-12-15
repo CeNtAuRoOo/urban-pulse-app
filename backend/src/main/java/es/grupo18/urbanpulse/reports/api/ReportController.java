@@ -24,7 +24,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import es.grupo18.urbanpulse.reports.dto.CreateReportRequest;
-import es.grupo18.urbanpulse.reports.dto.HistoryPageDTO;
 import es.grupo18.urbanpulse.reports.dto.ReportDTO;
 import es.grupo18.urbanpulse.reports.dto.ReportPageDTO;
 import es.grupo18.urbanpulse.reports.dto.UpdateReportRequest;
@@ -148,25 +147,6 @@ public class ReportController {
         ReportDTO result = service.patch(subject(jwt), version(jwt), reportId, expected, request);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).eTag(ReportETags.format(mapper, result))
                 .body(result);
-    }
-
-    /**
-     * Consulta eventos públicos del recurso autorizado, con orden temporal ascendente.
-     *
-     * @throws ApiException 404 sin acceso; 400 por paginación o parámetros inválidos
-     * @param jwt        solicitante
-     * @param reportId   recurso
-     * @param page       página
-     * @param pageSize   tamaño
-     * @param parameters solo paginación
-     * @return historial público
-     */
-    @GetMapping("/reports/{reportId}/history")
-    public ResponseEntity<HistoryPageDTO> history(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
-            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam Map<String, String> parameters) {
-        allowed(parameters, Set.of("page", "pageSize"));
-        return ok(service.history(subject(jwt), version(jwt), reportId, page, pageSize));
     }
 
     /**

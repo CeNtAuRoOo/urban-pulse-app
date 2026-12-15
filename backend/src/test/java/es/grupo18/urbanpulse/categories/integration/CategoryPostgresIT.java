@@ -79,21 +79,21 @@ class CategoryPostgresIT {
         assertThat(jdbc.queryForList("select table_name from information_schema.tables where table_schema='public'",
                 String.class)).containsExactlyInAnyOrder("geography_columns", "geometry_columns", "spatial_ref_sys",
                         "flyway_schema_history", "users", "roles", "user_roles", "email_verifications", "departments",
-                        "department_memberships", "staff_invitations", "audit_events", "categories", "incidents",
+                        "department_memberships", "staff_invitations", "audit_outbox", "categories", "incidents",
                         "report_status_changes", "report_reviews", "priority_decisions", "report_information_responses",
                         "department_referrals", "incident_status_changes", "attachments", "reports", "teams",
                         "team_memberships", "assignments", "municipal_teams", "municipal_team_members",
                         "municipal_technicians", "active_work_technicians", "incident_comments", "work_evidence");
         assertThat(jdbc.queryForObject("select count(*) from categories", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from departments", Integer.class)).isZero();
-        assertThat(jdbc.queryForList("select code from roles", String.class)).containsExactlyInAnyOrder("CITIZEN",
+        assertThat(jdbc.queryForList("select code from roles", String.class)).containsExactlyInAnyOrder("CITIZEN", "AUDITOR",
                 "ADMIN", "OPERATOR", "DEPARTMENT_COORDINATOR", "TECHNICIAN");
     }
 
     @Test
     void flywayAndHibernateRoundTripLifecycleAndStableOrdering() {
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1");
+                String.class)).containsExactly("1", "2", "3", "4");
         var created = service.create(new CreateCategoryRequest(" \tTráfico  urbano \n", null, null));
         assertThat(created.id().version()).isEqualTo(7);
         assertThat(created.id().variant()).isEqualTo(2);
@@ -161,6 +161,16 @@ class CategoryPostgresIT {
                 .andExpect(jsonPath("$.active").value(false));
         mvc.perform(post(url).header("Authorization", bearer).contentType(APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CATEGORY_DUPLICATE"));
+        for (int repeat = 0; repeat < 2; repeat++) {
+            mvc.perform(patch(location).header("Authorization", bearer).contentType(APPLICATION_JSON)
+                    .content("{\"description\":\"Texto no transportable\"}")).andExpect(status().isOk());
+        }
+        assertThat(jdbc.queryForList("""
+                select payload from audit_outbox where payload::jsonb->>'actorUserId'=?
+                  and payload::jsonb->>'action'='CATEGORY_UPDATED'
+                  and payload::jsonb->'details'->>'descriptionChanged'='true'
+                """, String.class, token.user().id().toString())).singleElement()
+                .satisfies(bodyText -> assertThat(bodyText).doesNotContain("Texto no transportable", "nameChanged"));
         jdbc.update("delete from user_roles where user_id=? and role_code='ADMIN'", token.user().id());
         mvc.perform(patch(location).header("Authorization", bearer).contentType(APPLICATION_JSON)
                 .content("{\"active\":true}")).andExpect(status().isForbidden());

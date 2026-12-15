@@ -238,8 +238,8 @@
       - Incidencias
     summary: Registrar reporte ciudadano y abrir expediente
     description: Implementado. Cuenta activa y verificada; informante exclusivamente desde JWT. Cuerpo bruto máximo 65536
-      bytes, incluidos espacios y escapes JSON; exceso 413 antes de deserializar. Crea un expediente PENDING, su primer reporte REPORTED y AuditEvent
-      REPORT_CREATED atómicamente, sin StatusChange, prioridad ni procesos externos.
+      bytes, incluidos espacios y escapes JSON; exceso 413 antes de deserializar. Crea un expediente PENDING, su primer reporte REPORTED y los hechos INCIDENT_CREATED y
+      REPORT_CREATED en Outbox atómicamente, sin StatusChange, prioridad ni procesos externos.
     operationId: postReports
     x-implementation: implemented
     x-roles:
@@ -461,44 +461,6 @@
         $ref: ../components/responses.yaml#/ValidationError
       "428":
         $ref: ../components/responses.yaml#/PreconditionRequired
-      "500":
-        $ref: ../components/responses.yaml#/InternalError
-      "503":
-        $ref: ../components/responses.yaml#/ServiceUnavailable
-/reports/{reportId}/history:
-  get:
-    tags:
-      - Incidencias
-    summary: Consultar historial
-    description: "Informante u OPERATOR/ADMIN activos y verificados. Hechos individuales y seguimiento autorizado del expediente, orden histórico occurredAt ASC,id ASC. CREATED/UPDATED, REVIEWED, INFORMATION_RESPONDED y PRIORITY_CHANGED, una vez por hecho; sin eventos de Evidencias. Actor municipal omitido, motivos solo de rechazo/solicitud; prioridad pública sin justificación ni decisor. La coordinación vigente y el técnico elegible de la asignación actual pueden leer reportes VALIDATED de su ámbito con la identidad del informante redactada. Desde associatedAt inclusive se incluyen derivación, transferencia y estados públicos de trabajo. Una retirada indica vuelta a cola y una reapertura se identifica como REOPENED. Se omiten el actor, la asignación, las notas y el motivo de trabajo. La primera derivación se publica una sola vez."
-    operationId: getReportsReportIdHistory
-    x-implementation: implemented
-    x-roles:
-      - AUTHENTICATED
-      - DEPARTMENT_COORDINATOR
-      - TECHNICIAN
-    parameters:
-      - $ref: ../components/parameters.yaml#/ReportId
-      - $ref: ../components/parameters.yaml#/Page
-      - $ref: ../components/parameters.yaml#/PageSize
-    responses:
-      "200":
-        description: Historial público paginado.
-        headers:
-          Cache-Control:
-            $ref: ../components/headers.yaml#/PrivateCache
-        content:
-          application/json:
-            schema:
-              $ref: ../components/schemas/incidencias.yaml#/HistoryPageDTO
-      "400":
-        $ref: ../components/responses.yaml#/BadRequest
-      "401":
-        $ref: ../components/responses.yaml#/Unauthorized
-      "403":
-        $ref: ../components/responses.yaml#/Forbidden
-      "404":
-        $ref: ../components/responses.yaml#/NotFound
       "500":
         $ref: ../components/responses.yaml#/InternalError
       "503":

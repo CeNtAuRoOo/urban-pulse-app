@@ -31,6 +31,7 @@ export function actor(maxSeconds, needsIncident = false, defaultRole = "CITIZEN"
     role,
     token,
     subject: claims.sub.toLowerCase(),
+    reportId: needsIncident ? uuid(`${role}_REPORT_ID`) : undefined,
     incidentId: needsIncident ? uuid(`${role}_INCIDENT_ID`) : undefined,
   };
 }

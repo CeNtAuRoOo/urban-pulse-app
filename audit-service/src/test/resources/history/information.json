@@ -1,0 +1,144 @@
+{
+  "messages": [
+    {
+      "id": "01a27a5a-f1dd-7994-88cd-a472783e9f6a",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "REPORT_INFORMATION_RESPONDED",
+      "resourceType": "REPORT",
+      "resourceId": "01a27a5a-f0f2-74ca-a952-7626c98f67ef",
+      "actorUserId": "01a27a5a-eee5-7133-bb93-f245df587d71",
+      "reportId": "01a27a5a-f0f2-74ca-a952-7626c98f67ef",
+      "incidentId": "01a27a5a-f0f1-7424-bb5c-ede074271f8c",
+      "occurredAt": "2026-12-15T15:38:30.220176Z",
+      "requestId": "ba212f58-3423-4f79-811c-4e62b899afe4",
+      "summary": null,
+      "details": {
+        "reviewId": "01a27a5a-f132-75fb-a178-7713dd84c9e7",
+        "responseId": "01a27a5a-f1ce-7dd3-8e66-1815980fdca2",
+        "version": "2",
+        "status": "REPORTED"
+      }
+    },
+    {
+      "id": "01a27a5a-f147-7e67-8146-f9ad92f629e7",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "REPORT_REVIEWED",
+      "resourceType": "REPORT",
+      "resourceId": "01a27a5a-f0f2-74ca-a952-7626c98f67ef",
+      "actorUserId": "01a27a5a-f0cf-7d77-bf82-dbfbc77543df",
+      "reportId": "01a27a5a-f0f2-74ca-a952-7626c98f67ef",
+      "incidentId": "01a27a5a-f0f1-7424-bb5c-ede074271f8c",
+      "occurredAt": "2026-12-15T15:38:30.058795Z",
+      "requestId": "47dc0fe2-3333-4de2-9bad-fe7a7aa5d5c8",
+      "summary": null,
+      "details": {
+        "decision": "REQUEST_INFORMATION",
+        "version": "1",
+        "reviewId": "01a27a5a-f132-75fb-a178-7713dd84c9e7",
+        "status": "AWAITING_INFORMATION",
+        "reason": "Aclare ubicación"
+      }
+    },
+    {
+      "id": "01a27a5a-f109-73a2-81dc-6ef180552068",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "REPORT_CREATED",
+      "resourceType": "REPORT",
+      "resourceId": "01a27a5a-f0f2-74ca-a952-7626c98f67ef",
+      "actorUserId": "01a27a5a-eee5-7133-bb93-f245df587d71",
+      "reportId": "01a27a5a-f0f2-74ca-a952-7626c98f67ef",
+      "incidentId": "01a27a5a-f0f1-7424-bb5c-ede074271f8c",
+      "occurredAt": "2026-12-15T15:38:30.000725Z",
+      "requestId": "abca330c-39d1-4c8d-8647-51dae9962cd7",
+      "summary": null,
+      "details": {
+        "version": "0"
+      }
+    },
+    {
+      "id": "01a27a5a-f0ff-755b-b965-e0c2bdc55114",
+      "schemaVersion": 2,
+      "source": "urbanpulse-backend",
+      "action": "INCIDENT_CREATED",
+      "resourceType": "INCIDENT",
+      "resourceId": "01a27a5a-f0f1-7424-bb5c-ede074271f8c",
+      "actorUserId": "01a27a5a-eee5-7133-bb93-f245df587d71",
+      "reportId": null,
+      "incidentId": "01a27a5a-f0f1-7424-bb5c-ede074271f8c",
+      "occurredAt": "2026-12-15T15:38:30.000725Z",
+      "requestId": "abca330c-39d1-4c8d-8647-51dae9962cd7",
+      "summary": null,
+      "details": {
+        "version": "0"
+      }
+    }
+  ],
+  "context": {
+    "contractVersion": 1,
+    "userId": "01a27a5a-eee5-7133-bb93-f245df587d71",
+    "auditRead": false,
+    "securityRevision": "6836ef308384b842657b8eb9b2387370f67c6eaf5876e019c97acc141d1e182d",
+    "history": {
+      "reportId": "01a27a5a-f0f2-74ca-a952-7626c98f67ef",
+      "incidentId": "01a27a5a-f0f1-7424-bb5c-ede074271f8c",
+      "associatedAt": "2026-12-15T15:38:30.000725Z",
+      "status": "REPORTED",
+      "includeIncidentEvents": false,
+      "identifyReporter": true,
+      "visibleReporter": {
+        "id": "01a27a5a-eee5-7133-bb93-f245df587d71",
+        "displayName": "Usuario sintético"
+      },
+      "reportVersion": 2,
+      "incidentVersion": 2,
+      "departmentNames": {}
+    }
+  },
+  "expected": {
+    "data": [
+      {
+        "id": "01a27a5a-f102-7b8e-8712-c4e4417f2504",
+        "eventType": "CREATED",
+        "occurredAt": "2026-12-15T15:38:30.000725Z",
+        "actor": {
+          "id": "01a27a5a-eee5-7133-bb93-f245df587d71",
+          "displayName": "Usuario sintético"
+        },
+        "summary": "Reporte registrado.",
+        "details": {
+          "version": "0"
+        }
+      },
+      {
+        "id": "01a27a5a-f142-731d-aba4-506935c17241",
+        "eventType": "REVIEWED",
+        "occurredAt": "2026-12-15T15:38:30.058795Z",
+        "summary": "Información adicional solicitada.",
+        "details": {
+          "reason": "Aclare ubicación",
+          "decision": "REQUEST_INFORMATION"
+        }
+      },
+      {
+        "id": "01a27a5a-f1da-78ff-9daf-1fa3bf9bac09",
+        "eventType": "INFORMATION_RESPONDED",
+        "occurredAt": "2026-12-15T15:38:30.220176Z",
+        "actor": {
+          "id": "01a27a5a-eee5-7133-bb93-f245df587d71",
+          "displayName": "Usuario sintético"
+        },
+        "summary": "Información adicional recibida.",
+        "details": {}
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "pageSize": 100,
+      "totalItems": 3,
+      "totalPages": 1
+    }
+  }
+}

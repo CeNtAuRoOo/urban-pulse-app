@@ -7,6 +7,7 @@ export function permissions(user?: User, incident?: Incident) {
   const visible = authenticated && (owner || staff);
   return {
     authenticated,
+    audit: authenticated && (admin || user!.roles.includes("AUDITOR")),
     admin,
     staff,
     owner,

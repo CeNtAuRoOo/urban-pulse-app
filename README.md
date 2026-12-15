@@ -4,11 +4,21 @@ UrbanPulse permite comunicar problemas urbanos y seguir su tramitación municipa
 
 ## Desarrollo local
 
-Desde la raíz, prepara las variables privadas del backend y el cliente según la [guía de desarrollo](docs/development.md). Arranca con `docker compose up --build`. El frontend queda en `http://localhost:8888`, la API en `http://127.0.0.1:8080/api/v1` y Mailpit en `http://localhost:9999`. La base de desarrollo contiene 10.000 reportes sintéticos agrupados en 9.999 incidencias y acepta `demo.citizen@urbanpulse.test` con `demo-password`. Al detener el contenedor PostgreSQL se pierden sus datos.
+Prepara `backend/.env.development` y `frontend/.env` según la [guía de desarrollo](docs/development.md). Si ya los tenías, añade la configuración local de auditoría. Desde la raíz en PowerShell:
+
+```powershell
+if (!(Test-Path .env)) { Copy-Item audit-service/.env.example .env }
+docker compose config --quiet
+docker compose up --build
+```
+
+El [Compose habitual](compose.yaml) arranca Expo con recarga en http://localhost:8888, backend en 8080, Audit Service en 8081, Mailpit en 9999, PostgreSQL/PostGIS, PostgreSQL de auditoría y RabbitMQ. El seed carga 10.000 reportes en 9.999 incidencias. Prueba Mis reportes con `demo.citizen@urbanpulse.test` y Auditoría con `demo.auditor@urbanpulse.test` (contraseña local `demo-password`). La publicación inicial en segundo plano puede tardar varios minutos.
+
+Detén con `docker compose stop`. Los datos del dominio, auditoría y broker persisten juntos. Para empezar con datos nuevos usa otro proyecto con los puertos libres. Las plantillas son solo para desarrollo local.
 
 ## Proyecto
 
-El [microservicio de auditoría independiente](audit-service/README.md) tiene su propio `compose.audit.yaml`, contratos y pruebas. Esta primera entrega funciona con mensajes sintéticos y un doble HTTP de autorización en Compose. El backend ya ofrece el contrato interno de autenticación y contexto; la publicación de negocio y el frontend siguen pendientes.
+La [segunda entrega de auditoría](audit-service/docs/integration.md) conecta el backend con Audit Service mediante Outbox y RabbitMQ. Incluye autorización delegada, rol `AUDITOR`, historial por reporte y panel de consulta. El [ensayo integrado](compose.audit-integration.yaml) usa el JAR y almacenamiento inactivo. El [modo independiente](compose.audit.yaml) usa un doble HTTP. Ambos son alternativas para pruebas. [Resultados y límites](audit-service/docs/verification-integration.md).
 
 - [Documentación](docs/README.md) y [contrato API](docs/api/README.md).
 - [Cobertura de RF01–RF26](docs/pending.md#trazabilidad-de-requisitos) y [pendientes](docs/pending.md).

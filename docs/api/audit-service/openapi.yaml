@@ -3,8 +3,8 @@ info:
   title: UrbanPulse Audit Service
   version: 1.0.0
   description: >-
-    Primera entrega independiente de DD-009 (borrador). Autenticación y contexto delegados al backend por REST; Compose usa un doble HTTP.
-    El backend aún ofrece su historial; estas rutas pertenecen al puerto 8081. No hay escritura HTTP ni login.
+    Segunda entrega de DD-009 (borrador). Autenticación y contexto delegados al backend por REST. Solo el modo independiente usa un doble HTTP.
+    El historial se sirve exclusivamente desde Audit Service (8081 en local). No hay escritura HTTP ni login.
   contact:
     name: Equipo UrbanPulse
 servers:
@@ -111,7 +111,7 @@ paths:
         La coordinación vigente del departamento activo y el técnico que ejecuta el trabajo, individualmente
         o como miembro elegible del equipo asignado, pueden consultar reportes VALIDATED sin identificar al titular ajeno.
         AUDITOR por sí solo no amplía acceso. Inexistencia y denegación contextual producen 404.
-        Lista cerrada de hechos del reporte y, si está VALIDATED, prioridad y derivaciones de su incidencia actual desde associatedAt inclusive.
+        Lista cerrada de hechos del reporte y, si está VALIDATED, prioridad, derivaciones y transiciones públicas de su incidencia actual desde associatedAt inclusive.
         Asociación y permisos proceden exclusivamente de la base principal. Orden occurredAt ASC, id ASC.
         Actores municipales y motivos internos nunca se exponen. Rechazo y solicitud conservan su motivo público.
         La asociación y autorización se revalidan antes de devolver; dos intentos máximos, después 503 AUTHORIZATION_CHANGED.
@@ -128,7 +128,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: ../openapi/components/schemas/incidencias.yaml#/HistoryPageDTO
+                $ref: '#/components/schemas/HistoryPageDTO'
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -187,7 +187,7 @@ components:
       required: [id, schemaVersion, source, action, resourceType, resourceId, occurredAt, receivedAt, details]
       properties:
         id: {type: string, format: uuid}
-        schemaVersion: {type: integer, enum: [1]}
+        schemaVersion: {type: integer, enum: [1, 2]}
         source: {type: string, enum: [urbanpulse-backend]}
         action: {type: string, maxLength: 80}
         resourceType: {type: string, maxLength: 80}
@@ -220,3 +220,81 @@ components:
         byAction: {type: array, items: {$ref: '#/components/schemas/Count'}}
         byResourceType: {type: array, items: {$ref: '#/components/schemas/Count'}}
         byDay: {type: array, items: {$ref: '#/components/schemas/Count'}}
+
+    HistoryEventDTO:
+      type: object
+      description: >-
+        El historial incluye los hechos propios del reporte (CREATED, UPDATED, REVIEWED e INFORMATION_RESPONDED).
+        Desde associatedAt, inclusive, publica los cambios de prioridad (PRIORITY_CHANGED), las derivaciones y
+        transferencias (DEPARTMENT_REFERRED y DEPARTMENT_TRANSFERRED) y las transiciones públicas del trabajo
+        (WORK_ASSIGNED, IN_PROGRESS, ASSIGNED_TO_DEPARTMENT por retirada, RESOLVED, REOPENED y CLOSED).
+        Cada hecho se publica una vez. La aceptación y la reasignación que conserva el estado carecen de evento propio.
+        El informante original puede ver su identidad en sus propios hechos CREATED, UPDATED e INFORMATION_RESPONDED.
+        La lectura departamental omite las identidades. Los hechos operativos se proyectan sin motivos ni datos internos.
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+          enum:
+            - CREATED
+            - UPDATED
+            - REVIEWED
+            - INFORMATION_RESPONDED
+            - DEPARTMENT_REFERRED
+            - DEPARTMENT_TRANSFERRED
+            - WORK_ASSIGNED
+            - IN_PROGRESS
+            - ASSIGNED_TO_DEPARTMENT
+            - RESOLVED
+            - REOPENED
+            - CLOSED
+            - PRIORITY_CHANGED
+        occurredAt:
+          type: string
+          format: date-time
+        actor:
+          $ref: ../openapi/components/schemas/usuarios.yaml#/UserSummaryDTO
+        summary:
+          type: string
+          description: Texto estable del servidor; nunca el summary arbitrario del evento interno.
+        details:
+          type: object
+          additionalProperties: false
+          properties:
+            departmentId: {type: string, format: uuid}
+            departmentName: {type: string}
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+            decision:
+              type: string
+              enum:
+                - VALIDATE
+                - REJECT
+                - REQUEST_INFORMATION
+            reason:
+              type: string
+              description: Solo rechazo o solicitud de información.
+            priority:
+              $ref: ../openapi/components/schemas/incidencias.yaml#/IncidentPriority
+          description: Lista permitida de datos públicos; no replica el JSONB de auditoría.
+      required:
+        - id
+        - eventType
+        - occurredAt
+        - summary
+        - details
+    HistoryPageDTO:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/HistoryEventDTO"
+        pagination:
+          $ref: ../openapi/components/schemas/comunes.yaml#/PageMetadata
+      required:
+        - data
+        - pagination

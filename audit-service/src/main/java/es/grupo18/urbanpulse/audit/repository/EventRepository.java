@@ -81,7 +81,7 @@ public class EventRepository {
                 + " GROUP BY 1 ORDER BY 1", q.args(), (r, n) -> new StatisticsDTO.Count(r.getString("key"), r.getLong("n")));
     }
 
-    /** Lista cerrada: las evidencias, reasociaciones y cambios de estado aún no amplían el historial vigente. */
+    /** Filtra hechos comunicables antes de paginar; la transición inicial no duplica la derivación. */
     public PageDTO<EventDTO> history(UUID report, UUID incident, Instant since, int page, int size) {
         PageDTO.validate(page, size);
         var args = new MapSqlParameterSource("report", report).addValue("incident", incident).addValue("since", Timestamp.from(since));
@@ -89,7 +89,9 @@ public class EventRepository {
             (resource_type='REPORT' AND resource_id=cast(:report as text) AND report_id=:report
                 AND action IN ('REPORT_CREATED','REPORT_UPDATED','REPORT_REVIEWED','REPORT_INFORMATION_RESPONDED'))
             OR (resource_type='INCIDENT' AND incident_id=:incident AND occurred_at>=:since
-                AND action IN ('INCIDENT_PRIORITY_CHANGED','DEPARTMENT_REFERRED','DEPARTMENT_TRANSFERRED'))
+                AND (action IN ('INCIDENT_PRIORITY_CHANGED','DEPARTMENT_REFERRED','DEPARTMENT_TRANSFERRED')
+                  OR (schema_version=2 AND action='INCIDENT_STATUS_CHANGED' AND details->>'fromStatus'<>'PENDING'
+                    AND details->>'toStatus' IN ('WORK_ASSIGNED','IN_PROGRESS','ASSIGNED_TO_DEPARTMENT','RESOLVED','CLOSED'))))
             """, args);
         return reads.execute(status -> page(q, page, size, true));
     }
