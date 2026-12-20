@@ -1,0 +1,373 @@
+/categories:
+  get:
+    x-implementation: implemented
+    tags:
+      - Catálogos
+    summary: Listar categorías
+    description: >-
+      Cuenta activa con correo verificado. Orden name ASC, id ASC según la intercalación de PostgreSQL.
+      Sin filtro se incluyen los elementos activos e inactivos. El filtro precede al total y a la paginación.
+    operationId: getCategories
+    x-roles:
+      - AUTHENTICATED
+    x-email-verified: true
+    parameters:
+      - name: active
+        in: query
+        description: true para elementos activos, false para inactivos.
+        schema: { type: boolean }
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/catalogos.yaml#/CategoryPage"
+            example:
+              data: []
+              pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 }
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+  post:
+    x-implementation: implemented
+    tags:
+      - Catálogos
+    summary: Crear categoría
+    description: Alta con rol global ADMIN y correo verificado. Active omitido o null equivale a true. Nombre único sin distinguir mayúsculas, también para categorías inactivas.
+    x-max-body-bytes: 65536
+    operationId: postCategories
+    x-roles:
+      - ADMIN
+    x-email-verified: true
+    requestBody:
+      description: Cuerpo JSON en UTF-8 de hasta 65536 bytes.
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/catalogos.yaml#/CategoryWriteRequest"
+    responses:
+      "201":
+        description: Recurso creado.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/catalogos.yaml#/CategoryDTO"
+        headers:
+          Location:
+            description: URI absoluta de la categoría creada. Siempre presente en la respuesta 201.
+            schema:
+              type: string
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "409":
+        description: Nombre duplicado (CATEGORY_DUPLICATE), también si está inactiva o hay escrituras concurrentes.
+        content:
+          application/problem+json:
+            schema:
+              $ref: "../components/schemas/comunes.yaml#/ProblemDetail"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+/categories/{categoryId}:
+  get:
+    x-implementation: implemented
+    tags:
+      - Catálogos
+    summary: Consultar categoría
+    description: Consulta por UUID, incluida si está inactiva. Requiere correo verificado.
+    operationId: getCategoriesCategoryId
+    x-roles:
+      - AUTHENTICATED
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/CategoryId"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/catalogos.yaml#/CategoryDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        description: Categoría inexistente (CATEGORY_NOT_FOUND).
+        content:
+          application/problem+json:
+            schema:
+              $ref: "../components/schemas/comunes.yaml#/ProblemDetail"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+  patch:
+    x-implementation: implemented
+    tags:
+      - Catálogos
+    summary: Actualizar categoría
+    description: PATCH con rol global ADMIN y correo verificado; omitir conserva, null devuelve 400 INVALID_JSON, objeto vacío devuelve 422 VALIDATION_ERROR. Descripción vacía limpia el contenido; active false desactiva y true reactiva, preservando referencias históricas.
+    x-max-body-bytes: 65536
+    operationId: patchCategoriesCategoryId
+    x-roles:
+      - ADMIN
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/CategoryId"
+    requestBody:
+      description: Cuerpo JSON en UTF-8 de hasta 65536 bytes.
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/catalogos.yaml#/CategoryPatchRequest"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/catalogos.yaml#/CategoryDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        description: Categoría inexistente (CATEGORY_NOT_FOUND).
+        content:
+          application/problem+json:
+            schema:
+              $ref: "../components/schemas/comunes.yaml#/ProblemDetail"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "409":
+        description: Nombre duplicado (CATEGORY_DUPLICATE), también si está inactiva o hay escrituras concurrentes.
+        content:
+          application/problem+json:
+            schema:
+              $ref: "../components/schemas/comunes.yaml#/ProblemDetail"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+/departments:
+  get:
+    x-implementation: implemented
+    tags:
+      - Catálogos
+    summary: Listar departamentos
+    description: >-
+      Cuenta activa con correo verificado. Orden name ASC, id ASC según la intercalación de PostgreSQL.
+      Sin filtro se incluyen los elementos activos e inactivos. El filtro precede al total y a la paginación.
+    operationId: getDepartments
+    x-roles:
+      - AUTHENTICATED
+    x-email-verified: true
+    parameters:
+      - name: active
+        in: query
+        description: true para elementos activos, false para inactivos.
+        schema: { type: boolean }
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/catalogos.yaml#/DepartmentPage"
+            example:
+              data: []
+              pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 }
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+  post:
+    x-implementation: implemented
+    tags:
+      - Catálogos
+    summary: Crear departamento
+    description: Alta con rol global ADMIN y correo verificado. Nombre y código únicos sin distinguir mayúsculas.
+    x-max-body-bytes: 65536
+    operationId: postDepartments
+    x-roles:
+      - ADMIN
+    x-email-verified: true
+    requestBody:
+      description: Cuerpo JSON en UTF-8 de hasta 65536 bytes.
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/catalogos.yaml#/DepartmentWriteRequest"
+    responses:
+      "201":
+        description: Recurso creado.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/catalogos.yaml#/DepartmentDTO"
+        headers:
+          Location:
+            description: URI absoluta del departamento creado. Siempre presente en la respuesta 201.
+            schema:
+              type: string
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+/departments/{departmentId}:
+  get:
+    x-implementation: implemented
+    tags:
+      - Catálogos
+    summary: Consultar departamento
+    description: Consulta por UUID, incluido si está inactivo. Requiere correo verificado.
+    operationId: getDepartmentsDepartmentId
+    x-roles:
+      - AUTHENTICATED
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/catalogos.yaml#/DepartmentDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+  patch:
+    x-implementation: implemented
+    tags:
+      - Catálogos
+    summary: Actualizar departamento
+    description: PATCH con rol global ADMIN y correo verificado; omitir conserva, null devuelve 400. Desactivar preserva referencias históricas. Un departamento con una incidencia operativa asignada distinta de CLOSED devuelve 409 DEPARTMENT_HAS_OPEN_INCIDENTS.
+    x-max-body-bytes: 65536
+    operationId: patchDepartmentsDepartmentId
+    x-roles:
+      - ADMIN
+    x-email-verified: true
+    parameters:
+      - $ref: "../components/parameters.yaml#/DepartmentId"
+    requestBody:
+      description: Cuerpo JSON en UTF-8 de hasta 65536 bytes.
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/catalogos.yaml#/DepartmentPatchRequest"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/catalogos.yaml#/DepartmentDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"

@@ -1,0 +1,486 @@
+/reports/{reportId}/attachments:
+  post:
+    x-max-body-bytes: 11534336
+    tags:
+      - Evidencias
+    summary: Adjuntar fotografía
+    description: >-
+      Titular del reporte, OPERATOR o ADMIN con cuenta activa y correo verificado. Solo REPORTED o
+      AWAITING_INFORMATION admiten fotos. Se comprueban permiso, estado y límite de cinco fotografías
+      activas antes del saneamiento y bajo bloqueo al confirmar. Los demás estados dan 409 ATTACHMENTS_FROZEN
+      y la sexta foto da 409 ATTACHMENT_LIMIT_REACHED. El formato depende de la firma y la decodificación.
+      Se ignora el MIME declarado de la parte ciudadana.
+      Se recodifica sin EXIF ni GPS antes del envío al almacenamiento privado.
+    operationId: postReportsReportIdAttachments
+    x-implementation: implemented
+    x-roles:
+      - CITIZEN
+      - OPERATOR
+      - ADMIN
+    security:
+      - BearerAuth: []
+    parameters:
+      - $ref: ../components/parameters.yaml#/ReportId
+    requestBody:
+      description: >-
+        Exactamente una parte file y, como máximo, una parte de texto description en el cuerpo.
+        No se admiten parámetros de consulta, nombres distintos ni duplicados. Una estructura inválida da 400.
+        Máximo 10 MiB de entrada y salida de imagen y 11 MiB por solicitud multipart.
+        Si el resultado de la confirmación SQL es incierto se conserva el objeto. Consultar la colección
+        antes de plantear un nuevo envío.
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required:
+              - file
+            additionalProperties: false
+            properties:
+              file:
+                type: string
+                format: binary
+                description: JPEG o PNG de hasta 10 MiB (10485760 bytes).
+              description:
+                type: string
+                maxLength: 300
+                description: Texto opcional, máximo 300 puntos Unicode. Si se omite, el DTO devuelve null.
+    responses:
+      "201":
+        description: Evidencia confirmada; sizeBytes corresponde al contenido saneado.
+        headers:
+          Cache-Control:
+            schema:
+              type: string
+              enum:
+                - no-store
+            description: Prohíbe almacenar respuestas privadas.
+          Location:
+            description: Ruta relativa del recurso creado.
+            schema:
+              type: string
+              example: /api/v1/reports/019a6fb0-1234-7000-8000-000000000001/attachments/019a6fb0-1234-7000-8000-000000000002
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/evidencias.yaml#/AttachmentDTO
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "404":
+        $ref: ../components/responses.yaml#/NotFound
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "409":
+        $ref: ../components/responses.yaml#/Conflict
+      "413":
+        $ref: "../components/responses.yaml#/PhotoTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        description: INVALID_ATTACHMENT_FORMAT o INVALID_ATTACHMENT_DESCRIPTION; solo JPEG/PNG íntegros de hasta 16 millones de
+          píxeles y 8192 por lado; descripción de hasta 300 puntos Unicode.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/schemas/comunes.yaml#/ProblemDetail
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+  get:
+    tags:
+      - Evidencias
+    summary: Listar fotografías de un reporte
+    description: >-
+      El titular, OPERATOR y ADMIN pueden ver el nombre saneado. La coordinación vigente y el técnico
+      elegible de la asignación actual solo acceden a reportes ajenos validados de su ámbito,
+      con nombre neutro y uploadedBy nulo. Foto eliminada, reporte oculto o pareja incorrecta dan 404.
+      Hasta cinco fotografías activas por reporte, en orden createdAt DESC, id DESC.
+    operationId: getReportsReportIdAttachments
+    x-implementation: implemented
+    x-roles:
+      - CITIZEN
+      - OPERATOR
+      - ADMIN
+      - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
+    security:
+      - BearerAuth: []
+    parameters:
+      - $ref: ../components/parameters.yaml#/ReportId
+    responses:
+      "200":
+        description: Metadatos de las fotografías activas del reporte autorizado.
+        headers:
+          Cache-Control:
+            schema:
+              type: string
+              enum:
+                - no-store
+            description: Prohíbe almacenar respuestas privadas.
+        content:
+          application/json:
+            schema:
+              type: array
+              maxItems: 5
+              items:
+                $ref: ../components/schemas/evidencias.yaml#/AttachmentDTO
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "404":
+        $ref: ../components/responses.yaml#/NotFound
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+/reports/{reportId}/attachments/{attachmentId}:
+  get:
+    tags:
+      - Evidencias
+    summary: Consultar metadatos de fotografía
+    description: >-
+      El titular, OPERATOR y ADMIN pueden ver el nombre saneado. La coordinación vigente y el técnico
+      elegible de la asignación actual solo acceden a reportes ajenos validados de su ámbito,
+      con nombre neutro y uploadedBy nulo. Foto eliminada, reporte oculto o pareja incorrecta dan 404.
+    operationId: getReportsReportIdAttachmentsAttachmentId
+    x-implementation: implemented
+    x-roles:
+      - CITIZEN
+      - OPERATOR
+      - ADMIN
+      - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
+    security:
+      - BearerAuth: []
+    parameters:
+      - $ref: ../components/parameters.yaml#/ReportId
+      - $ref: ../components/parameters.yaml#/AttachmentId
+    responses:
+      "200":
+        description: Evidencia activa de ese reporte.
+        headers:
+          Cache-Control:
+            schema:
+              type: string
+              enum:
+                - no-store
+            description: Prohíbe almacenar respuestas privadas.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/evidencias.yaml#/AttachmentDTO
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "404":
+        $ref: ../components/responses.yaml#/NotFound
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+  delete:
+    tags:
+      - Evidencias
+    summary: Eliminar lógicamente fotografía
+    description: "Cuenta activa y correo verificado. Titular del reporte u OPERATOR/ADMIN global; una pertenencia
+      TECHNICIAN/DEPARTMENT_COORDINATOR no concede acceso transversal. Solo REPORTED y AWAITING_INFORMATION permiten
+      escritura. Otros estados: 409 ATTACHMENTS_FROZEN, sin excepción para ADMIN. Se revalida bajo bloqueo al confirmar;
+      una subida S3 intermedia se compensa si el reporte quedó congelado. Las lecturas siguen permitidas con la
+      autorización habitual. Reporte fuera de ámbito o inexistente devuelve 404 indistinguible; evidencia ajena, eliminada o
+      pareja de IDs incorrecta también devuelve 404. Respuestas privadas con Cache-Control no-store. Establece deletedAt
+      una sola vez, conserva fila y objeto privado S3 y libera una plaza. Repetir devuelve 404; no hay restauración
+      HTTP. Registra auditoría interna atómica, sin ampliar el historial comunicable del reporte."
+    operationId: deleteReportsReportIdAttachmentsAttachmentId
+    x-implementation: implemented
+    x-roles:
+      - CITIZEN
+      - OPERATOR
+      - ADMIN
+    security:
+      - BearerAuth: []
+    parameters:
+      - $ref: ../components/parameters.yaml#/ReportId
+      - $ref: ../components/parameters.yaml#/AttachmentId
+    responses:
+      "204":
+        description: Baja lógica confirmada, sin cuerpo.
+        headers:
+          Cache-Control:
+            schema:
+              type: string
+              enum:
+                - no-store
+            description: Prohíbe almacenar respuestas privadas.
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "404":
+        $ref: ../components/responses.yaml#/NotFound
+      "409":
+        $ref: ../components/responses.yaml#/Conflict
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+/reports/{reportId}/attachments/{attachmentId}/content:
+  get:
+    tags:
+      - Evidencias
+    summary: Descargar fotografía privada
+    description: >-
+      El titular, OPERATOR y ADMIN pueden ver el nombre saneado. La coordinación vigente y el técnico
+      elegible de la asignación actual solo acceden a reportes ajenos validados de su ámbito,
+      con nombre neutro y uploadedBy nulo. Foto eliminada, reporte oculto o pareja incorrecta dan 404.
+      La autorización se comprueba de nuevo tras leer los bytes y determina el nombre de descarga.
+      La respuesta privada no expone direcciones ni claves del almacenamiento.
+    operationId: getReportsReportIdAttachmentsAttachmentIdContent
+    x-implementation: implemented
+    x-roles:
+      - CITIZEN
+      - OPERATOR
+      - ADMIN
+      - DEPARTMENT_COORDINATOR
+      - TECHNICIAN
+    security:
+      - BearerAuth: []
+    parameters:
+      - $ref: ../components/parameters.yaml#/ReportId
+      - $ref: ../components/parameters.yaml#/AttachmentId
+    responses:
+      "200":
+        description: Fotografía privada autorizada.
+        headers:
+          Cache-Control:
+            schema:
+              type: string
+              enum:
+                - no-store
+            description: Prohíbe almacenar respuestas privadas.
+          Content-Disposition:
+            description: attachment con nombre saneado o neutro según el acceso vigente al terminar la descarga.
+            schema:
+              type: string
+          Content-Length:
+            description: Longitud real de la imagen saneada.
+            schema:
+              type: integer
+              format: int64
+              minimum: 1
+              maximum: 10485760
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "404":
+        $ref: ../components/responses.yaml#/NotFound
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+
+/incidents/{incidentId}/assignments/{assignmentId}/attachments:
+  post:
+    x-max-body-bytes: 11534336
+    tags: [Evidencias]
+    operationId: postWorkEvidence
+    summary: Adjuntar fotografía técnica
+    description: >-
+      Solo un técnico elegible del trabajo activo aceptado. Máximo cinco fotos activas.
+      La parte file admite ausencia de MIME o application/octet-stream. Si se declara un MIME
+      específico debe coincidir con la imagen detectada (image/jpeg o image/png).
+      Se revalidan permisos y plaza al confirmar.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+    requestBody:
+      description: >-
+        Exactamente una parte file y, como máximo, una parte de texto description en el cuerpo.
+        No se admiten parámetros de consulta, nombres distintos ni duplicados. Una estructura inválida da 400.
+        Máximo 10 MiB de entrada y salida de imagen y 11 MiB por solicitud multipart.
+        Si el resultado de la confirmación SQL es incierto se conserva el objeto. Consultar la colección
+        antes de plantear un nuevo envío.
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [file]
+            additionalProperties: false
+            properties:
+              file: { type: string, format: binary, description: JPEG o PNG de hasta 10 MiB. }
+              description: { type: string, maxLength: 300 }
+    responses:
+      "201":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+          Location: { description: Ruta del hecho bajo su padre., schema: { type: string } }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/evidencias.yaml#/WorkEvidence" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413":
+        $ref: "../components/responses.yaml#/PhotoTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        description: Imagen no válida, declaración de MIME específica incompatible o descripción inválida.
+        content:
+          application/problem+json:
+            schema:
+              $ref: "../components/schemas/comunes.yaml#/ProblemDetail"
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  get:
+    tags: [Evidencias]
+    operationId: listWorkEvidence
+    summary: Listar fotografías técnicas
+    description: >-
+      Personal global y coordinación vigente consultan fotos activas de trabajos históricos. El técnico elegible solo consulta la asignación actual. Orden descendente por creación y UUID.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+        content:
+          application/json:
+            schema: { type: array, maxItems: 5, items: { $ref: "../components/schemas/evidencias.yaml#/WorkEvidence" } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+/incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}:
+  get:
+    tags: [Evidencias]
+    operationId: getWorkEvidence
+    summary: Consultar fotografía técnica
+    description: >-
+      Personal global y coordinación vigente consultan fotos activas de trabajos históricos. El técnico elegible solo consulta la asignación actual. Una baja lógica oculta la evidencia.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+      - $ref: "../components/parameters.yaml#/AttachmentId"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/evidencias.yaml#/WorkEvidence" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [Evidencias]
+    operationId: deleteWorkEvidence
+    summary: Retirar fotografía técnica
+    description: >-
+      Autor todavía elegible o coordinación vigente o ADMIN sin interés propio, en un trabajo activo aceptado. La baja repetida devuelve 404.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [TECHNICIAN, DEPARTMENT_COORDINATOR, ADMIN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+      - $ref: "../components/parameters.yaml#/AttachmentId"
+    responses:
+      "204":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+/incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}/content:
+  get:
+    tags: [Evidencias]
+    operationId: downloadWorkEvidence
+    summary: Descargar fotografía técnica
+    description: >-
+      Personal global y coordinación vigente consultan fotos activas de trabajos históricos. El técnico elegible solo consulta la asignación actual. La descarga privada revalida el acceso después de leer los bytes.
+    x-implementation: implemented
+    x-email-verified: true
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+      - $ref: "../components/parameters.yaml#/AssignmentId"
+      - $ref: "../components/parameters.yaml#/AttachmentId"
+    responses:
+      "200":
+        description: Operación completada.
+        headers:
+          Cache-Control: { $ref: "../components/headers.yaml#/PrivateCache" }
+          Content-Disposition: { description: Descarga con nombre saneado., schema: { type: string } }
+          Content-Length:
+            description: Número de bytes de la imagen saneada.
+            schema: { type: integer, format: int64, minimum: 1, maximum: 10485760 }
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

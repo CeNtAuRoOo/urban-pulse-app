@@ -1,0 +1,367 @@
+openapi: 3.0.3
+info:
+  title: UrbanPulse API REST
+  version: 0.10.0
+  description: |-
+    Contrato de los tags Autenticación, Usuarios e Invitaciones implementados en el backend (registro, login,
+    cambio de contraseña, verificación de correo, perfil, administración de usuarios y concesión de permisos por
+    invitación). Departamentos y Categorías admiten consulta, alta y PATCH.
+    Los equipos y episodios técnicos se administran dentro de cada departamento.
+    La asignación vigente da acceso a la ejecución y a las evidencias del trabajo.
+    El seguimiento distingue comunicaciones institucionales y comentarios internos.
+    El registro ciudadano crea un reporte y una incidencia operativa en la misma transacción.
+    Revisiones, solicitudes de información y evidencias se consultan por reporte. El historial de cada reporte se consulta en Audit Service.
+    La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia
+    conservan un historial departamental de la incidencia. El mapa provincial
+    aplica precisión según el ámbito vigente. Contexto urbano conserva el catálogo de activos.
+
+    Solo se admiten los parámetros declarados, una vez cada uno. Los valores predeterminados se
+    aplican cuando se omite el parámetro. Los nombres desconocidos, repeticiones, valores en blanco
+    o límites inválidos dan 400 INVALID_PARAMETER. La excepción de type en activos se indica en su operación.
+    Booleanos de consulta true o false. Los UUID de ruta y consulta deben incluir los cinco grupos
+    completos, con letras hexadecimales en cualquiera de las dos cajas. No se exige la versión del UUID.
+
+    Las colecciones por página devuelven data y pagination con totales del filtro autorizado en esa
+    petición. Las colecciones por cursor devuelven data y pagination con pageSize y nextCursor, nulo
+    al final. No se congela la colección entre peticiones. Los accesos se revalidan en cada lectura.
+    Una colección autorizada sin resultados devuelve 200.
+
+    El JSON se sirve en UTF-8. Un método no admitido puede producir 405 con Allow. Los problemas
+    generados por la API incluyen code y requestId. Los nombres y textos de negocio rechazan NUL
+    y sustitutos Unicode aislados antes del recorte. Cada operación especifica el límite de su cuerpo.
+  contact:
+    name: Equipo UrbanPulse
+servers:
+  - url: http://127.0.0.1:8080/api/v1
+    description: Backend local en desarrollo (prefijo /api/v1 implementado).
+tags:
+  - name: Autenticación
+    description: Registro, login, cambio de contraseña y verificación obligatoria de correo mediante código.
+  - name: Usuarios
+    description: Perfil y gestión administrativa de usuarios.
+  - name: Invitaciones
+    description: Canje y emisión controlados según ADR-007 (aceptado).
+  - name: Catálogos
+    description: Categorías y departamentos.
+  - name: Incidencias
+    description: Registro, consulta, edición y seguimiento.
+  - name: Evidencias
+    description: Fotografías privadas asociadas a reportes.
+  - name: Tramitación
+    description: Revisión, respuestas, reasociación de reportes, prioridad y derivación de expedientes.
+  - name: Contexto urbano
+    description: Datos geográficos, activos y observaciones externas.
+  - name: Mapas
+    description: Consulta provincial de Málaga con permisos vigentes, privacidad y agrupaciones por zoom.
+security:
+  - BearerAuth: []
+paths:
+  /auth/register:
+    $ref: ./paths/autenticacion.yaml#/~1auth~1register
+  /auth/login:
+    $ref: ./paths/autenticacion.yaml#/~1auth~1login
+  /auth/email-verifications/confirm:
+    $ref: ./paths/autenticacion.yaml#/~1auth~1email-verifications~1confirm
+  /auth/email-verifications/resend:
+    $ref: ./paths/autenticacion.yaml#/~1auth~1email-verifications~1resend
+  /users/me/password-changes:
+    $ref: ./paths/autenticacion.yaml#/~1users~1me~1password-changes
+  /users/me:
+    $ref: ./paths/usuarios.yaml#/~1users~1me
+  /users:
+    $ref: ./paths/usuarios.yaml#/~1users
+  /users/{userId}:
+    $ref: ./paths/usuarios.yaml#/~1users~1{userId}
+  /users/me/department-memberships:
+    $ref: ./paths/usuarios.yaml#/~1users~1me~1department-memberships
+  /users/{userId}/department-memberships:
+    $ref: ./paths/usuarios.yaml#/~1users~1{userId}~1department-memberships
+  /staff-invitations:
+    $ref: ./paths/invitaciones.yaml#/~1staff-invitations
+  /staff-invitations/{invitationId}:
+    $ref: ./paths/invitaciones.yaml#/~1staff-invitations~1{invitationId}
+  /users/me/staff-invitation-redemptions:
+    $ref: ./paths/invitaciones.yaml#/~1users~1me~1staff-invitation-redemptions
+  /staff-invitations/{invitationId}/revocations:
+    $ref: ./paths/invitaciones.yaml#/~1staff-invitations~1{invitationId}~1revocations
+  /departments/{departmentId}/teams:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams
+  /departments/{departmentId}/teams/{teamId}:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams~1{teamId}
+  /departments/{departmentId}/teams/{teamId}/members:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams~1{teamId}~1members
+  /departments/{departmentId}/teams/{teamId}/members/{membershipId}:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams~1{teamId}~1members~1{membershipId}
+  /departments/{departmentId}/teams/{teamId}/members/{membershipId}/termination:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1teams~1{teamId}~1members~1{membershipId}~1termination
+  /departments/{departmentId}/memberships/{membershipId}/termination:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1memberships~1{membershipId}~1termination
+  /departments/{departmentId}/technicians:
+    $ref: ./paths/organizacion.yaml#/~1departments~1{departmentId}~1technicians
+  /categories:
+    $ref: ./paths/catalogos.yaml#/~1categories
+  /categories/{categoryId}:
+    $ref: ./paths/catalogos.yaml#/~1categories~1{categoryId}
+  /departments:
+    $ref: ./paths/catalogos.yaml#/~1departments
+  /departments/{departmentId}:
+    $ref: ./paths/catalogos.yaml#/~1departments~1{departmentId}
+  /incidents:
+    $ref: ./paths/incidencias.yaml#/~1incidents
+  /reports:
+    $ref: ./paths/incidencias.yaml#/~1reports
+  /reports/{reportId}:
+    $ref: ./paths/incidencias.yaml#/~1reports~1{reportId}
+  /incidents/{incidentId}/reports:
+    $ref: ./paths/incidencias.yaml#/~1incidents~1{incidentId}~1reports
+  /reports/mine:
+    $ref: ./paths/incidencias.yaml#/~1reports~1mine
+  /incidents/{incidentId}:
+    $ref: ./paths/incidencias.yaml#/~1incidents~1{incidentId}
+  /reports/{reportId}/attachments:
+    $ref: ./paths/evidencias.yaml#/~1reports~1{reportId}~1attachments
+  /reports/{reportId}/attachments/{attachmentId}:
+    $ref: ./paths/evidencias.yaml#/~1reports~1{reportId}~1attachments~1{attachmentId}
+  /reports/{reportId}/attachments/{attachmentId}/content:
+    $ref: ./paths/evidencias.yaml#/~1reports~1{reportId}~1attachments~1{attachmentId}~1content
+  /reports/{reportId}/reviews:
+    $ref: ./paths/tramitacion.yaml#/~1reports~1{reportId}~1reviews
+  /incidents/{incidentId}/priority-decisions:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1priority-decisions
+  /urban-assets:
+    $ref: ./paths/contexto-urbano.yaml#/~1urban-assets
+  /map/incidents:
+    $ref: ./paths/mapas.yaml#/~1map~1incidents
+  /reports/{reportId}/reviews/{reviewId}:
+    $ref: ./paths/tramitacion.yaml#/~1reports~1{reportId}~1reviews~1{reviewId}
+  /incidents/{incidentId}/priority-decisions/{decisionId}:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1priority-decisions~1{decisionId}
+  /reports/{reportId}/information-responses:
+    $ref: ./paths/tramitacion.yaml#/~1reports~1{reportId}~1information-responses
+  /reports/{reportId}/information-responses/{responseId}:
+    $ref: ./paths/tramitacion.yaml#/~1reports~1{reportId}~1information-responses~1{responseId}
+  /reports/{reportId}/review-outcome:
+    $ref: ./paths/tramitacion.yaml#/~1reports~1{reportId}~1review-outcome
+  /reports/{reportId}/duplicate-candidates:
+    $ref: ./paths/derivacion.yaml#/~1reports~1{reportId}~1duplicate-candidates
+  /reports/{reportId}/incident:
+    $ref: ./paths/derivacion.yaml#/~1reports~1{reportId}~1incident
+  /incidents/{incidentId}/department:
+    $ref: ./paths/derivacion.yaml#/~1incidents~1{incidentId}~1department
+  /incidents/{incidentId}/department-referrals:
+    $ref: ./paths/derivacion.yaml#/~1incidents~1{incidentId}~1department-referrals
+  /incidents/{incidentId}/department-referrals/{referralId}:
+    $ref: ./paths/derivacion.yaml#/~1incidents~1{incidentId}~1department-referrals~1{referralId}
+  /incidents/{incidentId}/assignments:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1assignments
+  /incidents/{incidentId}/assignments/{assignmentId}/acceptance:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1acceptance
+  /incidents/{incidentId}/assignments/{assignmentId}/termination:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1termination
+  /incidents/{incidentId}/status-changes:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1status-changes
+  /incidents/{incidentId}/assignments/{assignmentId}:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}
+  /incidents/{incidentId}/status-changes/{statusChangeId}:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1status-changes~1{statusChangeId}
+  /incidents/assigned-to-me:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1assigned-to-me
+  /incidents/{incidentId}/comments:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1comments
+  /incidents/{incidentId}/comments/{commentId}:
+    $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1comments~1{commentId}
+  /reports/{reportId}/comments:
+    $ref: ./paths/tramitacion.yaml#/~1reports~1{reportId}~1comments
+  /incidents/{incidentId}/assignments/{assignmentId}/attachments:
+    $ref: ./paths/evidencias.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1attachments
+  /incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}:
+    $ref: ./paths/evidencias.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1attachments~1{attachmentId}
+  /incidents/{incidentId}/assignments/{assignmentId}/attachments/{attachmentId}/content:
+    $ref: ./paths/evidencias.yaml#/~1incidents~1{incidentId}~1assignments~1{assignmentId}~1attachments~1{attachmentId}~1content
+  /incidents/departmental:
+    $ref: ./paths/incidencias.yaml#/~1incidents~1departmental
+components:
+  securitySchemes:
+    BearerAuth:
+      $ref: ./components/security-schemes.yaml#/BearerAuth
+  schemas:
+    ProblemDetail:
+      $ref: ./components/schemas/comunes.yaml#/ProblemDetail
+    FieldError:
+      $ref: ./components/schemas/comunes.yaml#/FieldError
+    PageMetadata:
+      $ref: ./components/schemas/comunes.yaml#/PageMetadata
+    CursorMetadata:
+      $ref: ./components/schemas/comunes.yaml#/CursorMetadata
+    AssetCursorMetadata:
+      $ref: ./components/schemas/comunes.yaml#/AssetCursorMetadata
+    NextCursor:
+      $ref: ./components/schemas/comunes.yaml#/NextCursor
+    CoordinatesDTO:
+      $ref: ./components/schemas/comunes.yaml#/CoordinatesDTO
+    LocationDTO:
+      $ref: ./components/schemas/incidencias.yaml#/LocationDTO
+    IncidentStatus:
+      $ref: ./components/schemas/incidencias.yaml#/IncidentStatus
+    IncidentPriority:
+      $ref: ./components/schemas/incidencias.yaml#/IncidentPriority
+    CreateReportRequest:
+      $ref: ./components/schemas/incidencias.yaml#/CreateReportRequest
+    UpdateReportRequest:
+      $ref: ./components/schemas/incidencias.yaml#/UpdateReportRequest
+    ReportSummaryDTO:
+      $ref: ./components/schemas/incidencias.yaml#/ReportSummaryDTO
+    ReportDTO:
+      $ref: ./components/schemas/incidencias.yaml#/ReportDTO
+    ReportPageDTO:
+      $ref: ./components/schemas/incidencias.yaml#/ReportPageDTO
+    MyReportsPage:
+      $ref: ./components/schemas/incidencias.yaml#/MyReportsPage
+    ReportStatus:
+      $ref: ./components/schemas/incidencias.yaml#/ReportStatus
+    IncidentDTO:
+      $ref: ./components/schemas/incidencias.yaml#/IncidentDTO
+    IncidentPageDTO:
+      $ref: ./components/schemas/incidencias.yaml#/IncidentPageDTO
+    UserSummaryDTO:
+      $ref: ./components/schemas/usuarios.yaml#/UserSummaryDTO
+    SessionUser:
+      $ref: ./components/schemas/usuarios.yaml#/SessionUser
+    AccountSummaryDTO:
+      $ref: ./components/schemas/usuarios.yaml#/AccountSummaryDTO
+    MembershipPage:
+      $ref: ./components/schemas/usuarios.yaml#/MembershipPage
+    UserDTO:
+      $ref: ./components/schemas/usuarios.yaml#/UserDTO
+    UpdateMyProfileRequest:
+      $ref: ./components/schemas/usuarios.yaml#/UpdateMyProfileRequest
+    AdminUpdateUserRequest:
+      $ref: ./components/schemas/usuarios.yaml#/AdminUpdateUserRequest
+    UsersPageDTO:
+      $ref: ./components/schemas/usuarios.yaml#/UsersPageDTO
+    RoleCode:
+      $ref: ./components/schemas/usuarios.yaml#/RoleCode
+    DepartmentMembershipDTO:
+      $ref: ./components/schemas/usuarios.yaml#/DepartmentMembershipDTO
+    GlobalRoleCode:
+      $ref: ./components/schemas/usuarios.yaml#/GlobalRoleCode
+    DepartmentRoleCode:
+      $ref: ./components/schemas/usuarios.yaml#/DepartmentRoleCode
+    RegisterRequest:
+      $ref: ./components/schemas/autenticacion.yaml#/RegisterRequest
+    LoginRequest:
+      $ref: ./components/schemas/autenticacion.yaml#/LoginRequest
+    ChangePasswordRequest:
+      $ref: ./components/schemas/autenticacion.yaml#/ChangePasswordRequest
+    ConfirmEmailRequest:
+      $ref: ./components/schemas/autenticacion.yaml#/ConfirmEmailRequest
+    TokenDTO:
+      $ref: ./components/schemas/autenticacion.yaml#/TokenDTO
+    InvitationRequest:
+      $ref: ./components/schemas/invitaciones.yaml#/InvitationRequest
+    InvitationDTO:
+      $ref: ./components/schemas/invitaciones.yaml#/InvitationDTO
+    InvitationPageDTO:
+      $ref: ./components/schemas/invitaciones.yaml#/InvitationPageDTO
+    InvitationRedemptionDTO:
+      $ref: ./components/schemas/invitaciones.yaml#/InvitationRedemptionDTO
+    InvitationRedemptionRequest:
+      $ref: ./components/schemas/invitaciones.yaml#/InvitationRedemptionRequest
+    InvitationStatus:
+      $ref: ./components/schemas/invitaciones.yaml#/InvitationStatus
+    StaffGlobalRoleCode:
+      $ref: ./components/schemas/invitaciones.yaml#/StaffGlobalRoleCode
+    GlobalInvitationRequest:
+      $ref: ./components/schemas/invitaciones.yaml#/GlobalInvitationRequest
+    DepartmentInvitationRequest:
+      $ref: ./components/schemas/invitaciones.yaml#/DepartmentInvitationRequest
+    CategoryPage:
+      $ref: ./components/schemas/catalogos.yaml#/CategoryPage
+    DepartmentPage:
+      $ref: ./components/schemas/catalogos.yaml#/DepartmentPage
+    CategoryDTO:
+      $ref: ./components/schemas/catalogos.yaml#/CategoryDTO
+    CategoryWriteRequest:
+      $ref: ./components/schemas/catalogos.yaml#/CategoryWriteRequest
+    CategoryPatchRequest:
+      $ref: ./components/schemas/catalogos.yaml#/CategoryPatchRequest
+    DepartmentDTO:
+      $ref: ./components/schemas/catalogos.yaml#/DepartmentDTO
+    DepartmentWriteRequest:
+      $ref: ./components/schemas/catalogos.yaml#/DepartmentWriteRequest
+    DepartmentPatchRequest:
+      $ref: ./components/schemas/catalogos.yaml#/DepartmentPatchRequest
+    ReviewRequest:
+      $ref: ./components/schemas/tramitacion.yaml#/ReviewRequest
+    ReviewDTO:
+      $ref: ./components/schemas/tramitacion.yaml#/ReviewDTO
+    PriorityRequest:
+      $ref: ./components/schemas/tramitacion.yaml#/PriorityRequest
+    PriorityDecisionDTO:
+      $ref: ./components/schemas/tramitacion.yaml#/PriorityDecisionDTO
+    AttachmentDTO:
+      $ref: ./components/schemas/evidencias.yaml#/AttachmentDTO
+    AssetCatalog:
+      $ref: ./components/schemas/contexto-urbano.yaml#/AssetCatalog
+    NearbyAssets:
+      $ref: ./components/schemas/contexto-urbano.yaml#/NearbyAssets
+    UrbanAssetRecordDTO:
+      $ref: ./components/schemas/contexto-urbano.yaml#/UrbanAssetRecordDTO
+    MapFeatureDTO:
+      $ref: ./components/schemas/mapas.yaml#/MapFeatureDTO
+    MapIncidentsDTO:
+      $ref: ./components/schemas/mapas.yaml#/MapIncidentsDTO
+    InformationResponseRequest:
+      $ref: ./components/schemas/tramitacion.yaml#/InformationResponseRequest
+    InformationResponseDTO:
+      $ref: ./components/schemas/tramitacion.yaml#/InformationResponseDTO
+    ReviewOutcomeDTO:
+      $ref: ./components/schemas/tramitacion.yaml#/ReviewOutcomeDTO
+    PublicReviewDTO:
+      $ref: ./components/schemas/tramitacion.yaml#/PublicReviewDTO
+    ReviewPageDTO:
+      $ref: ./components/schemas/tramitacion.yaml#/ReviewPageDTO
+    PriorityDecisionPageDTO:
+      $ref: ./components/schemas/tramitacion.yaml#/PriorityDecisionPageDTO
+    InformationResponsePageDTO:
+      $ref: ./components/schemas/tramitacion.yaml#/InformationResponsePageDTO
+  parameters:
+    IncidentId:
+      $ref: ./components/parameters.yaml#/IncidentId
+    AttachmentId:
+      $ref: ./components/parameters.yaml#/AttachmentId
+    UserId:
+      $ref: ./components/parameters.yaml#/UserId
+    CategoryId:
+      $ref: ./components/parameters.yaml#/CategoryId
+    DepartmentId:
+      $ref: ./components/parameters.yaml#/DepartmentId
+    ReportId:
+      $ref: ./components/parameters.yaml#/ReportId
+    InvitationId:
+      $ref: ./components/parameters.yaml#/InvitationId
+    Page:
+      $ref: ./components/parameters.yaml#/Page
+    Cursor:
+      $ref: ./components/parameters.yaml#/Cursor
+    PageSize:
+      $ref: ./components/parameters.yaml#/PageSize
+  responses:
+    BadRequest:
+      $ref: ./components/responses.yaml#/BadRequest
+    Unauthorized:
+      $ref: ./components/responses.yaml#/Unauthorized
+    Forbidden:
+      $ref: ./components/responses.yaml#/Forbidden
+    NotFound:
+      $ref: ./components/responses.yaml#/NotFound
+    Conflict:
+      $ref: ./components/responses.yaml#/Conflict
+    ValidationError:
+      $ref: ./components/responses.yaml#/ValidationError
+    TooManyRequests:
+      $ref: ./components/responses.yaml#/TooManyRequests
+    InternalError:
+      $ref: ./components/responses.yaml#/InternalError
+    ServiceUnavailable:
+      $ref: ./components/responses.yaml#/ServiceUnavailable

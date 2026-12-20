@@ -9,11 +9,11 @@
   },
   "scripts": {
     "validate": "node run.mjs validate",
-    "generate": "node run.mjs generate",
-    "check": "node run.mjs check"
+    "generate": "node run.mjs generate"
   },
   "devDependencies": {
-    "@redocly/cli": "2.16.0"
+    "@redocly/cli": "2.16.0",
+    "yaml": "1.10.3"
   },
   "overrides": {
     "styled-components": "6.6.0"

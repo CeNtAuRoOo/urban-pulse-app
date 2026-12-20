@@ -1,0 +1,236 @@
+/staff-invitations:
+  post:
+    x-implementation: implemented
+    tags: [Invitaciones]
+    summary: Emitir invitación municipal
+    description: >-
+      ADMIN activo y EMAIL_VERIFIED. Crea solo una invitación y auditoría; no crea User. Vigencia de 7 días exactos por defecto, desde la emisión incluida hasta la caducidad excluida. Permite duplicados. Código solo por EmailSender después del commit. 201 no garantiza entrega SMTP; ante fallo, revocar y emitir otra. Cuerpo máximo 16 KiB.
+    x-max-body-bytes: 16384
+    operationId: postStaffInvitations
+    security:
+      - BearerAuth: []
+    x-roles: [ADMIN]
+    requestBody:
+      description: Cuerpo JSON en UTF-8 de hasta 16384 bytes.
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/invitaciones.yaml#/InvitationRequest"
+    responses:
+      "201":
+        description: Invitación creada sin secreto; entrega SMTP solicitada.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/invitaciones.yaml#/InvitationDTO"
+        headers:
+          Cache-Control:
+            schema:
+              type: string
+              enum: [no-store]
+          Location:
+            description: Ruta consultable del recurso creado.
+            schema:
+              type: string
+              example: /api/v1/staff-invitations/019a0000-0000-7000-8000-000000000001
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "413":
+        $ref: "../components/responses.yaml#/IdentityPayloadTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+  get:
+    x-implementation: implemented
+    tags: [Invitaciones]
+    summary: Listar invitaciones
+    description: >-
+      ADMIN activo y EMAIL_VERIFIED. Filtros exactos aplicados en SQL antes de paginar. Orden createdAt DESC, id DESC. Página inicial 1; 20 elementos por defecto y máximo 100. Una página posterior al final conserva el total. Un desplazamiento superior a 2147483647 devuelve 400 INVALID_PARAMETER. Filas, total y estado se resuelven en la misma instantánea y con el mismo instante.
+    operationId: getStaffInvitations
+    security:
+      - BearerAuth: []
+    x-roles: [ADMIN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - name: status
+        in: query
+        schema:
+          $ref: "../components/schemas/invitaciones.yaml#/InvitationStatus"
+      - name: email
+        in: query
+        description: Coincidencia exacta tras trim y minúsculas; no admite vacío.
+        schema:
+          type: string
+          format: email
+          maxLength: 254
+      - name: role
+        in: query
+        schema:
+          $ref: "../components/schemas/usuarios.yaml#/RoleCode"
+      - name: departmentId
+        in: query
+        schema:
+          type: string
+          format: uuid
+    responses:
+      "200":
+        description: Página administrativa, sin códigos ni hashes.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/invitaciones.yaml#/InvitationPageDTO"
+        headers:
+          Cache-Control:
+            schema:
+              type: string
+              enum: [no-store]
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/staff-invitations/{invitationId}:
+  get:
+    x-implementation: implemented
+    tags: [Invitaciones]
+    summary: Consultar invitación
+    description: >-
+      Solo ADMIN activo con EMAIL_VERIFIED. Nunca revela el código ni su HMAC.
+    operationId: getStaffInvitation
+    security:
+      - BearerAuth: []
+    x-roles: [ADMIN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/InvitationId"
+    responses:
+      "200":
+        description: Metadatos administrativos.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/invitaciones.yaml#/InvitationDTO"
+        headers:
+          Cache-Control:
+            schema:
+              type: string
+              enum: [no-store]
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/staff-invitations/{invitationId}/revocations:
+  post:
+    x-implementation: implemented
+    tags: [Invitaciones]
+    summary: Revocar invitación activa
+    description: >-
+      Solo ADMIN activo y verificado; cuerpo vacío. Guarda revokedBy, revokedAt y auditoría en una transacción. Estados finales devuelven 409 INVITATION_NOT_ACTIVE; no retira permisos concedidos.
+    x-max-body-bytes: 16384
+    operationId: postStaffInvitationRevocation
+    security:
+      - BearerAuth: []
+    x-roles: [ADMIN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/InvitationId"
+    responses:
+      "204":
+        description: Revocación confirmada; sin cuerpo.
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/IdentityPayloadTooLarge"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+/users/me/staff-invitation-redemptions:
+  post:
+    x-implementation: implemented
+    tags: [Invitaciones]
+    summary: Canjear invitación con cuenta verificada
+    description: >-
+      Requiere JWT de cuenta activa con CITIZEN y EMAIL_VERIFIED. Su email debe coincidir exactamente con el invitado. Concede solo el permiso almacenado, conserva ciudadanía e identidad y audita atómicamente. El JWT existente reconoce roles globales en la siguiente petición. Un permiso activo previo devuelve 409 PERMISSION_ALREADY_GRANTED sin consumir. Código inexistente, usado, revocado, caducado o de otro correo devuelve 422 INVALID_INVITATION_CODE indistinguible. Departamento inactivo o inexistente devuelve 422 INVALID_DEPARTMENT. Cuerpo máximo 16 KiB. Token buckets por usuario 10/900 s e IP 30/900 s, reposición gradual local por instancia.
+    x-max-body-bytes: 16384
+    operationId: postStaffInvitationRedemption
+    security:
+      - BearerAuth: []
+    x-roles: [CITIZEN]
+    requestBody:
+      description: Cuerpo JSON en UTF-8 de hasta 16384 bytes.
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/invitaciones.yaml#/InvitationRedemptionRequest"
+    responses:
+      "200":
+        description: Permiso concedido; no se crea usuario ni se emite otro JWT.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/invitaciones.yaml#/InvitationRedemptionDTO"
+        headers:
+          Cache-Control:
+            schema:
+              type: string
+              enum: [no-store]
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "413":
+        $ref: "../components/responses.yaml#/IdentityPayloadTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "429":
+        $ref: "../components/responses.yaml#/TooManyRequests"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"

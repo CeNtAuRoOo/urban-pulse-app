@@ -7,47 +7,38 @@ const repositoryRoot = resolve(toolsDirectory, '../..');
 const command = process.argv[2];
 
 function fail(message) {
-  console.error(message);
-  process.exit(1);
+  throw new Error(message);
 }
 
 function run(executable, args) {
   const result = spawnSync(executable, args, {
     cwd: repositoryRoot,
+    env: { ...process.env, REDOCLY_TELEMETRY: 'off' },
     stdio: 'inherit',
     shell: false,
   });
   if (result.error) fail(`No se pudo ejecutar ${executable}: ${result.error.message}`);
   if (result.signal) fail(`${executable} terminó por la señal ${result.signal}.`);
-  if (result.status !== 0) process.exit(result.status ?? 1);
+  if (result.status !== 0) fail(`Falló ${args[1]} (código ${result.status}).`);
 }
 
-const source = 'docs/api/openapi/base-openapi.yaml';
+const source = 'docs/api/backend/base-openapi.yaml';
 const yaml = 'docs/api/openapi.yaml';
 const html = 'docs/api/openapi.html';
 const redocly = (...args) => run(process.execPath, [
   resolve(toolsDirectory, 'node_modules/@redocly/cli/bin/cli.js'), ...args,
 ]);
 
-function generate() {
-  redocly('bundle', source, '-o', yaml);
-  redocly('build-docs', yaml, '-o', html, '--template', 'docs/api/redoc-template.hbs');
+if (command !== 'generate' && command !== 'validate') {
+  fail('Usa npm run generate o npm run validate.');
 }
 
-switch (command) {
-  case 'validate':
-    redocly('lint', source);
-    redocly('lint', yaml);
-    break;
-  case 'generate':
-    generate();
-    break;
-  case 'check':
-    redocly('lint', source);
-    generate();
-    redocly('lint', yaml);
-    run('git', ['diff', '--exit-code', '--', yaml, html]);
-    break;
-  default:
-    fail('Comando desconocido. Usa npm run validate, generate o check.');
+if (command === 'validate') {
+  redocly('lint', source, 'docs/api/audit-service/openapi.yaml', 'docs/api/internal/openapi.yaml');
+}
+redocly('bundle', source, '-o', yaml);
+if (command === 'validate') {
+  redocly('lint', yaml);
+} else {
+  redocly('build-docs', yaml, '-o', html, '--template', 'docs/api/redoc-template.hbs');
 }
