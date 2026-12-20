@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-ENV EXPO_PUBLIC_AUDIT_API_URL=http://localhost:8081
 EXPOSE 8888
 
-CMD ["npx", "expo", "start", "--web", "--port", "8888"]
+# Limitar los procesos de Metro al compartir memoria con los dos servicios Java.
+CMD ["npx", "expo", "start", "--web", "--port", "8888", "--max-workers", "2"]

@@ -1,9 +1,9 @@
-# Imagen de desarrollo del backend
+# Compose monta el código y la caché Maven durante el desarrollo.
 FROM maven:3.9.16-eclipse-temurin-25
 
 WORKDIR /app
 
-ENV SERVER_PORT=8080
+HEALTHCHECK --interval=10s --timeout=6s --start-period=180s --retries=3 CMD ["curl", "-fsS", "--max-time", "5", "http://127.0.0.1:8080/actuator/health/readiness"]
 
 EXPOSE 8080
 

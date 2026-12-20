@@ -1,0 +1,5 @@
+# El contexto de la imagen optimizada es la raíz del repositorio.
+**
+!audit-service/pom.xml
+!audit-service/src/**
+!docs/events/examples/*.json

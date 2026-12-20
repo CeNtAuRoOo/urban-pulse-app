@@ -1,0 +1,10 @@
+# Compose monta el código y la caché Maven durante el desarrollo.
+FROM maven:3.9.16-eclipse-temurin-25
+
+WORKDIR /app
+
+HEALTHCHECK --interval=10s --timeout=6s --start-period=180s --retries=5 CMD ["curl", "-fsS", "--max-time", "5", "http://127.0.0.1:8081/actuator/health/liveness"]
+
+EXPOSE 8081
+
+CMD ["mvn", "spring-boot:run"]
