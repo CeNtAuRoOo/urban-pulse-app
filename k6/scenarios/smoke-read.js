@@ -1,7 +1,7 @@
 import { actor } from "../lib/auth.js";
 import { mapQuery, staffQuery } from "../lib/config.js";
 import { optionsFor } from "../lib/metrics.js";
-import { preflight, smoke } from "../lib/reads.js";
+import { mapPrivacy, preflight, smoke } from "../lib/reads.js";
 
 const identity = actor(300, true);
 const viewport = mapQuery();
@@ -10,6 +10,7 @@ export const options = optionsFor(
   { smoke: { executor: "shared-iterations", vus: 1, iterations: 1, maxDuration: "3m" } },
   [
     "profile",
+    "memberships",
     "categories",
     "departments",
     "mine",
@@ -23,7 +24,9 @@ export const options = optionsFor(
   { smoke: true }
 );
 export function setup() {
-  return preflight(identity, true);
+  const validated = preflight(identity, true);
+  mapPrivacy(identity);
+  return validated;
 }
 export default function (data) {
   smoke({ ...identity, reporterId: data.reporterId }, viewport, search);

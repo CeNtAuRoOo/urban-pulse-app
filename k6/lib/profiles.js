@@ -1,7 +1,9 @@
+import { acceptance } from "./fixtures.js";
 import { choice, number, requireFlag } from "./config.js";
 
 export function readProfile() {
-  const kind = choice("READ_PROFILE", "load", ["load", "stress", "spike", "soak"]);
+  const kind = choice("READ_PROFILE", "load", ["acceptance", "load", "stress", "spike", "soak"]);
+  if (kind === "acceptance") return { kind, maxSeconds: 315, scenario: acceptance };
   const vus = number("VUS", 3, 1, 50);
   const seconds = number("DURATION_SECONDS", kind === "soak" ? 900 : 60, 10, kind === "soak" ? 1800 : 300);
   if (kind !== "load" || vus > 10 || seconds > 300) requireFlag("K6_ALLOW_HEAVY");

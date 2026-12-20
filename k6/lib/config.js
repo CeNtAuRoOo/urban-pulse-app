@@ -1,5 +1,5 @@
-import { isUuid } from "./contracts.js";
-export { isUuid, states } from "./contracts.js";
+import { isUuid, reportStates } from "./contracts.js";
+export { isUuid };
 
 export function number(name, fallback, min, max, integer = true) {
   if (__ENV[name] !== undefined && !__ENV[name].trim()) throw new Error(`${name}: no puede estar vacío.`);
@@ -28,37 +28,18 @@ export function uuid(name, required = true) {
   return value.toLowerCase();
 }
 
-export const baseUrl = (__ENV.BASE_URL === undefined ? "http://127.0.0.1:8080" : __ENV.BASE_URL).replace(
-  /\/$/,
-  ""
-);
-// Solo orígenes completos: sin usuario, ruta, query ni fragmento que alteren el destino.
-const origin =
-  /^(https?):\/\/(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::([0-9]{1,5}))?$/i.exec(
-    baseUrl
-  );
-if (!origin || (origin[3] && (Number(origin[3]) < 1 || Number(origin[3]) > 65535))) {
-  throw new Error("BASE_URL debe ser un origen HTTP(S) sin ruta, credenciales ni parámetros.");
+// El lanzador acaba de cotejar ambos destinos con el mismo proyecto y sus tres volúmenes.
+if (__ENV.K6_ENVIRONMENT !== "isolated-test" || !/^up-audit-check-[0-9a-f]{16}$/.test(__ENV.K6_PROJECT || "")) {
+  throw new Error("Se requiere el laboratorio desechable de k6/run.mjs.");
 }
-if (__ENV.K6_ENVIRONMENT !== "isolated-test") {
-  throw new Error(
-    "Confirmar aislamiento de API y BD mediante K6_ENVIRONMENT=isolated-test. Producción está excluida."
-  );
+function origin(name) {
+  const match = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/.exec(__ENV[name] || "");
+  if (!match || Number(match[1]) > 65535) throw new Error(name + " debe ser el puerto local del laboratorio.");
+  return match[0];
 }
-const local = ["localhost", "127.0.0.1", "[::1]"].includes(origin[2].toLowerCase());
-if (
-  !local &&
-  (__ENV.K6_ALLOW_REMOTE !== "1" || __ENV.K6_REMOTE_ORIGIN !== baseUrl || origin[1] !== "https")
-) {
-  throw new Error(
-    "Destino remoto bloqueado. Solo pruebas autorizadas con HTTPS, K6_ALLOW_REMOTE=1 y K6_REMOTE_ORIGIN idéntico a BASE_URL."
-  );
-}
-
-// No se propaga el Bearer a un origen arbitrario. En remoto solo se admite el mismo proxy autorizado.
-export const auditBaseUrl = __ENV.AUDIT_BASE_URL ?? (local ? "http://127.0.0.1:8081" : baseUrl);
-if (auditBaseUrl !== baseUrl && (!local || !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):[1-9]\d{0,4}$/i.test(auditBaseUrl)
-    || Number(auditBaseUrl.split(":").pop()) > 65535)) throw new Error("AUDIT_BASE_URL debe ser local o el mismo proxy autorizado.");
+export const baseUrl = origin("BASE_URL");
+export const auditBaseUrl = origin("AUDIT_BASE_URL");
+if (baseUrl === auditBaseUrl) throw new Error("AUDIT_BASE_URL debe corresponder al segundo servicio.");
 
 export const timeoutSeconds = number("HTTP_TIMEOUT_SECONDS", 10, 1, 30);
 export const page = number("PAGE", 1, 1, 10000);
@@ -74,7 +55,7 @@ export function query(parameters) {
 }
 
 export function staffQuery() {
-  const status = choice("REPORT_STATUS", "REPORTED", ["REPORTED", "AWAITING_INFORMATION", "VALIDATED", "REJECTED"]);
+  const status = choice("REPORT_STATUS", "REPORTED", reportStates);
   return query({ page, pageSize, status });
 }
 

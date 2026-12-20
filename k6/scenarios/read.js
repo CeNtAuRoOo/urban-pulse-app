@@ -11,7 +11,9 @@ const search = identity.role === "CITIZEN" ? undefined : staffQuery();
 const operations = ["mine", "detail", "history", "categories", "departments", "staff_list"];
 export const options = optionsFor(
   { [profile.kind]: profile.scenario },
-  operations.filter((_, index) => weights[index] > 0)
+  operations.filter((_, index) => weights[index] > 0),
+  {},
+  { minimum: profile.kind === "acceptance" ? 100 : 1 }
 );
 export function setup() {
   return preflight(identity, true);

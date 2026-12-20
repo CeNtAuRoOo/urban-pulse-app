@@ -1,0 +1,31 @@
+{
+  "reportId": "029b0000-0000-7000-8000-000000000401",
+  "incidentId": "129b0000-0000-7000-8000-000000000401",
+  "title": "K6 Tronco caido con revision",
+  "description": "El arbol bloquea una acera, se pidio informacion y se valido el expediente.",
+  "reporter": {
+    "id": "029b0000-0000-7000-8000-000000000004",
+    "displayName": "K6 Segundo Ciudadano"
+  },
+  "category": {
+    "id": "029b0000-0000-7000-8000-000000000104",
+    "name": "K6 Parques",
+    "description": "Incidencias sinteticas de arbolado",
+    "active": true
+  },
+  "location": { "coordinates": { "latitude": 36.7213, "longitude": -4.4214, "accuracyMeters": 5.0 } },
+  "status": "VALIDATED",
+  "priority": "HIGH",
+  "assignedDepartment": {
+    "id": "029b0000-0000-7000-8000-000000000202",
+    "name": "K6 Parques y jardines",
+    "code": "K6_PARQ"
+  },
+  "createdAt": "2026-11-10T12:00:00Z",
+  "updatedAt": "2026-11-11T16:00:00Z",
+  "incidentStatus": "ASSIGNED_TO_DEPARTMENT",
+  "validatedReportCount": 1,
+  "incidentVersion": 6,
+  "associatedAt": "2026-11-10T12:00:00Z",
+  "version": 3
+}

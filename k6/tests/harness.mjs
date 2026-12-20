@@ -1,16 +1,18 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createContext, SourceTextModule, SyntheticModule } from "node:vm";
 
 const root = new URL("../", import.meta.url);
 
 // Solo módulos locales y dobles explícitos. El contexto no dispone de fetch, process ni sockets.
 export async function offline(entry, env = {}, responder) {
+  const { createContext, SourceTextModule, SyntheticModule } = await import("node:vm");
   const calls = [],
     samples = [],
     checks = [],
     sleeps = [];
-  const context = createContext({ __ENV: { K6_ENVIRONMENT: "isolated-test", ...env }, __VU: 1, __ITER: 0 });
+  const context = createContext({ __ENV: { K6_ENVIRONMENT: "isolated-test",
+    K6_PROJECT: "up-audit-check-0000000000000000",
+    BASE_URL: "http://127.0.0.1:8080", AUDIT_BASE_URL: "http://127.0.0.1:8081", ...env }, __VU: 1, __ITER: 0 });
   class Metric {
     constructor(name) {
       this.name = name;
@@ -25,6 +27,9 @@ export async function offline(entry, env = {}, responder) {
         const results = Object.values(predicates).map((predicate) => Boolean(predicate(value)));
         checks.push({ results, tags: { ...tags } });
         return results.every(Boolean);
+      },
+      fail(message) {
+        throw new Error("FAIL: " + message);
       },
       group(_name, callback) {
         return callback();

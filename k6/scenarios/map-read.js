@@ -10,7 +10,9 @@ const identity = actor(seconds + 105);
 const viewport = mapQuery();
 export const options = optionsFor(
   { map: { executor: "constant-vus", vus: 1, duration: `${seconds}s`, gracefulStop: "15s" } },
-  ["map"]
+  ["map"],
+  {},
+  { smoke: true }
 );
 export function setup() {
   preflight(identity);

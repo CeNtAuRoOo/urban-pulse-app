@@ -1,17 +1,16 @@
-# Fixtures de k6
+# Población sintética para k6
 
-[Cluster](maps-cluster.json) e [incidencia individual](maps-incident.json) son respuestas sintéticas para las pruebas offline. El [dataset de desarrollo](../../backend/dev/database/seed.sql) identifica de forma estable cuentas e incidencias para las peticiones reales del [lanzador](../run-all-k6.ps1).
+El [lanzador](../run.mjs) usa el [seed](../../backend/dev/database/seed.sql) en un proyecto desechable y los [identificadores comunes](../lib/fixtures.js). Distingue el identificador de reporte del de la incidencia a la que está asociado. El sufijo no basta para decidir a qué recurso pertenece un UUID.
 
-Los UUID de esta tabla comparten el prefijo `029b0000-0000-7000-8000-000000000`. Añade los tres dígitos del sufijo.
+| Recurso | Prefijo | Sufijos relevantes |
+| --- | --- | --- |
+| Cuentas de carga | `029b0000-0000-7000-8000-000000000` | 001 titular, 002 administración, 003 operador, 004 segundo ciudadano, 005 técnico, 006 coordinación, 007 sin verificar y 008 inactiva |
+| Categoría | `029b0000-0000-7000-8000-000000000` | 104, activa para el alta |
+| Reportes de carga | `029b0000-0000-7000-8000-000000000` | 401 derivado, 403 corregido por su titular, 406 validado |
+| Incidencias de carga | `129b0000-0000-7000-8000-000000000` | 401, 403 y 406 para esos reportes |
+| Reporte de referencia para ranking | `019a0000-0000-7000-8000-000000000` | 402 |
+| Incidencias de referencia para ranking | `119a0000-0000-7000-8000-000000000` | 402 origen y 409 candidata |
 
-| Sufijo                | Recurso                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------ |
-| 001 / 003             | Cuentas `k6.citizen@urbanpulse.test` y `k6.operator@urbanpulse.test`                                   |
-| 002 / 004 / 005 / 006 | Administración, segundo ciudadano, técnico y coordinación                                              |
-| 007 / 008             | Cuenta pendiente de verificación e inactiva                                                            |
-| 104                   | Categoría activa para búsquedas                                                                        |
-| 401 / 402             | Expediente con revisión, respuesta y prioridad / candidato próximo sin vincular                        |
-| 403                   | Incidencia propia corregida del ciudadano                                                              |
-| 404–408               | Rechazo, solicitud pendiente, validación priorizada, solicitud respondida y otra validación priorizada |
+Los inicios de sesión de la mezcla emplean `k6.citizen@urbanpulse.test` y `k6.operator@urbanpulse.test`. El smoke de auditoría usa también las cuentas de demostración. La contraseña pública `demo-password` solo corresponde a esta población sintética.
 
-Las cuentas históricas del cliente conservan el prefijo `019a0000-0000-7000-8000-`. Todas las cuentas sintéticas comparten la contraseña pública de desarrollo `demo-password`.
+Las respuestas [individual pública](maps-incident.json), [del titular](maps-owner.json), [agrupada](maps-cluster.json) y de [reporte derivado](report-routed.json) fijan estructuras para las pruebas offline. El titular de un reporte validado puede ver coordenadas exactas sin acceso al detalle privado. La asignación departamental del reporte incluye `id`, `name` y `code`. Antes de medir se compara la respuesta del operador con el último ejemplo, normalizando únicamente los tres instantes variables tras validar su formato.
