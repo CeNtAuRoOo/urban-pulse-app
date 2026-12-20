@@ -7,8 +7,8 @@ from pathlib import Path
 import pika
 
 if len(sys.argv) != 2:
-    raise SystemExit("Uso: python scripts/publish-fixture.py docs/examples/report-created.json")
-body = Path(sys.argv[1]).read_bytes()
+    raise SystemExit("Uso: python tools/rabbitmq/publish-fixture.py docs/events/examples/report-created.json")
+body = sys.stdin.buffer.read(32769) if sys.argv[1] == "-" else Path(sys.argv[1]).read_bytes()
 parameters = pika.ConnectionParameters(
     host=os.environ.get("RABBITMQ_HOST", "localhost"),
     port=int(os.environ.get("RABBITMQ_PORT", "5673")),
