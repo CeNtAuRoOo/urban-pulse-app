@@ -1,0 +1,44 @@
+{
+  "properties": [
+    {
+      "name": "audit.messaging.auto-startup",
+      "type": "java.lang.Boolean",
+      "description": "Inicia los consumidores de RabbitMQ al arrancar el servicio."
+    },
+    {
+      "name": "audit.messaging.retry-delay-ms",
+      "type": "java.lang.Long",
+      "description": "Espera en milisegundos antes de reintentar la entrega."
+    },
+    {
+      "name": "audit.cursor-secret",
+      "type": "java.lang.String",
+      "description": "Clave para firmar los cursores de auditoría."
+    },
+    {
+      "name": "audit.backend.base-url",
+      "type": "java.net.URI",
+      "description": "Dirección interna del backend municipal para autorizar consultas."
+    },
+    {
+      "name": "audit.backend.service-key",
+      "type": "java.lang.String",
+      "description": "Clave de servicio para autenticar las peticiones internas."
+    },
+    {
+      "name": "audit.backend.connect-timeout",
+      "type": "java.time.Duration",
+      "description": "Plazo máximo de conexión con el backend municipal."
+    },
+    {
+      "name": "audit.backend.read-timeout",
+      "type": "java.time.Duration",
+      "description": "Plazo máximo de lectura de la respuesta del backend municipal."
+    },
+    {
+      "name": "audit.allowed-origins",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Orígenes web autorizados para consultar la API de auditoría."
+    }
+  ]
+}

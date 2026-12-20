@@ -1,0 +1,1469 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:urbanpulse:audit:event:2
+title: UrbanPulse AuditMessage v2
+type: object
+additionalProperties: false
+description: "Las igualdades entre referencias, reglas condicionales de
+  revisión/roles y límite de 32768 bytes se completan en docs/events/README.md y
+  EventContract. Precisión máxima: microsegundos UTC."
+required:
+  - id
+  - schemaVersion
+  - source
+  - action
+  - resourceType
+  - resourceId
+  - occurredAt
+  - details
+  - requestId
+properties:
+  id:
+    type: string
+    pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+    format: uuid
+  schemaVersion:
+    type: integer
+    const: 2
+  source:
+    const: urbanpulse-backend
+  action:
+    type: string
+    enum:
+      - REPORT_CREATED
+      - REPORT_UPDATED
+      - REPORT_REVIEWED
+      - REPORT_INFORMATION_RESPONDED
+      - REPORT_REASSOCIATED
+      - INCIDENT_CREATED
+      - INCIDENT_CLASSIFIED
+      - INCIDENT_ARCHIVED
+      - INCIDENT_PRIORITY_CHANGED
+      - DEPARTMENT_REFERRED
+      - DEPARTMENT_TRANSFERRED
+      - INCIDENT_STATUS_CHANGED
+      - ATTACHMENT_CREATED
+      - ATTACHMENT_DELETED
+      - TECHNICAL_EVIDENCE_CREATED
+      - TECHNICAL_EVIDENCE_DELETED
+      - WORK_ASSIGNED
+      - WORK_ACCEPTED
+      - WORK_ENDED
+      - COMMENT_CREATED
+      - STAFF_INVITATION_CREATED
+      - STAFF_INVITATION_REDEEMED
+      - STAFF_INVITATION_REVOKED
+      - USER_ACTIVATED
+      - USER_DEACTIVATED
+      - USER_ROLE_GRANTED
+      - USER_ROLE_REVOKED
+      - DEPARTMENT_MEMBERSHIP_STARTED
+      - DEPARTMENT_MEMBERSHIP_ENDED
+      - TEAM_CREATED
+      - TEAM_UPDATED
+      - TEAM_MEMBERSHIP_STARTED
+      - TEAM_MEMBERSHIP_ENDED
+      - DEPARTMENT_CREATED
+      - DEPARTMENT_UPDATED
+      - CATEGORY_CREATED
+      - CATEGORY_UPDATED
+  resourceType:
+    type: string
+    maxLength: 80
+  resourceId:
+    type: string
+    pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    format: uuid
+  actorUserId:
+    anyOf:
+      - type: string
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        format: uuid
+      - type: "null"
+  reportId:
+    anyOf:
+      - type: string
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        format: uuid
+      - type: "null"
+  incidentId:
+    anyOf:
+      - type: string
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        format: uuid
+      - type: "null"
+  occurredAt:
+    type: string
+    format: date-time
+    pattern: ^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$
+  requestId:
+    type: string
+    pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    format: uuid
+  summary:
+    type: "null"
+  details:
+    type: object
+    additionalProperties:
+      type: string
+allOf:
+  - if:
+      properties:
+        action:
+          const: REPORT_CREATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: REPORT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - version
+          properties:
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+        reportId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+      required:
+        - reportId
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: REPORT_UPDATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: REPORT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - version
+          properties:
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+        reportId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+      required:
+        - reportId
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: REPORT_REVIEWED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: REPORT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - reviewId
+            - decision
+            - version
+            - status
+          properties:
+            reviewId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            decision:
+              type: string
+              enum:
+                - VALIDATE
+                - REJECT
+                - REQUEST_INFORMATION
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+            status:
+              type: string
+              enum:
+                - REPORTED
+                - AWAITING_INFORMATION
+                - VALIDATED
+                - REJECTED
+            reason:
+              type: string
+              minLength: 1
+              maxLength: 2000
+              pattern: ^[^\u0000\uD800-\uDFFF]*$
+              not:
+                pattern: ^\s*$
+            previousCategoryId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            categoryId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        reportId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+      required:
+        - reportId
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: REPORT_INFORMATION_RESPONDED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: REPORT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - reviewId
+            - responseId
+            - version
+            - status
+          properties:
+            reviewId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            responseId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+            status:
+              type: string
+              enum:
+                - REPORTED
+                - AWAITING_INFORMATION
+                - VALIDATED
+                - REJECTED
+        reportId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+      required:
+        - reportId
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: REPORT_REASSOCIATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: REPORT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - originIncidentId
+            - destinationIncidentId
+            - version
+          properties:
+            originIncidentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            destinationIncidentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+        reportId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+      required:
+        - reportId
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: INCIDENT_CREATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: INCIDENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - version
+          properties:
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+            categoryId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: INCIDENT_CLASSIFIED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: INCIDENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - version
+          properties:
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+            previousCategoryId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            categoryId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: INCIDENT_ARCHIVED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: INCIDENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - destinationIncidentId
+            - version
+          properties:
+            destinationIncidentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: INCIDENT_PRIORITY_CHANGED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: INCIDENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - decisionId
+            - priority
+            - version
+          properties:
+            decisionId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            priority:
+              type: string
+              enum:
+                - LOW
+                - MEDIUM
+                - HIGH
+                - CRITICAL
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+            previousPriority:
+              type: string
+              enum:
+                - LOW
+                - MEDIUM
+                - HIGH
+                - CRITICAL
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: DEPARTMENT_REFERRED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: INCIDENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - referralId
+            - toDepartmentId
+          properties:
+            referralId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            toDepartmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: DEPARTMENT_TRANSFERRED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: INCIDENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - referralId
+            - fromDepartmentId
+            - toDepartmentId
+          properties:
+            referralId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            fromDepartmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            toDepartmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: INCIDENT_STATUS_CHANGED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: INCIDENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - changeId
+            - fromStatus
+            - toStatus
+          properties:
+            changeId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            fromStatus:
+              type: string
+              enum:
+                - PENDING
+                - ASSIGNED_TO_DEPARTMENT
+                - WORK_ASSIGNED
+                - IN_PROGRESS
+                - RESOLVED
+                - CLOSED
+            toStatus:
+              type: string
+              enum:
+                - PENDING
+                - ASSIGNED_TO_DEPARTMENT
+                - WORK_ASSIGNED
+                - IN_PROGRESS
+                - RESOLVED
+                - CLOSED
+            assignmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+          oneOf:
+            - properties:
+                fromStatus:
+                  const: PENDING
+                toStatus:
+                  enum:
+                    - ASSIGNED_TO_DEPARTMENT
+              not:
+                required:
+                  - assignmentId
+            - properties:
+                fromStatus:
+                  const: ASSIGNED_TO_DEPARTMENT
+                toStatus:
+                  enum:
+                    - WORK_ASSIGNED
+            - properties:
+                fromStatus:
+                  const: WORK_ASSIGNED
+                toStatus:
+                  enum:
+                    - IN_PROGRESS
+                    - ASSIGNED_TO_DEPARTMENT
+            - properties:
+                fromStatus:
+                  const: IN_PROGRESS
+                toStatus:
+                  enum:
+                    - WORK_ASSIGNED
+                    - ASSIGNED_TO_DEPARTMENT
+                    - RESOLVED
+            - properties:
+                fromStatus:
+                  const: RESOLVED
+                toStatus:
+                  enum:
+                    - ASSIGNED_TO_DEPARTMENT
+                    - CLOSED
+              not:
+                required:
+                  - assignmentId
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: ATTACHMENT_CREATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: ATTACHMENT
+        details:
+          type: object
+          additionalProperties: false
+          required: []
+          properties: {}
+        reportId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+      required:
+        - reportId
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: ATTACHMENT_DELETED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: ATTACHMENT
+        details:
+          type: object
+          additionalProperties: false
+          required: []
+          properties: {}
+        reportId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+      required:
+        - reportId
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: TECHNICAL_EVIDENCE_CREATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: TECHNICAL_EVIDENCE
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - assignmentId
+          properties:
+            assignmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: TECHNICAL_EVIDENCE_DELETED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: TECHNICAL_EVIDENCE
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - assignmentId
+          properties:
+            assignmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: WORK_ASSIGNED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: ASSIGNMENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - departmentId
+          properties:
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            teamId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            technicianMembershipId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+          oneOf:
+            - required:
+                - technicianMembershipId
+            - required:
+                - teamId
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: WORK_ACCEPTED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: ASSIGNMENT
+        details:
+          type: object
+          additionalProperties: false
+          required: []
+          properties: {}
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: WORK_ENDED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: ASSIGNMENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - outcome
+          properties:
+            outcome:
+              type: string
+              enum:
+                - REASSIGNED
+                - WITHDRAWN
+                - RESOLVED
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: COMMENT_CREATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: COMMENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - visibility
+          properties:
+            visibility:
+              type: string
+              enum:
+                - INTERNAL
+                - PUBLIC
+        incidentId:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          format: uuid
+        reportId:
+          type: "null"
+      required:
+        - incidentId
+  - if:
+      properties:
+        action:
+          const: STAFF_INVITATION_CREATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: StaffInvitation
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - role
+            - scope
+          properties:
+            role:
+              type: string
+              enum:
+                - CITIZEN
+                - OPERATOR
+                - ADMIN
+                - AUDITOR
+                - TECHNICIAN
+                - DEPARTMENT_COORDINATOR
+            scope:
+              type: string
+              enum:
+                - GLOBAL
+                - DEPARTMENT
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        reportId:
+          type: "null"
+        incidentId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: STAFF_INVITATION_REDEEMED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: StaffInvitation
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - role
+            - scope
+          properties:
+            role:
+              type: string
+              enum:
+                - CITIZEN
+                - OPERATOR
+                - ADMIN
+                - AUDITOR
+                - TECHNICIAN
+                - DEPARTMENT_COORDINATOR
+            scope:
+              type: string
+              enum:
+                - GLOBAL
+                - DEPARTMENT
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        reportId:
+          type: "null"
+        incidentId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: STAFF_INVITATION_REVOKED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: StaffInvitation
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - role
+            - scope
+          properties:
+            role:
+              type: string
+              enum:
+                - CITIZEN
+                - OPERATOR
+                - ADMIN
+                - AUDITOR
+                - TECHNICIAN
+                - DEPARTMENT_COORDINATOR
+            scope:
+              type: string
+              enum:
+                - GLOBAL
+                - DEPARTMENT
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        reportId:
+          type: "null"
+        incidentId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: USER_ACTIVATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: USER
+        details:
+          type: object
+          additionalProperties: false
+          required: []
+          properties: {}
+        reportId:
+          type: "null"
+        incidentId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: USER_DEACTIVATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: USER
+        details:
+          type: object
+          additionalProperties: false
+          required: []
+          properties: {}
+        reportId:
+          type: "null"
+        incidentId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: USER_ROLE_GRANTED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: USER
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - role
+          properties:
+            role:
+              type: string
+              enum:
+                - CITIZEN
+                - OPERATOR
+                - ADMIN
+                - AUDITOR
+                - TECHNICIAN
+                - DEPARTMENT_COORDINATOR
+        reportId:
+          type: "null"
+        incidentId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: USER_ROLE_REVOKED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: USER
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - role
+          properties:
+            role:
+              type: string
+              enum:
+                - CITIZEN
+                - OPERATOR
+                - ADMIN
+                - AUDITOR
+                - TECHNICIAN
+                - DEPARTMENT_COORDINATOR
+        reportId:
+          type: "null"
+        incidentId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: DEPARTMENT_MEMBERSHIP_STARTED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: DEPARTMENT_MEMBERSHIP
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - userId
+            - departmentId
+            - role
+          properties:
+            userId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            role:
+              type: string
+              enum:
+                - CITIZEN
+                - OPERATOR
+                - ADMIN
+                - AUDITOR
+                - TECHNICIAN
+                - DEPARTMENT_COORDINATOR
+        reportId:
+          type: "null"
+        incidentId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: DEPARTMENT_MEMBERSHIP_ENDED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: DEPARTMENT_MEMBERSHIP
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - userId
+            - departmentId
+            - role
+          properties:
+            userId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            role:
+              type: string
+              enum:
+                - CITIZEN
+                - OPERATOR
+                - ADMIN
+                - AUDITOR
+                - TECHNICIAN
+                - DEPARTMENT_COORDINATOR
+        reportId:
+          type: "null"
+        incidentId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: TEAM_CREATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: TEAM
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - version
+            - departmentId
+            - active
+          properties:
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            active:
+              type: string
+              enum:
+                - "true"
+                - "false"
+        incidentId:
+          type: "null"
+        reportId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: TEAM_UPDATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: TEAM
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - version
+            - departmentId
+            - active
+            - previousActive
+          properties:
+            version:
+              type: string
+              pattern: ^[0-9]{1,19}$
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            active:
+              type: string
+              enum:
+                - "true"
+                - "false"
+            previousActive:
+              type: string
+              enum:
+                - "true"
+                - "false"
+            nameChanged:
+              type: string
+              enum:
+                - "true"
+            codeChanged:
+              type: string
+              enum:
+                - "true"
+            descriptionChanged:
+              type: string
+              enum:
+                - "true"
+        incidentId:
+          type: "null"
+        reportId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: TEAM_MEMBERSHIP_STARTED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: TEAM_MEMBERSHIP
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - departmentId
+            - userId
+            - teamId
+            - technicianMembershipId
+          properties:
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            userId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            teamId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            technicianMembershipId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        incidentId:
+          type: "null"
+        reportId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: TEAM_MEMBERSHIP_ENDED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: TEAM_MEMBERSHIP
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - departmentId
+            - userId
+            - teamId
+            - technicianMembershipId
+          properties:
+            departmentId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            userId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            teamId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+            technicianMembershipId:
+              type: string
+              pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+              format: uuid
+        incidentId:
+          type: "null"
+        reportId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: DEPARTMENT_CREATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: DEPARTMENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - active
+          properties:
+            active:
+              type: string
+              enum:
+                - "true"
+                - "false"
+        incidentId:
+          type: "null"
+        reportId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: DEPARTMENT_UPDATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: DEPARTMENT
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - active
+            - previousActive
+          properties:
+            active:
+              type: string
+              enum:
+                - "true"
+                - "false"
+            previousActive:
+              type: string
+              enum:
+                - "true"
+                - "false"
+            nameChanged:
+              type: string
+              enum:
+                - "true"
+            codeChanged:
+              type: string
+              enum:
+                - "true"
+            descriptionChanged:
+              type: string
+              enum:
+                - "true"
+        incidentId:
+          type: "null"
+        reportId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: CATEGORY_CREATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: CATEGORY
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - active
+          properties:
+            active:
+              type: string
+              enum:
+                - "true"
+                - "false"
+        incidentId:
+          type: "null"
+        reportId:
+          type: "null"
+      required: []
+  - if:
+      properties:
+        action:
+          const: CATEGORY_UPDATED
+      required:
+        - action
+    then:
+      properties:
+        resourceType:
+          const: CATEGORY
+        details:
+          type: object
+          additionalProperties: false
+          required:
+            - active
+            - previousActive
+          properties:
+            active:
+              type: string
+              enum:
+                - "true"
+                - "false"
+            previousActive:
+              type: string
+              enum:
+                - "true"
+                - "false"
+            nameChanged:
+              type: string
+              enum:
+                - "true"
+            descriptionChanged:
+              type: string
+              enum:
+                - "true"
+        incidentId:
+          type: "null"
+        reportId:
+          type: "null"
+      required: []

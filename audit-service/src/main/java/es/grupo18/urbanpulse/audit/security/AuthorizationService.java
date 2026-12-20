@@ -10,7 +10,25 @@ import es.grupo18.urbanpulse.audit.exception.ApiException;
 @Service
 public class AuthorizationService {
     private final BackendIdentityClient backend;
+    /**
+     * Usa el mismo canal interno para revalidar cada lectura protegida.
+     *
+     * @param backend cliente del servicio responsable de la identidad
+     */
     public AuthorizationService(BackendIdentityClient backend) { this.backend = backend; }
+    /**
+     * Compara la autorización obtenida al entrar con otra lectura tras la operación. Si el
+     * mismo sujeto conserva permiso con un contexto distinto, descarta el resultado y repite
+     * una sola vez. Una revocación impide devolver incluso un resultado ya calculado.
+     *
+     * @param <T> tipo del resultado autorizado
+     * @param authentication autenticación delegada de esta petición
+     * @param report reporte solicitado, o null para el permiso de auditoría general
+     * @param operation lectura repetible y sin efectos externos que usa únicamente el contexto recibido
+     * @return resultado calculado con dos decisiones coincidentes
+     * @throws ApiException ante autenticación inválida, denegación, reporte oculto, fallo del canal
+     *     o cambio reiterado de contexto (503 AUTHORIZATION_CHANGED)
+     */
     public <T> T query(Authentication authentication, UUID report, Function<AuthorizedContext, T> operation) {
         if (!(authentication instanceof DelegatedAuthentication delegated))
             throw new ApiException(401, "UNAUTHORIZED", "Autenticación no válida.");
