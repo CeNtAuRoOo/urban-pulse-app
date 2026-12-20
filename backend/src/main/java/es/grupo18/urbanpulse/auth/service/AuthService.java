@@ -1,7 +1,7 @@
 package es.grupo18.urbanpulse.auth.service;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
+import java.time.Clock;
 import java.util.Set;
 import java.util.UUID;
 
@@ -13,14 +13,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import org.hibernate.exception.ConstraintViolationException;
-
 import es.grupo18.urbanpulse.auth.dto.ChangePasswordRequest;
 import es.grupo18.urbanpulse.auth.dto.LoginRequest;
 import es.grupo18.urbanpulse.auth.dto.RegisterRequest;
 import es.grupo18.urbanpulse.auth.dto.TokenDTO;
-import es.grupo18.urbanpulse.identity.dto.DepartmentMembershipDTO;
-import es.grupo18.urbanpulse.identity.dto.UserDTO;
 import es.grupo18.urbanpulse.identity.model.Role;
 import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.identity.model.User;
@@ -28,8 +24,8 @@ import es.grupo18.urbanpulse.identity.model.UserRole;
 import es.grupo18.urbanpulse.identity.repository.RoleRepository;
 import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.identity.repository.UserRoleRepository;
-import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.error.UniqueViolation;
 
 /**
  * Servicio encargado de gestionar la autenticación de usuarios. Implementa el registro, inicio de sesión y cambio de
@@ -42,7 +38,7 @@ public class AuthService {
     private final UserRepository users;
     private final RoleRepository roles;
     private final UserRoleRepository userRoles;
-    private final DepartmentMembershipRepository departmentMemberships;
+    private final Clock clock;
     private final PasswordEncoder passwords;
     private final JwtTokenService tokens;
     private final TransactionTemplate transactions;
@@ -57,20 +53,20 @@ public class AuthService {
      * @param users                 repositorio de usuarios
      * @param roles                 repositorio del catálogo de roles
      * @param userRoles             repositorio de asignaciones de roles globales
-     * @param departmentMemberships repositorio de pertenencias departamentales
+     * @param clock                 reloj de negocio para el alta y la verificación
      * @param passwords             codificador y verificador de contraseñas BCrypt
      * @param tokens                servicio de generación de tokens JWT
      * @param manager               gestor de transacciones de la aplicación
      * @param verification          servicio de verificación del correo electrónico
      */
     public AuthService(UserRepository users, RoleRepository roles, UserRoleRepository userRoles,
-            DepartmentMembershipRepository departmentMemberships, PasswordEncoder passwords, JwtTokenService tokens,
+            Clock clock, PasswordEncoder passwords, JwtTokenService tokens,
             PlatformTransactionManager manager, EmailVerificationService verification) {
 
         this.users = users;
         this.roles = roles;
         this.userRoles = userRoles;
-        this.departmentMemberships = departmentMemberships;
+        this.clock = clock;
         this.passwords = passwords;
         this.tokens = tokens;
         this.transactions = new TransactionTemplate(manager);
@@ -92,50 +88,49 @@ public class AuthService {
 
         try {
             User user = transactions.execute(status -> {
-                User created = users.saveAndFlush(new User(request.displayName(), request.email(), hash));
+                User created = users.saveAndFlush(new User(request.displayName(), request.email(), hash, clock.instant()));
                 Role citizen = roles.findById(RoleCode.CITIZEN).orElseThrow();
                 userRoles.saveAndFlush(new UserRole(created, citizen));
                 verification.createForRegistration(created);
                 return created;
             });
 
-            return tokens.issue(user, UserDTO.from(user, Set.of(RoleCode.CITIZEN), List.of()));
+            return tokens.issue(user, Set.of(RoleCode.CITIZEN));
         }
 
         catch (DataIntegrityViolationException ex) {
-            for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolationException constraint
-                        && "users_email_unique".equals(constraint.getConstraintName())) {
-                    throw new ApiException(HttpStatus.CONFLICT, "EMAIL_CONFLICT", "El correo ya está registrado.");
-                }
+            if (UniqueViolation.matches(ex, "users_email_unique")) {
+                throw new ApiException(HttpStatus.CONFLICT, "EMAIL_CONFLICT", "El correo ya está registrado.");
             }
-
             throw ex;
         }
     }
 
     /**
-     * Autentica a un usuario comprobando sus credenciales y el estado de su cuenta. Utiliza un hash ficticio cuando el
-     * correo no existe para reducir diferencias en los tiempos de respuesta y devuelve un JWT si la autenticación es
-     * válida.
+     * Compara la contraseña fuera de la transacción. Después obtiene en una sola lectura la identidad,
+     * la credencial y los roles actuales para no emitir una sesión con información sustituida.
      *
      * @param request credenciales de inicio de sesión
-     * @return respuesta con el token JWT y los datos públicos del usuario
-     * @throws ApiException si las credenciales no son válidas o la cuenta está inactiva
+     * @return token e identidad de sesión, limitada si el correo está pendiente de verificación
+     * @throws ApiException ante credenciales inválidas, baja, cambio concurrente o falta del rol base
      */
-    @Transactional(readOnly = true)
     public TokenDTO login(LoginRequest request) {
-        User user = users.findByEmail(User.normalizeEmail(request.email())).orElse(null);
-        boolean matches = matches(request.password(), user == null ? dummyHash : user.getPasswordHash());
-
-        if (user == null || !matches || !user.isActive()) {
+        String email = request.email();
+        var credential = users.findCredentialByEmail(email).orElse(null);
+        boolean valid = matches(request.password(), credential == null ? dummyHash : credential.passwordHash());
+        if (!valid || credential == null) {
             throw ApiException.unauthorized();
         }
 
-        var memberships = departmentMemberships.findAllForUsers(List.of(user.getId())).stream()
-                .map(DepartmentMembershipDTO::from).toList();
-
-        return tokens.issue(user, UserDTO.from(user, user.globalRoles(), memberships));
+        User user = users.findByEmail(email).orElseThrow(ApiException::unauthorized);
+        var currentRoles = user.globalRoles();
+        if (!user.isActive() || !credential.id().equals(user.getId())
+                || credential.tokenVersion() != user.getTokenVersion()
+                || !credential.passwordHash().equals(user.getPasswordHash())
+                || !currentRoles.contains(RoleCode.CITIZEN)) {
+            throw ApiException.unauthorized();
+        }
+        return tokens.issue(user, currentRoles);
     }
 
     /**
@@ -149,7 +144,7 @@ public class AuthService {
      */
     @Transactional
     public void changePassword(UUID id, long presentedVersion, ChangePasswordRequest request) {
-        User user = users.findForPasswordChange(id).orElseThrow(ApiException::unauthorized);
+        User user = users.findForUpdate(id).orElseThrow(ApiException::unauthorized);
         if (!user.isActive() || user.getTokenVersion() != presentedVersion) {
             throw ApiException.unauthorized();
         }

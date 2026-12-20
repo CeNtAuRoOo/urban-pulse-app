@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.processing.service;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
@@ -18,7 +19,6 @@ import es.grupo18.urbanpulse.processing.dto.WorkRequest;
 import es.grupo18.urbanpulse.processing.model.Assignment;
 import es.grupo18.urbanpulse.processing.model.IncidentStatusChange;
 import es.grupo18.urbanpulse.processing.repository.WorkHistoryRepository;
-import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.repository.ReportRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
@@ -115,7 +115,7 @@ public class WorkService {
                 || (decision.current() == null ? parent.getStatus() != ASSIGNED_TO_DEPARTMENT
                         : parent.getStatus() != WORK_ASSIGNED && parent.getStatus() != IN_PROGRESS))
             throw conflict("WORK_STATE");
-        String reason = Report.normalizeText(request.text(), 3, 1000);
+        String reason = BusinessText.required(request.text(), 3, 1000);
         UUID team = request.team();
         UUID episode = null;
         if ((team == null) == (request.technician() == null))
@@ -173,7 +173,7 @@ public class WorkService {
      */
     public Assignment withdraw(Scope scope, UUID id, WorkRequest request) {
         Decision decision = lock(scope, request, id, false);
-        String reason = Report.normalizeText(request.text(), 3, 2000);
+        String reason = BusinessText.required(request.text(), 3, 2000);
         Instant at = BusinessTime.after(clock.instant(), decision.floor());
         var result = history.end(id, scope.actor(), at, "WITHDRAWN", reason);
         transition(decision.parent(), at, scope.actor(), ASSIGNED_TO_DEPARTMENT, id, reason, null);
@@ -200,13 +200,13 @@ public class WorkService {
                     || from != (next == IN_PROGRESS ? WORK_ASSIGNED : IN_PROGRESS))
                 throw conflict("WORK_STATE");
             if (next == RESOLVED) {
-                notes = Report.normalizeText(request.text(), 3, 5000);
+                notes = BusinessText.required(request.text(), 3, 5000);
                 history.end(decision.current().id(), scope.actor(), at, "RESOLVED", null);
             }
         } else {
             if (from != RESOLVED || next != CLOSED && next != ASSIGNED_TO_DEPARTMENT)
                 throw conflict("WORK_STATE");
-            reason = Report.normalizeText(request.text(), 3, 2000);
+            reason = BusinessText.required(request.text(), 3, 2000);
             if (next == CLOSED) {
                 if (scope.actor().equals(history.resolver(scope.incident())))
                     throw forbidden();

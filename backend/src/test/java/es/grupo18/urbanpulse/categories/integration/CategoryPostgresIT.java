@@ -1,5 +1,14 @@
 package es.grupo18.urbanpulse.categories.integration;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -9,11 +18,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -21,8 +32,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -34,23 +43,35 @@ import es.grupo18.urbanpulse.categories.dto.CreateCategoryRequest;
 import es.grupo18.urbanpulse.categories.dto.PatchCategoryRequest;
 import es.grupo18.urbanpulse.categories.service.CategoryService;
 import es.grupo18.urbanpulse.categories.service.DuplicateCategoryException;
+import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.mail.EmailSender;
+import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.http.MediaType.APPLICATION_JSON;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 @Testcontainers
+@DirtiesContext
 class CategoryPostgresIT {
+    private UUID admin;
+    private UUID secondAdmin;
+
+    @org.junit.jupiter.api.BeforeEach
+    void administrators() {
+        admin = administrator();
+        secondAdmin = administrator();
+    }
+
+    private UUID administrator() {
+        UUID id = jdbc.queryForObject("""
+                insert into users(id,display_name,email,password_hash,email_verified,created_at,updated_at)
+                values(uuidv7(),'Administración', ?, repeat('x',60), true, now(), now()) returning id
+                """, UUID.class, UUID.randomUUID()+"@example.org");
+        jdbc.update("insert into user_roles values (?, 'CITIZEN'), (?, 'ADMIN')", id, id);
+        return id;
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = PostgisDePruebas.nuevo();
 
@@ -93,22 +114,22 @@ class CategoryPostgresIT {
     @Test
     void flywayAndHibernateRoundTripLifecycleAndStableOrdering() {
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4");
-        var created = service.create(new CreateCategoryRequest(" \tTráfico  urbano \n", null, null));
+                String.class)).containsExactlyElementsOf(PostgisDePruebas.MIGRACIONES);
+        var created = service.create(admin, 0, new CreateCategoryRequest(" \tTráfico  urbano \n", null, null));
         assertThat(created.id().version()).isEqualTo(7);
         assertThat(created.id().variant()).isEqualTo(2);
         assertThat(created.name()).isEqualTo("Tráfico  urbano");
         assertThat(created.active()).isTrue();
         assertThat(service.findById(created.id())).isEqualTo(created);
-        service.patch(created.id(), new PatchCategoryRequest(null, "Description", false));
+        service.patch(admin, 0, created.id(), new PatchCategoryRequest(null, "Description", false));
         assertThat(service.findById(created.id()).active()).isFalse();
-        assertThatThrownBy(() -> service.create(new CreateCategoryRequest("tráfico  URBANO", null, true)))
+        assertThatThrownBy(() -> service.create(admin, 0, new CreateCategoryRequest("tráfico  URBANO", null, true)))
                 .isInstanceOf(DuplicateCategoryException.class);
-        var reactivated = service.patch(created.id(), new PatchCategoryRequest(null, "", true));
+        var reactivated = service.patch(admin, 0, created.id(), new PatchCategoryRequest(null, "", true));
         assertThat(reactivated.id()).isEqualTo(created.id());
         assertThat(reactivated.active()).isTrue();
         assertThat(reactivated.description()).isEmpty();
-        assertThat(service.findAll().stream().map(category -> category.id()).toList()).containsExactlyElementsOf(
+        assertThat(service.findAll(null, 1, 100).data().stream().map(category -> category.id()).toList()).containsExactlyElementsOf(
                 jdbc.queryForList("select id from categories order by name, id", UUID.class));
     }
 
@@ -131,7 +152,7 @@ class CategoryPostgresIT {
         }
         jdbc.update("insert into categories(name,description,active) values (?, ?, false)", "x".repeat(100),
                 "x".repeat(500));
-        var unicode = service.create(new CreateCategoryRequest("🚦".repeat(100), "🚦".repeat(500), true));
+        var unicode = service.create(admin, 0, new CreateCategoryRequest("🚦".repeat(100), "🚦".repeat(500), true));
         assertThat(service.findById(unicode.id())).isEqualTo(unicode);
         jdbc.update("update categories set active=false where id=?", id);
         assertThatThrownBy(() -> jdbc.update("insert into categories(name) values ('sql category')"))
@@ -184,10 +205,11 @@ class CategoryPostgresIT {
     void concurrentCreatesHaveOneWinner() throws Exception {
         try (var executor = Executors.newFixedThreadPool(2)) {
             var start = new CountDownLatch(1);
+            var actors = new java.util.concurrent.ConcurrentLinkedQueue<>(List.of(admin, secondAdmin));
             Callable<Integer> create = () -> {
                 assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
                 try {
-                    service.create(new CreateCategoryRequest("Concurrent category", null, true));
+                    service.create(actors.remove(), 0, new CreateCategoryRequest("Concurrent category", null, true));
                     return 201;
                 } catch (DuplicateCategoryException ex) {
                     return 409;
@@ -203,14 +225,14 @@ class CategoryPostgresIT {
 
     @Test
     void concurrentRenamesHaveOneWinnerAndRollbackLoser() throws Exception {
-        var one = service.create(new CreateCategoryRequest("Rename one", "Original", true));
-        var two = service.create(new CreateCategoryRequest("Rename two", "Original", true));
+        var one = service.create(admin, 0, new CreateCategoryRequest("Rename one", "Original", true));
+        var two = service.create(admin, 0, new CreateCategoryRequest("Rename two", "Original", true));
         try (var executor = Executors.newFixedThreadPool(2)) {
             var start = new CountDownLatch(1);
             List<Future<Integer>> results = List.of(one, two).stream().map(category -> executor.submit(() -> {
                 assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
                 try {
-                    service.patch(category.id(), new PatchCategoryRequest("Same target", "Changed", false));
+                    service.patch(category == one ? admin : secondAdmin, 0, category.id(), new PatchCategoryRequest("Same target", "Changed", false));
                     return 200;
                 } catch (DuplicateCategoryException ex) {
                     return 409;
@@ -228,13 +250,13 @@ class CategoryPostgresIT {
 
     @Test
     void rowLockMakesPartialUpdateWaitAndPreserveCommittedFields() throws Exception {
-        var created = service.create(new CreateCategoryRequest("Parallel category", "Before", true));
+        var created = service.create(admin, 0, new CreateCategoryRequest("Parallel category", "Before", true));
         var firstPid = new CompletableFuture<Integer>();
         var release = new CountDownLatch(1);
         var secondPid = new CompletableFuture<Integer>();
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> new TransactionTemplate(transactions).execute(status -> {
-                service.patch(created.id(), new PatchCategoryRequest("Renamed category", null, null));
+                service.patch(admin, 0, created.id(), new PatchCategoryRequest("Renamed category", null, null));
                 firstPid.complete(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
                 try {
                     if (!release.await(30, TimeUnit.SECONDS))
@@ -250,7 +272,7 @@ class CategoryPostgresIT {
                 int blocker = firstPid.get(10, TimeUnit.SECONDS);
                 second = executor.submit(() -> new TransactionTemplate(transactions).execute(status -> {
                     secondPid.complete(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
-                    return service.patch(created.id(), new PatchCategoryRequest(null, null, false));
+                    return service.patch(secondAdmin, 0, created.id(), new PatchCategoryRequest(null, null, false));
                 }));
                 int waiter = secondPid.get(10, TimeUnit.SECONDS);
                 assertThat(waiter).isNotEqualTo(blocker);
@@ -277,5 +299,58 @@ class CategoryPostgresIT {
             assertThat(result.active()).isFalse();
             assertThat(result.description()).isEqualTo("Before");
         }
+    }
+
+    @Test
+    void databasePagesCoverEachActivityFilterIncludingTheEmptyLastPage() {
+        jdbc.update("""
+                insert into categories(id,name,active)
+                select uuidv7(), 'Vías ' || n, n%2=0 from generate_series(1,43) n
+                """);
+        for (Boolean active : new Boolean[] {null, true, false}) {
+            var ids = jdbc.queryForList("select id from categories where ?::boolean is null or active=? order by name,id",
+                    UUID.class, active, active);
+            var results = new java.util.ArrayList<UUID>();
+            int pages = Math.ceilDiv(ids.size(), 7);
+            for (int page = 1; page <= pages + 1; page++) {
+                var response = service.findAll(active, page, 7);
+                assertThat(response.pagination()).isEqualTo(new PageMetadata(page, 7, ids.size(), pages));
+                assertThat(response.data()).hasSize(Math.clamp(ids.size() - (page - 1) * 7, 0, 7));
+                response.data().forEach(row -> results.add(row.id()));
+            }
+            assertThat(results).containsExactlyElementsOf(ids);
+        }
+        assertThatThrownBy(() -> service.findAll(true, 1, 101))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.status().value()).isEqualTo(400);
+                    assertThat(error.code()).isEqualTo("INVALID_PARAMETER");
+                });
+    }
+
+    @Test
+    void invalidOriginalTextIsRejectedBeforeSqlAndLeavesNoAuditEvent() throws Exception {
+        var token = auth.register(new RegisterRequest("Administradora", "text@example.org", "password-123"));
+        jdbc.update("update users set email_verified=true where id=?", token.user().id());
+        jdbc.update("insert into user_roles values (?, 'ADMIN')", token.user().id());
+        String bearer = "Bearer " + token.accessToken();
+        String url = "/api/v1/categories";
+        var existing = service.create(admin, 0, new CreateCategoryRequest("Válida", null, true));
+        var rows = jdbc.queryForObject("select count(*) from categories", Integer.class);
+        var events = jdbc.queryForObject("select count(*) from audit_outbox", Integer.class);
+        for (String invalid : List.of("\\u0000texto", "tex\\u0000to", "texto\\u0000", "texto\\uD800", "\\uDC00texto")) {
+            for (String body : List.of("{\"name\":\"" + invalid + "\"}",
+                    "{\"name\":\"Ignorada\",\"description\":\"" + invalid + "\"}")) {
+                for (var request : List.of(post(url), patch(url + "/" + existing.id()))) {
+                    mvc.perform(request.header("Authorization", bearer).contentType(APPLICATION_JSON).content(body))
+                            .andExpect(status().isUnprocessableContent())
+                            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                }
+            }
+        }
+        mvc.perform(post(url).header("Authorization", bearer).contentType(APPLICATION_JSON)
+                .content("{\"name\":\" Válida \"}")).andExpect(status().isConflict());
+        assertThat(service.findById(existing.id())).isEqualTo(existing);
+        assertThat(jdbc.queryForObject("select count(*) from categories", Integer.class)).isEqualTo(rows);
+        assertThat(jdbc.queryForObject("select count(*) from audit_outbox", Integer.class)).isEqualTo(events);
     }
 }

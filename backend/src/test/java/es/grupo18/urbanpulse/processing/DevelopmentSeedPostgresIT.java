@@ -27,10 +27,20 @@ class DevelopmentSeedPostgresIT {
                 .migrate();
         postgres.copyFileToContainer(MountableFile.forHostPath(Path.of("dev/database/seed.sql").toAbsolutePath()),
                 "/tmp/dev-seed.sql");
+        String first = null;
         for (int pass = 0; pass < 2; pass++) {
             var result = postgres.execInContainer("env", "PGOPTIONS=-c urbanpulse.environment=compose-dev", "psql",
                     "-X", "-U", "urbanpulse", "-d", "urban-pulse", "-f", "/tmp/dev-seed.sql");
             assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+            var snapshot = postgres.execInContainer("psql", "-XAt", "-U", "urbanpulse", "-d", "urban-pulse", "-c", """
+                    select count(*), encode(sha256(convert_to(string_agg(
+                        jsonb_build_array(id,schema_version,occurred_at,payload,state)::text,chr(10) order by id),
+                        'UTF8')),'hex'), (select loaded_at from dev_seed_completed)
+                    from audit_outbox
+                    """);
+            assertThat(snapshot.getExitCode()).as(snapshot.getStderr()).isZero();
+            if (pass == 0) first = snapshot.getStdout();
+            else assertThat(snapshot.getStdout()).isEqualTo(first);
         }
         var outbox = postgres.execInContainer("psql", "-XAt", "-U", "urbanpulse", "-d", "urban-pulse", "-c", """
                 select count(*) filter(where payload::jsonb->>'action'='REPORT_CREATED'),
@@ -70,8 +80,17 @@ class DevelopmentSeedPostgresIT {
                 from assignments
                 """);
         var chronology = postgres.execInContainer("psql", "-XAt", "-U", "urbanpulse", "-d", "urban-pulse", "-c", """
-                select count(*) from assignments a
-                where not exists (
+                select count(*) from (
+                select from department_memberships m join users u on u.id=m.user_id
+                    join departments d on d.id=m.department_id
+                    where greatest(d.created_at,d.updated_at,u.created_at,u.updated_at)>=m.joined_at
+                union all select from teams t join departments d on d.id=t.department_id
+                    where greatest(d.created_at,d.updated_at)>=t.created_at
+                union all select from department_referrals r join departments d on d.id=r.to_department_id
+                    where greatest(d.created_at,d.updated_at)>=r.referred_at
+                union all select from assignments a
+                where a.accepted_at<=a.assigned_at or a.ended_at<=greatest(a.assigned_at,a.accepted_at)
+                or not exists (
                     select from department_memberships d
                     where d.id=a.department_membership_id and d.joined_at<a.assigned_at
                         and (d.left_at is null or d.left_at>a.ended_at)
@@ -80,7 +99,7 @@ class DevelopmentSeedPostgresIT {
                     join teams t on t.id=m.team_id where m.team_id=a.team_id
                         and greatest(t.created_at,m.joined_at,d.joined_at)<a.assigned_at
                         and (a.accepted_by is null or d.user_id=a.accepted_by)
-                        and (m.left_at is null or m.left_at>a.accepted_at))
+                        and (m.left_at is null or m.left_at>a.accepted_at))) anomalies
                 """);
         assertThat(chronology.getExitCode()).as(chronology.getStderr()).isZero();
         assertThat(chronology.getStdout().trim()).isEqualTo("0");

@@ -1,4 +1,4 @@
-package es.grupo18.urbanpulse.reports.api;
+package es.grupo18.urbanpulse.shared.web;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -15,9 +15,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-class ReportBodyLimitFilterTest {
+class JsonBodyLimitFilterTest {
     private final ProblemDetailFactory problems = mock(ProblemDetailFactory.class);
-    private final ReportBodyLimitFilter filter = new ReportBodyLimitFilter(problems);
+    private final JsonBodyLimitFilter filter = new JsonBodyLimitFilter(problems);
 
     @Test
     void unknownLengthOrFalseLengthCannotBypassPostAndPatchLimit() throws Exception {
@@ -65,7 +65,7 @@ class ReportBodyLimitFilterTest {
         for (var request : new MockHttpServletRequest[] { new MockHttpServletRequest("POST", "/api/v1/auth/register"),
                 new MockHttpServletRequest("GET", "/api/v1/reports"),
                 new MockHttpServletRequest("POST", "/api/v1/reports/id/attachments"),
-                new MockHttpServletRequest("PATCH", "/api/v1/categories/id") }) {
+                new MockHttpServletRequest("POST", "/api/v1/incidents/id/assignments/work/attachments") }) {
             request.setContent(new byte[65_537]);
             filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> assertThat(req).isSameAs(request));
         }

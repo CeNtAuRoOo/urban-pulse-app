@@ -100,7 +100,7 @@ public class EmailVerificationCleanup {
      * @return resultado con el número de códigos y usuarios eliminados
      */
     public Result clean() {
-        Instant instant = clock.instant();
+        Instant instant = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         Timestamp now = Timestamp.from(instant);
         Timestamp cutoff = Timestamp.from(instant.minus(EmailVerificationService.ACCOUNT_LIFETIME));
         int codes = 0;
@@ -146,25 +146,23 @@ public class EmailVerificationCleanup {
                 """ + WITHOUT_HISTORY + " order by u.created_at, u.id limit ? for update of u skip locked",
                 (rs, row) -> rs.getObject(1, UUID.class), cutoff, properties.cleanupBatchSize());
 
-        int deleted = 0;
+        if (ids.isEmpty()) return 0;
 
-        for (UUID id : ids) {
-            // Revisión explícita bajo el mismo bloqueo que usa la confirmación.
-            boolean expired = Boolean.TRUE.equals(jdbc.queryForObject("""
-                    select not u.email_verified and u.created_at <= ? and
-                    """ + WITHOUT_HISTORY + " from users u where u.id = ?", Boolean.class, cutoff, id));
+        // Nueva sentencia y nueva instantánea READ COMMITTED una vez adquiridos todos los bloqueos.
+        UUID[] expired = jdbc.queryForList("""
+                select u.id from users u
+                where u.id = any (?::uuid[]) and not u.email_verified and u.created_at <= ? and
+                """ + WITHOUT_HISTORY, UUID.class, ids.toArray(UUID[]::new), cutoff).toArray(UUID[]::new);
+        if (expired.length == 0) return 0;
 
-            if (!expired) {
-                continue;
-            }
-
-            jdbc.update("delete from email_verifications where user_id = ?", id);
-            jdbc.update("delete from user_roles where user_id = ?", id);
-
-            deleted += jdbc.update("delete from users where id = ? and email_verified = false and created_at <= ?", id,
-                    cutoff);
+        jdbc.update("delete from email_verifications where user_id = any (?::uuid[])", (Object) expired);
+        jdbc.update("delete from user_roles where user_id = any (?::uuid[])", (Object) expired);
+        int deleted = jdbc.update("""
+                delete from users where id = any (?::uuid[]) and not email_verified and created_at <= ?
+                """, expired, cutoff);
+        if (deleted != expired.length) {
+            throw new IllegalStateException("Incomplete verification cleanup");
         }
-
         return deleted;
     }
 

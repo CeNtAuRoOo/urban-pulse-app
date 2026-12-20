@@ -1,9 +1,13 @@
 package es.grupo18.urbanpulse.processing;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import java.time.Instant;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.categories.model.Category;
 import es.grupo18.urbanpulse.identity.model.User;
@@ -11,6 +15,7 @@ import es.grupo18.urbanpulse.incidents.model.Coordinates;
 import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.incidents.model.Location;
+import es.grupo18.urbanpulse.organization.model.CatalogFields;
 import es.grupo18.urbanpulse.organization.model.Department;
 import es.grupo18.urbanpulse.processing.dto.ReviewRequest;
 import es.grupo18.urbanpulse.processing.dto.WorkRequest;
@@ -20,15 +25,11 @@ import es.grupo18.urbanpulse.processing.model.ReviewDecision;
 import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.shared.error.ApiException;
-
-import tools.jackson.databind.json.JsonMapper;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 class ProcessingDomainTest {
     private final Instant now = Instant.parse("2026-11-15T10:00:00Z");
-    private final User owner = new User("Informante", "synthetic@example.org", "x".repeat(60));
+    private final User owner = new User("Informante", "synthetic@example.org", "x".repeat(60), java.time.Instant.now());
     private final Report report = new Report(owner, "Aviso válido", "Descripción suficiente",
             new Incident(null, new Location(new Coordinates(0d, 0d, null)), now),
             new Location(new Coordinates(0d, 0d, null)), now);
@@ -80,7 +81,7 @@ class ProcessingDomainTest {
     @Test
     void workDatesAndTerminalState() {
         var incident = report.getIncident();
-        incident.refer(new Department("Vías", "VI", null, true), new Category("Viales", null, true),
+        incident.refer(new Department(new CatalogFields("Vías", "VI", null), true, Instant.EPOCH), new Category("Viales", null, true),
                 now.plusSeconds(1));
         assertThatThrownBy(() -> incident.work(IncidentStatus.RESOLVED, now.plusSeconds(2)))
                 .isInstanceOf(ApiException.class);
@@ -111,7 +112,7 @@ class ProcessingDomainTest {
         body.put("technicianId", UUID.randomUUID().toString());
         assertThatThrownBy(() -> WorkRequest.assign(body)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> WorkRequest.action(body, false)).isInstanceOf(ApiException.class);
-        assertThat(Report.normalizeText(" 🚦".trim().repeat(5000), 3, 5000)).hasSize(10000);
-        assertThatThrownBy(() -> Report.normalizeText("🚦".repeat(5001), 3, 5000)).isInstanceOf(ApiException.class);
+        assertThat(BusinessText.required(" 🚦".trim().repeat(5000), 3, 5000)).hasSize(10000);
+        assertThatThrownBy(() -> BusinessText.required("🚦".repeat(5001), 3, 5000)).isInstanceOf(ApiException.class);
     }
 }

@@ -1,6 +1,7 @@
--- Exclusivo del PostgreSQL desechable de Compose. V4 debe estar aplicada.
+-- Exclusivo del PostgreSQL desechable de Compose. V1 debe estar aplicada.
 \set ON_ERROR_STOP on
 BEGIN;
+SET LOCAL TIME ZONE 'UTC';
 
 DO $entorno$
 BEGIN
@@ -8,8 +9,8 @@ BEGIN
        OR current_database() <> 'urban-pulse' OR current_user <> 'urbanpulse'
        OR current_setting('server_version_num')::int / 10000 <> 18
        OR to_regclass('public.assignments') IS NULL
-       OR NOT EXISTS (SELECT FROM public.flyway_schema_history WHERE version='4' AND success) THEN
-        RAISE EXCEPTION 'El destino debe ser PostgreSQL 18 del Compose de desarrollo con V4 aplicada';
+       OR NOT EXISTS (SELECT FROM public.flyway_schema_history WHERE version='1' AND success) THEN
+        RAISE EXCEPTION 'El destino debe ser PostgreSQL 18 del Compose de desarrollo con V1 aplicada';
     END IF;
 END
 $entorno$;
@@ -26,9 +27,9 @@ SELECT to_regclass('public.dev_seed_completed') IS NOT NULL AS cargada \gset
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 SELECT set_config('urbanpulse.demo_password_hash', crypt('demo-password', gen_salt('bf', 10)), true) AS hash \gset
 
--- Cuentas de integración del cliente
+-- Cuentas de integración del dominio
 -- 01. Usuarios ---------------------------------------------------------------
--- Conservamos 0001-0006 (compatibilidad con integración).
+-- Las pruebas HTTP referencian las identidades 0001 a 0006.
 -- 0005: email pendiente; 0009: cuenta desactivada para filtros de administración.
 -- Las preferencias distintas permiten comprobar la representación del perfil.
 INSERT INTO users (
@@ -37,34 +38,34 @@ INSERT INTO users (
 ) VALUES
     ('019a0000-0000-7000-8000-000000000001', 'Ciudadana Demo',
      'demo.citizen@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
-     true, true, true, true, true, now() - interval '1 year', now()),
+     true, true, true, true, true, now() - interval '1 year', now() - interval '1 year'),
     ('019a0000-0000-7000-8000-000000000002', 'Administración Demo',
      'demo.admin@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
-     true, true, true, true, true, now() - interval '1 year', now()),
+     true, true, true, true, true, now() - interval '1 year', now() - interval '1 year'),
     ('019a0000-0000-7000-8000-000000000003', 'Operación Demo',
      'demo.operator@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
-     true, true, true, true, true, now() - interval '1 year', now()),
+     true, true, true, true, true, now() - interval '1 year', now() - interval '1 year'),
     ('019a0000-0000-7000-8000-000000000004', 'Personal Departamental Demo',
      'demo.technician@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
-     true, true, true, true, true, now() - interval '1 year', now()),
+     true, true, true, true, true, now() - interval '1 year', now() - interval '1 year'),
     ('019a0000-0000-7000-8000-000000000005', 'Cuenta Pendiente Demo',
      'demo.pending@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
      true, false, true, true, true, now(), now()),
     ('019a0000-0000-7000-8000-000000000006', 'Otra Ciudadana Demo',
      'demo.other@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
-     true, true, true, true, true, now() - interval '1 year', now()),
+     true, true, true, true, true, now() - interval '1 year', now() - interval '1 year'),
     ('019a0000-0000-7000-8000-000000000007', 'Coordinación Demo',
      'demo.coordinator@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
-     true, true, true, true, false, now() - interval '1 year', now()),
+     true, true, true, true, false, now() - interval '1 year', now() - interval '1 year'),
     ('019a0000-0000-7000-8000-000000000008', 'Técnico de Parques Demo',
      'demo.parks@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
-     true, true, true, true, true, now() - interval '1 year', now()),
+     true, true, true, true, true, now() - interval '1 year', now() - interval '1 year'),
     ('019a0000-0000-7000-8000-000000000010', 'Auditoría Demo',
      'demo.auditor@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
-     true, true, false, false, false, now() - interval '1 year', now()),
+     true, true, false, false, false, now() - interval '1 year', now() - interval '1 year'),
     ('019a0000-0000-7000-8000-000000000009', 'Cuenta Inactiva Demo',
      'demo.inactive@urbanpulse.test', current_setting('urbanpulse.demo_password_hash'),
-     false, true, false, false, false, now() - interval '1 year', now());
+     false, true, false, false, false, now() - interval '1 year', now() - interval '1 year');
 
 -- 02. Roles globales ---------------------------------------------------------
 -- TECHNICIAN/DEPARTMENT_COORDINATOR no son roles globales; se atribuyen
@@ -116,7 +117,9 @@ INSERT INTO categories (id, name, description, active) VALUES
 
 -- 04. Departamentos ----------------------------------------------------------
 -- Los códigos se ajustan a ^[A-Z0-9_-]{2,20}$ y son únicos.
-INSERT INTO departments (id, name, code, description, active) VALUES
+INSERT INTO departments (id, name, code, description, active, created_at, updated_at)
+SELECT id::uuid, name, code, description, active, now() - interval '1 year', now() - interval '1 year'
+FROM (VALUES
     ('019a0000-0000-7000-8000-000000000201', 'Mantenimiento · Demo',
      'DEMO_MANT', 'Departamento activo de mantenimiento urbano.', true),
     ('019a0000-0000-7000-8000-000000000202', 'Departamento inactivo · Demo',
@@ -126,7 +129,8 @@ INSERT INTO departments (id, name, code, description, active) VALUES
     ('019a0000-0000-7000-8000-000000000204', 'Zonas verdes · Demo',
      'DEMO_PARQ', 'Conservación de jardines y arbolado.', true),
     ('019a0000-0000-7000-8000-000000000205', 'Limpieza municipal · Demo',
-     'DEMO_LIMP', 'Mantenimiento de la limpieza pública.', true);
+     'DEMO_LIMP', 'Mantenimiento de la limpieza pública.', true)
+) AS units(id, name, code, description, active);
 
 -- 05. Pertenencias departamentales ------------------------------------------
 -- 0301 conserva la adscripción del técnico usada por el test de integración.
@@ -289,7 +293,8 @@ INSERT INTO users
    notify_in_app, notify_email, notify_push, created_at, updated_at)
 SELECT seed.id::uuid, seed.name, seed.email, creds.hash,
        seed.active, seed.verified, true, true, true,
-       CASE WHEN seed.verified THEN now() - interval '1 year' ELSE now() END, now()
+       CASE WHEN seed.verified THEN now() - interval '1 year' ELSE now() END,
+       CASE WHEN seed.verified THEN now() - interval '1 year' ELSE now() END
 FROM (VALUES
   ('029b0000-0000-7000-8000-000000000001', 'K6 Ciudadano Principal', 'k6.citizen@urbanpulse.test', true, true),
   ('029b0000-0000-7000-8000-000000000002', 'K6 Administrador', 'k6.admin@urbanpulse.test', true, true),
@@ -325,11 +330,14 @@ INSERT INTO categories (id, name, description, active) VALUES
   ('029b0000-0000-7000-8000-000000000105', 'K6 Movilidad', 'Incidencias sinteticas de semaforos', true),
   ('029b0000-0000-7000-8000-000000000106', 'K6 Inactiva', 'Prueba de filtros sobre categoria inactiva', false);
 
-INSERT INTO departments (id, name, code, description, active) VALUES
+INSERT INTO departments (id, name, code, description, active, created_at, updated_at)
+SELECT id::uuid, name, code, description, active, now() - interval '1 year', now() - interval '1 year'
+FROM (VALUES
   ('029b0000-0000-7000-8000-000000000201', 'K6 Mantenimiento', 'K6_MANT', 'Departamento ficticio de mantenimiento', true),
   ('029b0000-0000-7000-8000-000000000202', 'K6 Parques y jardines', 'K6_PARQ', 'Departamento ficticio de parques', true),
   ('029b0000-0000-7000-8000-000000000203', 'K6 Movilidad urbana', 'K6_MOV', 'Departamento ficticio de movilidad', true),
-  ('029b0000-0000-7000-8000-000000000204', 'K6 Departamento inactivo', 'K6_INACT', 'Prueba de catalogo inactivo', false);
+  ('029b0000-0000-7000-8000-000000000204', 'K6 Departamento inactivo', 'K6_INACT', 'Prueba de catalogo inactivo', false)
+) AS units(id, name, code, description, active);
 
 INSERT INTO department_memberships (id, user_id, department_id, role_code, joined_at, left_at) VALUES
   ('029b0000-0000-7000-8000-000000000301', '029b0000-0000-7000-8000-000000000005',
@@ -341,8 +349,8 @@ INSERT INTO department_memberships (id, user_id, department_id, role_code, joine
 
 -- 03. OCHO expedientes especiales.
 -- 0401: OPERATOR_INCIDENT_ID = tramitacion completa (solicitud, respuesta,
---       VALIDATE y prioridad); permite tambien comprobar duplicados con 0402.
--- 0402: DUPLICATE_CANDIDATE_ID: proximo y creado solo 2 h despues de 0401.
+--       VALIDATE y prioridad). Tras la derivación recibe también el reporte 0402.
+-- 0402: reporte cercano que se agrupa durante la carga. Para el ranking se usan 0402 y 0409 de DEMO.
 -- 0403: CITIZEN_INCIDENT_ID: propiedad de la cuenta ciudadana, actualizado.
 -- 0404: rechazado. 0405: pendiente de informacion. 0406: validado + prioridad.
 -- 0407: solicitud respondida, vuelta a REPORTED. 0408: validado + prioridad.
@@ -359,7 +367,7 @@ FROM (VALUES
   'K6 Tronco caido con revision','El arbol bloquea una acera, se pidio informacion y se valido el expediente.',
   36.721300, -4.421400, 'VALIDATED','HIGH',4,48,12),
  ('029b0000-0000-7000-8000-000000000402','029b0000-0000-7000-8000-000000000001','029b0000-0000-7000-8000-000000000104',
-  'K6 Candidato duplicado cercano','Incidencia ficticia muy cercana a la anterior, sin vinculo de duplicidad.',
+  'K6 Segundo reporte cercano','Segundo aviso ficticio del mismo expediente.',
   36.721360, -4.421360, 'REPORTED',NULL,0,46,46),
  ('029b0000-0000-7000-8000-000000000403','029b0000-0000-7000-8000-000000000001','029b0000-0000-7000-8000-000000000101',
   'K6 Farola apagada y corregida','El ciudadano rectifico la descripcion de una farola que no enciende.',
@@ -788,7 +796,6 @@ $trabajo$;
 CREATE FUNCTION pg_temp.seed_uuid(key text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $seed_uuid$
     SELECT overlay(overlay(md5(key) placing '7' from 13 for 1) placing '8' from 17 for 1)::uuid
 $seed_uuid$;
-SET LOCAL TIME ZONE 'UTC';
 WITH facts(action, kind, resource, actor, report, incident, at_time, details, fact) AS (
     SELECT a.action::text, a.resource_type::text, a.resource_id::uuid, a.actor_user_id, r.id,
            CASE WHEN r.id IS NULL THEN a.resource_id::uuid ELSE overlay(r.id::text placing '1' from 1 for 1)::uuid END,
@@ -822,6 +829,47 @@ SELECT event_id,2,at_time,jsonb_strip_nulls(jsonb_build_object('id',event_id,'sc
     'actorUserId',actor,'reportId',report,'incidentId',incident,
     'occurredAt',to_char(at_time,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'requestId',correlation,'details',details))::text
 FROM events;
+
+-- Solo en esta instantánea inicial, sin ediciones posteriores de cuentas ni departamentos.
+DO $cronologia$
+BEGIN
+    IF EXISTS (
+        SELECT FROM department_memberships m
+        JOIN departments d ON d.id=m.department_id JOIN users u ON u.id=m.user_id
+        WHERE greatest(d.created_at,d.updated_at,u.created_at,u.updated_at)>=m.joined_at
+        UNION ALL
+        SELECT FROM teams t JOIN departments d ON d.id=t.department_id
+        WHERE greatest(d.created_at,d.updated_at)>=t.created_at
+        UNION ALL
+        SELECT FROM department_referrals r JOIN departments d ON d.id=r.to_department_id
+        JOIN users u ON u.id=r.referred_by_user_id JOIN incidents i ON i.id=r.incident_id
+        WHERE greatest(d.created_at,d.updated_at,u.created_at,u.updated_at,i.created_at)>=r.referred_at
+        UNION ALL
+        SELECT FROM team_memberships m JOIN teams t ON t.id=m.team_id
+        JOIN department_memberships e ON e.id=m.department_membership_id
+        WHERE greatest(t.created_at,t.updated_at,e.joined_at)>=m.joined_at
+        UNION ALL
+        SELECT FROM assignments a JOIN users u ON u.id=a.assigned_by
+        WHERE greatest(u.created_at,u.updated_at)>=a.assigned_at
+           OR a.accepted_at<=a.assigned_at OR a.ended_at<=greatest(a.assigned_at,a.accepted_at)
+           OR NOT EXISTS (
+               SELECT FROM department_memberships e
+               LEFT JOIN team_memberships m ON m.department_membership_id=e.id AND m.team_id=a.team_id
+               WHERE e.department_id=a.department_id AND e.role_code='TECHNICIAN'
+                 AND (e.id=a.department_membership_id OR m.id IS NOT NULL)
+                 AND greatest(e.joined_at,m.joined_at)<a.assigned_at
+                 AND (a.accepted_by IS NULL OR e.user_id=a.accepted_by)
+                 AND (e.left_at IS NULL OR e.left_at>greatest(a.assigned_at,a.accepted_at,a.ended_at))
+                 AND (m.left_at IS NULL OR m.left_at>greatest(a.assigned_at,a.accepted_at,a.ended_at)))
+        UNION ALL
+        SELECT FROM audit_outbox o JOIN users u ON u.id=(o.payload::jsonb->>'actorUserId')::uuid
+        WHERE greatest(u.created_at,u.updated_at)>=o.occurred_at
+           OR o.occurred_at<>(o.payload::jsonb->>'occurredAt')::timestamptz
+    ) THEN
+        RAISE EXCEPTION 'Cronología inicial incoherente. Se revierte la carga.';
+    END IF;
+END
+$cronologia$;
 
 CREATE TABLE public.dev_seed_completed (loaded_at timestamptz PRIMARY KEY);
 INSERT INTO public.dev_seed_completed VALUES (now());

@@ -26,4 +26,25 @@ public final class BusinessTime {
         }
         return next;
     }
+
+    /**
+     * Redondea hacia arriba para excluir filas anteriores al límite solicitado.
+     *
+     * @param from extremo inferior inclusivo, una vez validado el intervalo original
+     * @return primer microsegundo admisible o null si no hay límite
+     */
+    public static Instant lowerBound(Instant from) {
+        if (from == null || from.getNano() % 1_000 == 0) return from;
+        return from.truncatedTo(ChronoUnit.MICROS).plus(1, ChronoUnit.MICROS);
+    }
+
+    /**
+     * Redondea hacia abajo para excluir filas posteriores al límite solicitado.
+     *
+     * @param to extremo superior inclusivo, una vez validado el intervalo original
+     * @return último microsegundo admisible o null si no hay límite
+     */
+    public static Instant upperBound(Instant to) {
+        return to == null ? null : to.truncatedTo(ChronoUnit.MICROS);
+    }
 }

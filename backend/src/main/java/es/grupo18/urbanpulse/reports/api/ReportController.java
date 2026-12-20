@@ -2,13 +2,11 @@ package es.grupo18.urbanpulse.reports.api;
 
 import java.net.URI;
 import java.time.Instant;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -22,17 +20,18 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.reports.dto.CreateReportRequest;
 import es.grupo18.urbanpulse.reports.dto.ReportDTO;
-import es.grupo18.urbanpulse.reports.dto.ReportPageDTO;
+import es.grupo18.urbanpulse.reports.dto.ReportSummaryDTO;
 import es.grupo18.urbanpulse.reports.dto.UpdateReportRequest;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.service.ReportService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.pagination.CursorPage;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
-
-import tools.jackson.databind.json.JsonMapper;
 
 /** Registro, consulta y corrección de reportes ciudadanos. */
 @RestController
@@ -62,7 +61,8 @@ public class ReportController {
      * @param request datos de alta
      * @return 201, Location y ETag
      */
-    @PostMapping("/reports")
+    @PostMapping(value = "/reports", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<ReportDTO> create(@AuthenticationPrincipal Jwt jwt,
             @RequestBody CreateReportRequest request) {
         ReportDTO result = service.create(subject(jwt), version(jwt), request);
@@ -81,17 +81,14 @@ public class ReportController {
      * @param incidentId  filtro opcional
      * @param createdFrom inicio inclusivo UTC
      * @param createdTo   fin inclusivo UTC
-     * @param parameters  claves para rechazar filtros aún no implementados
      * @return página administrativa sin caché
      */
-    @GetMapping("/reports")
+    @GetMapping(value = "/reports", produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasAuthority('EMAIL_VERIFIED') and hasAnyRole('OPERATOR','ADMIN')")
-    public ResponseEntity<ReportPageDTO> list(@AuthenticationPrincipal Jwt jwt,
+    public ResponseEntity<OffsetPage<ReportSummaryDTO>> list(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
             @RequestParam(required = false) ReportStatus status, @RequestParam(required = false) UUID incidentId,
-            @RequestParam(required = false) Instant createdFrom, @RequestParam(required = false) Instant createdTo,
-            @RequestParam Map<String, String> parameters) {
-        allowed(parameters, Set.of("page", "pageSize", "status", "incidentId", "createdFrom", "createdTo"));
+            @RequestParam(required = false) Instant createdFrom, @RequestParam(required = false) Instant createdTo) {
         return ok(service.list(subject(jwt), version(jwt), page, pageSize, status, incidentId, createdFrom, createdTo));
     }
 
@@ -100,17 +97,14 @@ public class ReportController {
      *
      * @throws ApiException 400 por paginación o parámetros no admitidos
      * @param jwt        titular
-     * @param page       página
+     * @param cursor     continuación opcional del titular
      * @param pageSize   tamaño
-     * @param parameters solo paginación
      * @return página propia
      */
-    @GetMapping("/reports/mine")
-    public ResponseEntity<ReportPageDTO> mine(@AuthenticationPrincipal Jwt jwt,
-            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam Map<String, String> parameters) {
-        allowed(parameters, Set.of("page", "pageSize"));
-        return ok(service.mine(subject(jwt), version(jwt), page, pageSize));
+    @GetMapping(value = "/reports/mine", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<CursorPage<ReportSummaryDTO>> mine(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "20") int pageSize) {
+        return ok(service.mine(subject(jwt), version(jwt), cursor, pageSize));
     }
 
     /**
@@ -121,7 +115,7 @@ public class ReportController {
      * @param reportId recurso
      * @return detalle autorizado y ETag actual
      */
-    @GetMapping("/reports/{reportId}")
+    @GetMapping(value = "/reports/{reportId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<ReportDTO> get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId) {
         ReportDTO result = service.get(subject(jwt), version(jwt), reportId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).eTag(ReportETags.format(mapper, result))
@@ -140,7 +134,8 @@ public class ReportController {
      * @param request  correcciones
      * @return detalle y ETag resultante
      */
-    @PatchMapping("/reports/{reportId}")
+    @PatchMapping(value = "/reports/{reportId}", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<ReportDTO> patch(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @RequestHeader HttpHeaders headers, @RequestBody UpdateReportRequest request) {
         String expected = ReportETags.parse(headers.get(HttpHeaders.IF_MATCH));
@@ -157,14 +152,12 @@ public class ReportController {
      * @param page       página desde uno
      * @param pageSize   límite
      * @param status     estado individual opcional
-     * @param parameters filtros recibidos
      * @return miembros paginados
      */
-    @GetMapping("/incidents/{incidentId}/reports")
-    public ResponseEntity<ReportPageDTO> reports(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
+    @GetMapping(value = "/incidents/{incidentId}/reports", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<OffsetPage<ReportSummaryDTO>> reports(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam(required = false) ReportStatus status, @RequestParam Map<String, String> parameters) {
-        allowed(parameters, Set.of("page", "pageSize", "status"));
+            @RequestParam(required = false) ReportStatus status) {
         return ok(service.members(subject(jwt), version(jwt), incidentId, page, pageSize, status));
     }
 
@@ -181,18 +174,5 @@ public class ReportController {
     /** @return respuesta privada que no debe almacenarse */
     private static <T> ResponseEntity<T> ok(T body) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
-    }
-
-    /**
-     * Rechaza filtros futuros y userId arbitrario en vez de aparentar que se aplicaron.
-     *
-     * @param parameters parámetros recibidos
-     * @param allowed    nombres admitidos por esta ruta
-     * @throws ApiException 400 si hay una clave no admitida
-     */
-    private static void allowed(Map<String, String> parameters, Set<String> allowed) {
-        if (!allowed.containsAll(parameters.keySet())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Parámetro no admitido.");
-        }
     }
 }

@@ -23,6 +23,7 @@ import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -43,8 +44,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 @Testcontainers
+@DirtiesContext
 class DuplicatePostgresIT {
     @Container
     static final PostgreSQLContainer POSTGRES = PostgisDePruebas.nuevo();
@@ -66,8 +68,7 @@ class DuplicatePostgresIT {
     DuplicateCandidateRepository candidates;
     @Autowired
     DataSource dataSource;
-    @Autowired
-    DuplicateScorer scorer;
+    private final DuplicateScorer scorer = new DuplicateScorer();
     @Autowired
     EmailVerificationCleanup cleanup;
     @Value("${local.server.port}")
@@ -224,4 +225,37 @@ class DuplicatePostgresIT {
         return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+
+    @Test
+    void sqlMatchesTheIndependentOracleAtCategoryTimeAndSupportBoundaries(
+            @Autowired org.springframework.context.ApplicationContext context) {
+        assertThat(context.getBeansOfType(DuplicateScorer.class)).isEmpty();
+        UUID owner = account(null);
+        UUID category = jdbc.queryForObject("insert into categories(name) values(?) returning id", UUID.class,
+                "Ranking " + UUID.randomUUID());
+        UUID other = jdbc.queryForObject("insert into categories(name) values(?) returning id", UUID.class,
+                "Ranking " + UUID.randomUUID());
+        UUID source = incident(42, -7, NOW);
+        jdbc.update("update incidents set category_id=? where id=?", category, source);
+        UUID report = observation(source, owner, "REPORTED", 42, -7, NOW);
+        var expected = new java.util.HashMap<UUID, DuplicateScorer.Score>();
+        for (int n = 0; n < 9; n++) {
+            var when = NOW.minus(Duration.ofHours(72)).plusSeconds(n % 3 - 1);
+            UUID target = incident(42, -7, when);
+            UUID classification = n / 3 == 0 ? null : n / 3 == 1 ? category : other;
+            jdbc.update("update incidents set category_id=? where id=?", classification, target);
+            int count = switch (n % 3) { case 0 -> 0; case 1 -> 10; default -> 11; };
+            for (int j = 0; j < count; j++) observation(target, owner, "REPORTED", 42, -7, when);
+            expected.put(target, scorer.score(42, -7, NOW, category, 42, -7, when, classification, count));
+        }
+        var actual = candidates.find(report);
+        assertThat(actual).hasSize(expected.size());
+        for (var candidate : actual) {
+            var reference = expected.remove(candidate.candidateIncidentId());
+            assertThat(reference).isNotNull();
+            assertThat(candidate.score()).isCloseTo(reference.score(), org.assertj.core.data.Offset.offset(1e-10));
+            assertThat(candidate.reasons()).containsExactlyElementsOf(reference.reasons());
+        }
+        assertThat(expected).isEmpty();
+    }
 }

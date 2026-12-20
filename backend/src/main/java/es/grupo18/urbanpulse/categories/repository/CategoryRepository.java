@@ -1,11 +1,12 @@
 package es.grupo18.urbanpulse.categories.repository;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import jakarta.persistence.LockModeType;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -28,11 +29,14 @@ public interface CategoryRepository extends JpaRepository<Category, UUID> {
     Optional<Category> findForUpdate(UUID id);
 
     /**
-     * Lista todas las filas, incluidas las inactivas.
+     * Aplica el mismo predicado de actividad a los datos y al recuento.
      *
-     * @return catálogo por nombre según collation PostgreSQL y UUID como desempate
+     * @param active actividad solicitada, o null para incluir todo el catálogo
+     * @param page posición y tamaño en base de datos
+     * @return página ordenada y total bajo el mismo filtro
      */
-    List<Category> findAllByOrderByNameAscIdAsc();
+    @Query("select x from Category x where (:active is null or x.active = :active) order by x.name, x.id")
+    Page<Category> search(Boolean active, Pageable page);
 
     /**
      * Comprueba unicidad con el mismo lower que el índice SQL, incluidas filas inactivas.

@@ -1,82 +1,87 @@
 package es.grupo18.urbanpulse.urban_context.service;
 
-import java.util.List;
+import java.util.UUID;
 
-import org.springframework.data.domain.PageRequest;
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.postgresql.util.PSQLException;
+
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.pagination.CursorCodec;
+import es.grupo18.urbanpulse.shared.pagination.CursorPage;
+import es.grupo18.urbanpulse.urban_context.dto.NearbyAssets;
 import es.grupo18.urbanpulse.urban_context.dto.UrbanAssetDTO;
 import es.grupo18.urbanpulse.urban_context.mappers.UrbanAssetMapper;
 import es.grupo18.urbanpulse.urban_context.repository.UrbanAssetRepository;
 
-/**
- * Consulta autenticada del catálogo de activos urbanos. Solo lectura. La seguridad compartida exige cuenta activa,
- * token vigente y correo verificado. La existencia de la tabla no acredita ingesta ni licencia de datos municipales.
- *
- * <p>
- * Todos los activos devueltos tienen {@code geom} no nulo: es invariante de
- * {@link es.grupo18.urbanpulse.urban_context.model.UrbanAsset#create}.
- * </p>
- */
+/** Catálogo secuencial y selección independiente de activos por proximidad. */
 @Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class UrbanAssetService {
 
     private static final double MAX_RADIUS_METERS = 5000.0;
     private static final double MIN_RADIUS_METERS = 1.0;
-
     private final UrbanAssetRepository assets;
     private final UrbanAssetMapper mapper;
+    private final CursorCodec cursors;
 
     /**
-     * Reúne las consultas acotadas y la proyección de los activos seleccionados.
+     * Abre o continúa el catálogo filtrado por origen en orden de identificador.
      *
-     * @param assets repositorio del catálogo espacial
-     * @param mapper proyección HTTP de un activo
+     * @param subject  titular de la consulta
+     * @param type     origen opcional, ignorando blancos exteriores
+     * @param cursor   continuación para el mismo titular, filtro y tamaño
+     * @param pageSize tamaño de la página de catálogo, entre 1 y 500
+     * @return activos en orden de ID ascendente y continuación si hay otra fila
      */
-    public UrbanAssetService(UrbanAssetRepository assets, UrbanAssetMapper mapper) {
-        this.assets = assets;
-        this.mapper = mapper;
+    public CursorPage<UrbanAssetDTO> catalog(UUID subject, String type, String cursor, int pageSize) {
+        String source = normalizeType(type);
+        var window = cursors.catalog(cursor, pageSize, subject, source);
+        var rows = assets.searchBySourceTable(source, window.number() == null ? 0 : window.number(), window.limit());
+        return window.catalogPage(rows, row -> row.id()).map(mapper::toDTO);
     }
 
     /**
-     * Busca activos urbanos por tipo y, opcionalmente, por proximidad.
+     * Devuelve los activos cercanos e indica si existen más dentro del radio.
      *
-     * <p>
-     * Los parámetros de proximidad deben venir los tres o ninguno. Si no se aporta ninguno, se devuelve un listado
-     * acotado filtrado solo por tipo.
-     * </p>
-     *
-     * @param type         tabla de origen; {@code null}/vacío para no filtrar
-     * @param latitude     latitud central WGS84; {@code null} si no hay proximidad
-     * @param longitude    longitud central WGS84; {@code null} si no hay proximidad
-     * @param radiusMeters radio en metros (1..5000); {@code null} si no hay proximidad
-     * @return activos coincidentes, cada uno con {@code geom} no nulo; lista vacía si no hay resultados
-     * @throws ApiException 400 si la combinación de parámetros es inválida
+     * @param type         filtro de origen
+     * @param latitude     latitud WGS84
+     * @param longitude    longitud WGS84
+     * @param radiusMeters distancia máxima a la geometría completa
+     * @return selección por distancia con indicación de exceso
+     * @throws ApiException si faltan coordenadas, están fuera de rango o no admiten la proyección
      */
-    @Transactional(readOnly = true)
-    public List<UrbanAssetDTO> search(String type, Double latitude, Double longitude, Double radiusMeters) {
-        boolean anyProximity = latitude != null || longitude != null || radiusMeters != null;
-        boolean allProximity = latitude != null && longitude != null && radiusMeters != null;
-
-        if (anyProximity && !allProximity) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INCOMPLETE_PROXIMITY_PARAMETERS",
-                    "latitude, longitude y radiusMeters deben enviarse juntos.");
+    public NearbyAssets nearby(String type, Double latitude, Double longitude, Double radiusMeters) {
+        if (latitude == null || longitude == null || radiusMeters == null) {
+            throw invalid("latitude, longitude y radiusMeters deben enviarse juntos.");
         }
-
-        String sourceTable = normalizeType(type);
-
-        if (latitude != null && longitude != null && radiusMeters != null) {
-            validateProximity(latitude, longitude, radiusMeters);
-            return assets
-                    .searchByProximity(sourceTable, longitude, latitude, radiusMeters, UrbanAssetRepository.MAX_RESULTS)
-                    .stream().map(mapper::toDTO).toList();
+        validateProximity(latitude, longitude, radiusMeters);
+        int limit = UrbanAssetRepository.MAX_RESULTS;
+        try {
+            var rows = assets.searchByProximity(normalizeType(type), longitude, latitude, radiusMeters, limit + 1);
+            return new NearbyAssets(rows.stream().limit(limit).map(mapper::toDTO).toList(), rows.size() > limit);
+        } catch (DataAccessException failure) {
+            // PROJ_ERR_COORD_TRANSFM_OUTSIDE_PROJECTION_DOMAIN. PostGIS 3.6 usa XX000 para otros
+            // errores internos también. Solo se traduce la firma de la transformación de este punto.
+            if (failure.getMostSpecificCause() instanceof PSQLException sql && "XX000".equals(sql.getSQLState())
+                    && sql.getServerErrorMessage() != null) {
+                String diagnostic = sql.getServerErrorMessage().getMessage();
+                if (diagnostic != null && diagnostic.startsWith("transform: ") && diagnostic.endsWith(" (2050)")) {
+                    throw invalid("La coordenada no admite la proyección EPSG:25830.");
+                }
+            }
+            throw failure;
         }
+    }
 
-        return assets.searchBySourceTable(sourceTable, PageRequest.of(0, UrbanAssetRepository.MAX_RESULTS)).stream()
-                .map(mapper::toDTO).toList();
+    private static ApiException invalid(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", detail);
     }
 
     private static String normalizeType(String type) {
@@ -85,21 +90,20 @@ public class UrbanAssetService {
         String trimmed = type.strip();
         if (trimmed.codePointCount(0, trimmed.length()) > 64 || trimmed.codePoints()
                 .anyMatch(code -> Character.isISOControl(code) || (code >= 0xD800 && code <= 0xDFFF))) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TYPE",
-                    "type admite hasta 64 puntos Unicode válidos, sin controles interiores.");
+            throw invalid("type admite hasta 64 puntos Unicode válidos, sin controles interiores.");
         }
         return trimmed.isEmpty() ? null : trimmed;
     }
 
     private static void validateProximity(double latitude, double longitude, double radiusMeters) {
         if (!Double.isFinite(latitude) || latitude < -90.0 || latitude > 90.0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LATITUDE", "latitude debe estar en [-90, 90].");
+            throw invalid("latitude debe estar en [-90, 90].");
         }
         if (!Double.isFinite(longitude) || longitude < -180.0 || longitude > 180.0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LONGITUDE", "longitude debe estar en [-180, 180].");
+            throw invalid("longitude debe estar en [-180, 180].");
         }
         if (!Double.isFinite(radiusMeters) || radiusMeters < MIN_RADIUS_METERS || radiusMeters > MAX_RADIUS_METERS) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RADIUS", "radiusMeters debe estar en [1, 5000].");
+            throw invalid("radiusMeters debe estar en [1, 5000].");
         }
     }
 }

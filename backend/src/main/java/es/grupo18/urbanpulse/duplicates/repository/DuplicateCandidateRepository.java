@@ -1,17 +1,20 @@
 package es.grupo18.urbanpulse.duplicates.repository;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
-
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import es.grupo18.urbanpulse.duplicates.dto.DuplicateCandidateDTO;
-import es.grupo18.urbanpulse.duplicates.service.DuplicateScorer;
 
-/** Ranking provincial o internacional sin límites temporales. Los índices geográficos preseleccionan pares. */
+/**
+ * Puntúa y ordena en PostgreSQL antes de limitar a veinte. El prefiltro geográfico de 251 m
+ * absorbe diferencias entre los radios esféricos. Solo es elegible la distancia Haversine
+ * de hasta 250 m calculada con el radio contractual de 6.371.000 m.
+ */
 @Repository
 public class DuplicateCandidateRepository {
 
@@ -76,7 +79,27 @@ public class DuplicateCandidateRepository {
                         """,
                 (rs, n) -> new DuplicateCandidateDTO(rs.getObject("id", UUID.class), rs.getDouble("score"),
                         rs.getDouble("distance"), rs.getDouble("hours"), rs.getLong("n"),
-                        DuplicateScorer.reasons(rs.getDouble("hours"), rs.getBoolean("same"), rs.getLong("n"))),
+                        reasons(rs.getDouble("hours"), rs.getBoolean("same"), rs.getLong("n"))),
                 reportId);
+    }
+
+    /**
+     * Razones públicas correspondientes a la misma pareja que determinó la puntuación.
+     *
+     * @param hours diferencia temporal absoluta en horas
+     * @param same  coincidencia de categorías conocidas
+     * @param count número de reportes no rechazados
+     * @return factores presentes en la puntuación
+     */
+    private static List<String> reasons(double hours, boolean same, long count) {
+        List<String> reasons = new ArrayList<>();
+        reasons.add("NEARBY_LOCATION");
+        if (hours < 72)
+            reasons.add("CLOSE_IN_TIME");
+        if (same)
+            reasons.add("SAME_CATEGORY");
+        if (count > 0)
+            reasons.add("REPORT_SUPPORT");
+        return List.copyOf(reasons);
     }
 }

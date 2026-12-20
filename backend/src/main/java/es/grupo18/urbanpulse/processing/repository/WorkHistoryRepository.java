@@ -2,12 +2,16 @@ package es.grupo18.urbanpulse.processing.repository;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import es.grupo18.urbanpulse.audit.outbox.AuditRecorder.Fact;
 import es.grupo18.urbanpulse.processing.model.Assignment;
 import es.grupo18.urbanpulse.processing.model.IncidentStatusChange;
 
@@ -21,6 +25,7 @@ public class WorkHistoryRepository {
      * Comparte la transacción en la que se actualiza el expediente.
      *
      * @param sql acceso a la transacción del expediente
+     * @param recorder registro obligatorio del efecto en la misma transacción de dominio
      */
     public WorkHistoryRepository(JdbcClient sql, es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
         this.sql = sql;
@@ -29,6 +34,8 @@ public class WorkHistoryRepository {
 
     /**
      * Inserta la transición inicial con el instante de la derivación.
+     *
+     * También registra la transición inicial en la Outbox dentro de la misma transacción.
      *
      * @param incident expediente bloqueado
      * @param actor    responsable
@@ -62,17 +69,21 @@ public class WorkHistoryRepository {
                 .query(IncidentStatusChange.class).optional();
     }
 
-    /** Reserva la topología sin bloquear el trabajo de otros expedientes. */
+    /**
+     * Toma la clave transaccional de organización en modo compartido antes de las cuentas y del expediente.
+     * Las alteraciones de la organización usan la misma clave en exclusiva hasta completar la transacción.
+     */
     public void shareOrganization() {
         sql.sql("select true from pg_advisory_xact_lock_shared(182011,1)").query(Boolean.class).single();
     }
 
     /**
-     * Bloquea las cuentas de la decisión en el orden UUID de PostgreSQL.
+     * Bloquea las cuentas de la decisión en orden UUID de PostgreSQL entre la reserva compartida y
+     * el bloqueo del expediente. Sin destinatario nuevo solo bloquea al actor.
      *
      * @param actor      cuenta autenticada
-     * @param technician cuenta técnica individual
-     * @param team       equipo destinatario
+     * @param technician cuenta técnica individual o null
+     * @param team       equipo cuyos miembros activos se bloquean, o null
      */
     public void accounts(UUID actor, UUID technician, UUID team) {
         sql.sql("""
@@ -143,6 +154,8 @@ public class WorkHistoryRepository {
     /**
      * Asignación creada después de liberar el índice parcial.
      *
+     * También registra la asignación en la Outbox dentro de la misma transacción.
+     *
      * @param incident   expediente autorizado
      * @param department departamento responsable
      * @param team       equipo destinatario
@@ -172,6 +185,8 @@ public class WorkHistoryRepository {
     /**
      * Primera aceptación colectiva o individual.
      *
+     * También registra la aceptación en la Outbox dentro de la misma transacción.
+     *
      * @param id    identificador solicitado
      * @param actor cuenta autenticada
      * @param at    instante común de la operación
@@ -189,6 +204,8 @@ public class WorkHistoryRepository {
     /**
      * Episodio finalizado con su aceptación original.
      *
+     * También registra la finalización en la Outbox dentro de la misma transacción.
+     *
      * @param id      identificador solicitado
      * @param actor   cuenta autenticada
      * @param at      instante común de la operación
@@ -201,12 +218,14 @@ public class WorkHistoryRepository {
                 update assignments set ended_by=?,ended_at=?,outcome=?,end_reason=?
                 where id=? and ended_at is null returning *
                 """).params(actor, Timestamp.from(at), outcome, reason, id).query(Assignment.class).single();
-        recorder.record("WORK_ENDED","ASSIGNMENT",id,actor,null,assignment.incidentId(),at,java.util.Map.of("outcome",outcome));
+        recorder.recordAll(actor, at, List.of(ended(assignment.incidentId(), id, outcome)));
         return assignment;
     }
 
     /**
      * Hecho inmutable vinculado al trabajo afectado.
+     *
+     * También registra el cambio de estado en la Outbox dentro de la misma transacción.
      *
      * @param incident   expediente autorizado
      * @param assignment trabajo afectado
@@ -225,12 +244,23 @@ public class WorkHistoryRepository {
                     to_status,changed_at,reason,resolution_notes) values(?,?,?,?,?,?,?,?) returning *
                 """).params(incident, assignment, actor, from, to, Timestamp.from(at), reason, notes)
                 .query(IncidentStatusChange.class).single();
-        var details = new java.util.HashMap<String,String>();
-        details.put("changeId",change.id().toString());
-        details.put("fromStatus",from); details.put("toStatus",to);
-        if (assignment != null) details.put("assignmentId",assignment.toString());
-        recorder.record("INCIDENT_STATUS_CHANGED","INCIDENT",incident,actor,null,incident,at,details);
+        recorder.recordAll(actor, at, List.of(transition(incident, change.id(), assignment, from, to)));
         return change;
+    }
+
+    /** Los mismos hechos se usan al finalizar un trabajo individual y al retirar todos los de una cuenta. */
+    static Fact ended(UUID incident, UUID assignment, String outcome) {
+        return new Fact("WORK_ENDED", "ASSIGNMENT", assignment, null, incident, Map.of("outcome", outcome));
+    }
+
+    /** Una derivación inicial todavía no tiene asignación. */
+    static Fact transition(UUID incident, UUID change, UUID assignment, String from, String to) {
+        var details = new HashMap<String, String>();
+        details.put("changeId", change.toString());
+        details.put("fromStatus", from);
+        details.put("toStatus", to);
+        if (assignment != null) details.put("assignmentId", assignment.toString());
+        return new Fact("INCIDENT_STATUS_CHANGED", "INCIDENT", incident, null, incident, details);
     }
 
     /**

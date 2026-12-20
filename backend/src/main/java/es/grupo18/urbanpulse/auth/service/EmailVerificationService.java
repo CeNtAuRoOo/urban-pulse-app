@@ -78,8 +78,8 @@ public class EmailVerificationService {
             return;
         }
 
-        Instant now = clock.instant();
-        var request = verifications.findById(id).orElseThrow(EmailVerificationService::invalidCode);
+        var request = verifications.findForUpdateByUserId(id).orElseThrow(EmailVerificationService::invalidCode);
+        Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
 
         if (!now.isBefore(user.getCreatedAt().plus(ACCOUNT_LIFETIME)) || !now.isBefore(request.getExpiresAt())
                 || !codes.matches(id, code, request.getCodeHash())) {
@@ -123,7 +123,7 @@ public class EmailVerificationService {
      * @throws ApiException si el usuario no existe, está inactivo, carece de CITIZEN o presenta una versión no válida
      */
     private User lockedAccount(UUID id, long version) {
-        User user = users.findForEmailVerification(id).orElseThrow(ApiException::unauthorized);
+        User user = users.findForUpdate(id).orElseThrow(ApiException::unauthorized);
 
         if (!user.isActive() || user.getTokenVersion() != version || !user.globalRoles().contains(RoleCode.CITIZEN)) {
             throw ApiException.unauthorized();
@@ -141,7 +141,8 @@ public class EmailVerificationService {
      * @throws ApiException si la cuenta ha superado el plazo máximo permitido para verificar su correo
      */
     private void issue(User user) {
-        Instant now = clock.instant();
+        var previous = verifications.findForUpdateByUserId(user.getId());
+        Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         Instant accountExpiry = user.getCreatedAt().plus(ACCOUNT_LIFETIME);
 
         if (!now.isBefore(accountExpiry)) {
@@ -155,7 +156,6 @@ public class EmailVerificationService {
             expires = accountExpiry;
         }
 
-        var previous = verifications.findById(user.getId());
         String code;
 
         do {

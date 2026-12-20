@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.processing.model;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,7 +20,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 
 import org.hibernate.annotations.UuidGenerator;
 
@@ -99,25 +99,8 @@ public class ReportStatusChange {
             throw new IllegalArgumentException("Transición estructural no válida.");
         }
         this.changedBy = changedBy;
-        this.reason = optionalText(reason, 2000);
-        this.resolutionNotes = optionalText(resolutionNotes, 5000);
+        this.reason = BusinessText.optional(reason, 2000);
+        this.resolutionNotes = BusinessText.optional(resolutionNotes, 5000);
         this.changedAt = Objects.requireNonNull(changedAt);
-    }
-
-    /**
-     * Conserva el texto opcional, comprobando capacidad SQL y representación UTF-8.
-     *
-     * @param value texto original, incluido null o blanco
-     * @param max   máximo de puntos Unicode
-     * @return el mismo valor si puede persistirse
-     * @throws ApiException si supera el límite o contiene NUL/sustitutos aislados
-     */
-    private static String optionalText(String value, int max) {
-        if (value != null && (value.codePointCount(0, value.length()) > max
-                || value.codePoints().anyMatch(c -> c == 0 || (c >= 0xD800 && c <= 0xDFFF)))) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR",
-                    "Texto fuera de los límites admitidos.");
-        }
-        return value;
     }
 }

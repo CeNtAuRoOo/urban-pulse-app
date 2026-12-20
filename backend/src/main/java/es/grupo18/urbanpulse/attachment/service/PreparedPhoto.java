@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.attachment.service;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.io.IOException;
 
 import org.springframework.http.HttpStatus;
@@ -17,7 +18,7 @@ record PreparedPhoto(String filename, ContentType type, byte[] bytes) {
         if (file.getSize() > ImageSanitizer.MAX_BYTES)
             throw ImageSanitizer.tooLarge();
         if (description != null && (description.codePointCount(0, description.length()) > 300
-                || description.codePoints().anyMatch(c -> c == 0 || Character.getType(c) == Character.SURROGATE))) {
+                || !BusinessText.representable(description))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_ATTACHMENT_DESCRIPTION",
                     "La descripción debe contener como máximo 300 caracteres válidos.");
         }
@@ -25,7 +26,7 @@ record PreparedPhoto(String filename, ContentType type, byte[] bytes) {
         try (var input = file.getInputStream()) {
             original = input.readNBytes(ImageSanitizer.MAX_BYTES + 1);
         } catch (IOException e) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "ATTACHMENT_READ_ERROR", "No se pudo leer la fotografía.");
+            throw new java.io.UncheckedIOException("No se pudo leer la fotografía recibida.", e);
         }
         if (original.length > ImageSanitizer.MAX_BYTES)
             throw ImageSanitizer.tooLarge();

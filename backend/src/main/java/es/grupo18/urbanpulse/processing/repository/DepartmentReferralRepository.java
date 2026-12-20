@@ -1,12 +1,14 @@
 package es.grupo18.urbanpulse.processing.repository;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import es.grupo18.urbanpulse.processing.model.DepartmentReferral;
 
@@ -15,11 +17,19 @@ public interface DepartmentReferralRepository extends JpaRepository<DepartmentRe
 
     /** Etiquetas mínimas actuales de los destinos comunicables, resueltas en una sola consulta. */
     interface DepartmentLabel {
+        /** {@return clave de destino compartida por todas sus derivaciones} */
         UUID getId();
+        /** {@return nombre actual que se puede comunicar en el historial} */
         String getName();
     }
 
-    /** Contexto interno de auditoría: destinos históricos desde la asociación inclusiva. */
+    /**
+     * Obtiene una fila por destino. La fila 1001 solo sirve para rechazar el contexto completo.
+     *
+     * @param incident expediente del reporte autorizado
+     * @param since instante de asociación incluido en la consulta
+     * @return identificador y nombre actual de cada destino en orden de UUID
+     */
     @org.springframework.data.jpa.repository.Query(value = """
         select distinct d.id,d.name from department_referrals r join departments d on d.id=r.to_department_id
         where r.incident_id=:incident and r.referred_at>=:since order by d.id limit 1001
@@ -27,14 +37,23 @@ public interface DepartmentReferralRepository extends JpaRepository<DepartmentRe
     java.util.List<DepartmentLabel> visibleLabels(UUID incident, java.time.Instant since);
 
     /**
-     * Consulta las decisiones con las unidades y el actor del catálogo actual.
+     * Recupera derivaciones del expediente en orden cronológico inverso.
      *
-     * @param incident expediente autorizado
-     * @param pageable orden, número de página y tamaño
-     * @return decisiones del expediente
+     * @param parent identificador del recurso ya autorizado
+     * @param at última fecha entregada o null al inicio
+     * @param id identificador de desempate
+     * @param limit tamaño solicitado más uno
+     * @return hechos en orden descendente con sus relaciones de lectura
      */
     @EntityGraph(attributePaths = { "fromDepartment", "toDepartment", "referredBy" })
-    Page<DepartmentReferral> findByIncident_Id(UUID incident, Pageable pageable);
+    @Query("""
+            select item from DepartmentReferral item
+            where item.incident.id = :parent
+              and (cast(:at as Instant) is null or
+                   (item.referredAt <= :at and (item.referredAt < :at or item.id < :id)))
+            order by item.referredAt desc, item.id desc
+            """)
+    List<DepartmentReferral> history(UUID parent, Instant at, UUID id, Limit limit);
 
     /**
      * Consulta una decisión únicamente dentro de su expediente.

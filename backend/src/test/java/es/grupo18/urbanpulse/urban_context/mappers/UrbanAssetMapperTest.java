@@ -1,5 +1,9 @@
 package es.grupo18.urbanpulse.urban_context.mappers;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import org.geolatte.geom.jts.JTS;
 import org.junit.jupiter.api.Test;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
@@ -8,9 +12,7 @@ import org.locationtech.jts.geom.PrecisionModel;
 
 import es.grupo18.urbanpulse.urban_context.dto.UrbanAssetDTO;
 import es.grupo18.urbanpulse.urban_context.model.UrbanAsset;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import es.grupo18.urbanpulse.urban_context.repository.UrbanAssetRow;
 
 class UrbanAssetMapperTest {
 
@@ -23,7 +25,7 @@ class UrbanAssetMapperTest {
         UrbanAsset asset = UrbanAsset.create("Ferrocarriles", "Estación", "cat", "desc", "Av. de Andalucía 1",
                 "+34954000000", "info@example.com", "https://example.com", point);
 
-        UrbanAssetDTO dto = mapper.toDTO(asset);
+        UrbanAssetDTO dto = mapper.toDTO(row(asset));
 
         assertThat(dto.sourceTable()).isEqualTo("Ferrocarriles");
         assertThat(dto.name()).isEqualTo("Estación");
@@ -40,7 +42,7 @@ class UrbanAssetMapperTest {
         Point point = GF.createPoint(new Coordinate(439000.0, 4473000.0));
         UrbanAsset asset = UrbanAsset.create("Ferrocarriles", null, null, null, null, null, null, null, point);
 
-        String wkt = mapper.toDTO(asset).geom();
+        String wkt = mapper.toDTO(row(asset)).geom();
 
         assertThat(wkt).startsWith("POINT (");
         assertThat(wkt).contains("439000");
@@ -54,7 +56,7 @@ class UrbanAssetMapperTest {
         Point point = GF.createPoint(new Coordinate(439000.0, 4473000.0));
         UrbanAsset asset = UrbanAsset.create("Ferrocarriles", null, null, null, null, null, null, null, point);
 
-        assertThat(mapper.toDTO(asset).geom()).isNotNull();
+        assertThat(mapper.toDTO(row(asset)).geom()).isNotNull();
     }
 
     @Test
@@ -82,6 +84,11 @@ class UrbanAssetMapperTest {
         Point point = GF.createPoint(new Coordinate(439000.0, 4473000.0));
         UrbanAsset asset = UrbanAsset.create("Ferrocarriles", null, null, null, null, null, null, null, point);
 
-        assertThat(mapper.toDTO(asset).id()).isNull();
+        assertThat(mapper.toDTO(row(asset)).id()).isNull();
+    }
+
+    private UrbanAssetRow row(UrbanAsset asset) {
+        return new UrbanAssetRow(asset.getId(), asset.getSourceTable(), asset.getName(), asset.getCategory(),
+                asset.getDescription(), JTS.from(asset.getGeom()));
     }
 }

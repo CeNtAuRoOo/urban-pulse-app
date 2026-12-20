@@ -27,6 +27,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
+import es.grupo18.urbanpulse.shared.security.RequestCorrelation;
 import es.grupo18.urbanpulse.shared.security.RestAccessDeniedHandler;
 import es.grupo18.urbanpulse.shared.security.RestAuthenticationEntryPoint;
 
@@ -34,13 +35,26 @@ import es.grupo18.urbanpulse.shared.security.RestAuthenticationEntryPoint;
 @Configuration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AuditAccessSecurityConfig {
+    /**
+     * Exige una única clave técnica antes de admitir la correlación delegada o procesar el JWT.
+     * La sonda de salud solo requiere la clave. Las consultas requieren además un usuario verificado.
+     *
+     * @param http cadena exclusiva del prefijo interno
+     * @param converter validación de la cuenta en el dominio
+     * @param entry respuesta de autenticación
+     * @param denied respuesta de acceso denegado
+     * @param problems errores del canal técnico
+     * @param serviceKey secreto de servicio, vacío para responder 503
+     * @return cadena sin sesión ni acceso CORS
+     * @throws Exception si la configuración de seguridad es inválida
+     */
     @Bean
     @Order(1)
     public SecurityFilterChain auditAccessSecurity(HttpSecurity http, DatabaseJwtAuthenticationConverter converter,
             RestAuthenticationEntryPoint entry, RestAccessDeniedHandler denied, ProblemDetailFactory problems,
             @Value("${AUDIT_SERVICE_KEY:}") String serviceKey) throws Exception {
-        if (!serviceKey.isEmpty() && serviceKey.length() < 32)
-            throw new IllegalArgumentException("AUDIT_SERVICE_KEY demasiado corta.");
+        if (!serviceKey.isEmpty() && !serviceKey.matches("[!-~]{32,1024}"))
+            throw new IllegalArgumentException("AUDIT_SERVICE_KEY debe contener entre 32 y 1024 caracteres ASCII visibles.");
         var technical = new OncePerRequestFilter() {
             @Override
             protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -59,6 +73,7 @@ public class AuditAccessSecurityConfig {
                             "Consumidor no autorizado.");
                     return;
                 }
+                RequestCorrelation.acceptDelegation(request);
                 chain.doFilter(request, response);
             }
         };

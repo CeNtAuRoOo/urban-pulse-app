@@ -7,15 +7,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Validator;
-
-import lombok.RequiredArgsConstructor;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
@@ -23,6 +19,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import es.grupo18.urbanpulse.identity.model.Role;
@@ -35,26 +32,29 @@ import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.identity.repository.UserRoleRepository;
 import es.grupo18.urbanpulse.invitations.config.StaffInvitationProperties;
 import es.grupo18.urbanpulse.invitations.dto.InvitationDTO;
-import es.grupo18.urbanpulse.invitations.dto.InvitationPageDTO;
 import es.grupo18.urbanpulse.invitations.dto.InvitationQuery;
 import es.grupo18.urbanpulse.invitations.dto.InvitationRedemptionDTO;
 import es.grupo18.urbanpulse.invitations.dto.InvitationRequest;
 import es.grupo18.urbanpulse.invitations.mail.StaffInvitationRequested;
-import es.grupo18.urbanpulse.invitations.model.InvitationStatus;
 import es.grupo18.urbanpulse.invitations.model.StaffInvitation;
 import es.grupo18.urbanpulse.invitations.repository.StaffInvitationRepository;
 import es.grupo18.urbanpulse.organization.model.Department;
-import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
-import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipRepository;
 import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
+import es.grupo18.urbanpulse.organization.service.DepartmentMembershipService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.error.UniqueViolation;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
+import es.grupo18.urbanpulse.shared.security.AccountAccess;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
+import lombok.RequiredArgsConstructor;
+
 /**
- * Ciclo completo de invitaciones. Orden de bloqueos: usuario, invitación, departamento. El usuario serializa incluso
- * códigos diferentes que conceden el mismo permiso. Cada operación pública entra por el proxy transaccional; no hay
- * autoinvocación.
+ * La emisión bloquea al administrador y, cuando procede, al departamento. La revocación bloquea
+ * al administrador y después la invitación. El canje reserva primero la organización en modo exclusivo
+ * y luego bloquea cuenta, invitación y departamento opcional. Así también se serializan dos códigos
+ * diferentes que conceden el mismo permiso. Cada escritura y sus hechos comparten transacción.
  */
 @Service
 @RequiredArgsConstructor
@@ -65,7 +65,7 @@ public class StaffInvitationService {
     private final UserRoleRepository userRoles;
     private final RoleRepository roles;
     private final DepartmentRepository departments;
-    private final DepartmentMembershipRepository memberships;
+    private final DepartmentMembershipService memberships;
     private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
     private final InvitationCodeService codes;
     private final StaffInvitationProperties properties;
@@ -85,8 +85,8 @@ public class StaffInvitationService {
      */
     @Transactional
     public InvitationDTO create(UUID actor, long version, InvitationRequest request) {
-        User admin = account(actor, version, true);
-        validate(request);
+        User admin = AccountAccess.administrator(users, actor, version, true);
+        if (invalid(request)) throw invalidInput();
 
         if (request.role() == RoleCode.CITIZEN || request.role().isDepartmental() != (request.departmentId() != null)) {
             throw invalidInput();
@@ -94,7 +94,7 @@ public class StaffInvitationService {
 
         Department department = request.departmentId() == null ? null : activeDepartment(request.departmentId());
         Role role = roles.findById(request.role()).orElseThrow(StaffInvitationService::invalidInput);
-        Instant now = clock.instant();
+        Instant now = BusinessTime.after(clock.instant());
 
         String code = codes.generate();
 
@@ -118,11 +118,11 @@ public class StaffInvitationService {
      * @return metadatos con estado derivado
      * @throws ApiException si falta autorización o el recurso no existe
      */
-    @Transactional
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public InvitationDTO get(UUID actor, long version, UUID id) {
-        account(actor, version, true);
+        AccountAccess.administrator(users, actor, version, false);
         return InvitationDTO.from(invitations.findById(id).orElseThrow(StaffInvitationService::notFound),
-                clock.instant());
+                BusinessTime.after(clock.instant()));
     }
 
     /**
@@ -134,27 +134,24 @@ public class StaffInvitationService {
      * @return página vacía con totales reales si el offset supera los resultados
      * @throws ApiException si faltan permisos o los filtros no son admisibles
      */
-    @Transactional
-    public InvitationPageDTO list(UUID actor, long version, InvitationQuery query) {
-        account(actor, version, true);
-        validate(query);
-
-        if ((long) (query.page() - 1) * query.pageSize() > Integer.MAX_VALUE
-                || (query.email() != null && query.email().isBlank())) {
-            throw invalidInput();
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public OffsetPage<InvitationDTO> list(UUID actor, long version, InvitationQuery query) {
+        AccountAccess.administrator(users, actor, version, false);
+        if (invalid(query) || query.email() != null && query.email().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Parámetros de consulta no válidos.");
         }
+        PageMetadata.validate(query.page(), query.pageSize());
 
-        Instant now = clock.instant();
+        Instant now = BusinessTime.after(clock.instant());
 
         var page = invitations.findAll(filters(query, now),
                 PageRequest.of(query.page() - 1, query.pageSize(), Sort.by(Sort.Direction.DESC, "createdAt", "id")));
 
-        return new InvitationPageDTO(page.getContent().stream().map(i -> InvitationDTO.from(i, now)).toList(),
-                new PageMetadata(query.page(), query.pageSize(), page.getTotalElements(), page.getTotalPages()));
+        return OffsetPage.from(page.map(i -> InvitationDTO.from(i, now)));
     }
 
     /**
-     * Revoca exclusivamente una invitación ACTIVE, conservando actor e historia.
+     * Revoca una invitación desde su emisión y antes de caducar, conservando actor e historia.
      *
      * @param actor   ADMIN responsable
      * @param version versión JWT
@@ -163,11 +160,11 @@ public class StaffInvitationService {
      */
     @Transactional
     public void revoke(UUID actor, long version, UUID id) {
-        User admin = account(actor, version, true);
+        User admin = AccountAccess.administrator(users, actor, version, true);
         StaffInvitation invitation = invitations.findLockedById(id).orElseThrow(StaffInvitationService::notFound);
-        Instant now = clock.instant();
+        Instant now = BusinessTime.after(clock.instant());
 
-        if (invitation.statusAt(now) != InvitationStatus.ACTIVE) {
+        if (!invitation.usableAt(now)) {
             throw new ApiException(HttpStatus.CONFLICT, "INVITATION_NOT_ACTIVE", "La invitación no está activa.");
         }
 
@@ -179,6 +176,8 @@ public class StaffInvitationService {
     /**
      * Canjea una invitación activa de un solo uso para el titular autenticado. Comprueba la identidad, el destinatario,
      * el estado de la invitación y la ausencia de un permiso equivalente antes de concederlo y auditarlo.
+     * Comprueba la vigencia tras las esperas y para el instante efectivo del episodio, que debe ser anterior
+     * a la caducidad. Un fallo revierte también la concesión del permiso.
      *
      * @param actor   identificador del usuario autenticado
      * @param version versión del JWT presentada por el usuario
@@ -194,12 +193,12 @@ public class StaffInvitationService {
         }
 
         users.lockAccountAdministration();
-        User user = account(actor, version, false);
+        User user = AccountAccess.account(users, actor, version, true);
 
         StaffInvitation invitation = invitations.findLockedByCodeHash(codes.hash(code))
                 .orElseThrow(StaffInvitationService::invalidCode);
 
-        if (invitation.statusAt(clock.instant()) != InvitationStatus.ACTIVE
+        if (!invitation.usableAt(BusinessTime.after(clock.instant()))
                 || !user.getEmail().equals(invitation.getEmail())) {
             throw invalidCode();
         }
@@ -209,17 +208,16 @@ public class StaffInvitationService {
         Department department = invitation.getDepartment() == null ? null
                 : activeDepartment(invitation.getDepartment().getId());
 
-        Instant observed = clock.instant();
-        Instant now = department == null ? observed
-                : memberships.lastEnd(actor, department.getId(), role.getCode())
-                        .map(previous -> BusinessTime.after(observed, previous))
-                        .orElseGet(() -> BusinessTime.after(observed));
-
-        if (invitation.statusAt(now) != InvitationStatus.ACTIVE) {
-            throw invalidCode();
+        Instant observed = BusinessTime.after(clock.instant());
+        if (!invitation.usableAt(observed)) throw invalidCode();
+        Instant now = observed;
+        if (department == null) {
+            grantGlobal(user, role, now);
+        } else {
+            now = memberships.openingTime(user, department, role.getCode(), observed);
+            if (!invitation.usableAt(now)) throw invalidCode();
+            memberships.open(actor, user, department, role, now, StaffInvitationService::duplicatePermission);
         }
-
-        grant(user, role, department, now);
         invitation.redeem(user, now);
         recordEvent(user, "STAFF_INVITATION_REDEEMED", invitation, now);
         invitations.flush();
@@ -227,35 +225,6 @@ public class StaffInvitationService {
         return new InvitationRedemptionDTO(invitation.getId(), role.getCode(),
                 role.getCode().isGlobal() ? "GLOBAL" : "DEPARTMENT", department == null ? null : department.getId(),
                 now);
-    }
-
-    /**
-     * Bloquea la cuenta y vuelve a comprobar su estado, versión de token y roles actuales en la base de datos. Exige
-     * correo verificado y, cuando se solicita, rol global ADMIN.
-     *
-     * @param id            identificador del usuario autenticado
-     * @param version       versión presentada por el JWT previamente validado
-     * @param adminRequired indica si debe exigirse el rol ADMIN
-     * @return cuenta bloqueada y autorizada para continuar
-     * @throws ApiException si la cuenta o versión no son válidas (401), o falta verificación o autorización (403)
-     */
-    private User account(UUID id, long version, boolean adminRequired) {
-        User user = users.findForEmailVerification(id).orElseThrow(ApiException::unauthorized);
-        Set<RoleCode> currentRoles = user.globalRoles();
-
-        if (!user.isActive() || user.getTokenVersion() != version || !currentRoles.contains(RoleCode.CITIZEN)) {
-            throw ApiException.unauthorized();
-        }
-
-        if (!user.isEmailVerified()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "EMAIL_NOT_VERIFIED", "Debes verificar tu correo.");
-        }
-
-        if (adminRequired && !currentRoles.contains(RoleCode.ADMIN)) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Permisos insuficientes.");
-        }
-
-        return user;
     }
 
     /**
@@ -267,55 +236,23 @@ public class StaffInvitationService {
      * @throws ApiException si el departamento no existe o está inactivo (422)
      */
     private Department activeDepartment(UUID id) {
-        return departments.findForInvitation(id).filter(department -> department.isActive())
+        return departments.findForUpdate(id).filter(department -> department.isActive())
                 .orElseThrow(() -> new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_DEPARTMENT",
                         "El departamento no está disponible."));
     }
 
-    /**
-     * Concede un rol global o una pertenencia departamental si el usuario todavía no posee ese permiso. Inserta y
-     * fuerza la escritura para detectar también duplicados protegidos por restricciones SQL.
-     *
-     * @param user       titular al que se concede el permiso
-     * @param role       rol concedido
-     * @param department departamento del permiso, o {@code null} para rol global
-     * @param now        instante de concesión de la pertenencia departamental
-     * @throws ApiException si ya existe un permiso equivalente (409)
-     */
-    private void grant(User user, Role role, Department department, Instant now) {
-        boolean present = department == null ? userRoles.existsById(new UserRoleId(user.getId(), role.getCode()))
-                : memberships.existsByUserIdAndDepartmentIdAndRoleCodeAndLeftAtIsNull(user.getId(), department.getId(),
-                        role.getCode());
-        if (present) {
-            throw duplicatePermission();
-        }
-
+    /** Fuerza INSERT para que merge no absorba una colisión de la clave compuesta. */
+    private void grantGlobal(User user, Role role, Instant now) {
+        if (userRoles.existsById(new UserRoleId(user.getId(), role.getCode()))) throw duplicatePermission();
         try {
-            // persist evita que merge silencie una inserción duplicada de clave compuesta.
-            var episode = department == null ? null : new DepartmentMembership(user, department, role, now);
-            entityManager.persist(episode == null ? new UserRole(user, role) : episode);
+            entityManager.persist(new UserRole(user, role));
             entityManager.flush();
-            if (episode == null) {
-                recorder.record("USER_ROLE_GRANTED", "USER", user.getId(), user.getId(), null, null, now,
-                        Map.of("role", role.getCode().name()));
-            } else {
-                recorder.record("DEPARTMENT_MEMBERSHIP_STARTED", "DEPARTMENT_MEMBERSHIP", episode.getId(),
-                        user.getId(), null, null, now, Map.of("role", role.getCode().name(),
-                                "userId", user.getId().toString(), "departmentId", department.getId().toString()));
-            }
-        }
-
-        catch (RuntimeException ex) {
-            for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
-                if (cause instanceof org.hibernate.exception.ConstraintViolationException constraint
-                        && Set.of("user_roles_pkey", "department_memberships_active_unique")
-                                .contains(Objects.toString(constraint.getConstraintName(), ""))) {
-                    throw duplicatePermission();
-                }
-            }
-
+        } catch (jakarta.persistence.PersistenceException ex) {
+            if (UniqueViolation.matches(ex, "user_roles_pkey")) throw duplicatePermission();
             throw ex;
         }
+        recorder.record("USER_ROLE_GRANTED", "USER", user.getId(), user.getId(), null, null, now,
+                Map.of("role", role.getCode().name()));
     }
 
     /**
@@ -338,7 +275,7 @@ public class StaffInvitationService {
         }
 
         recorder.record(action,"StaffInvitation",invitation.getId(),actor.getId(),null,null,
-                now.truncatedTo(java.time.temporal.ChronoUnit.MICROS),details);
+                now, details);
     }
 
     /**
@@ -379,16 +316,8 @@ public class StaffInvitationService {
         };
     }
 
-    /**
-     * Comprueba que la solicitud no sea nula y que cumpla las restricciones de Bean Validation declaradas en su tipo.
-     *
-     * @param request objeto que se desea validar
-     * @throws ApiException si es nulo o incumple alguna restricción (422)
-     */
-    private void validate(Object request) {
-        if (request == null || !validator.validate(request).isEmpty()) {
-            throw invalidInput();
-        }
+    private boolean invalid(Object value) {
+        return value == null || !validator.validate(value).isEmpty();
     }
 
     /**

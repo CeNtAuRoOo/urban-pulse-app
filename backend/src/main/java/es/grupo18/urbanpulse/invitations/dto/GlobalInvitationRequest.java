@@ -27,7 +27,7 @@ public record GlobalInvitationRequest(@NotBlank @Email @Size(max = 254) String e
         email = User.normalizeEmail(email);
     }
 
-    /** @return true únicamente para roles globales invitables */
+    /** {@return true únicamente para roles globales invitables} */
     @AssertTrue
     @JsonIgnore
     public boolean isInvitableRole() {

@@ -1,31 +1,27 @@
 package es.grupo18.urbanpulse.incidents.api;
 
-import java.time.Instant;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
-import lombok.RequiredArgsConstructor;
-
 import org.springframework.http.CacheControl;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import es.grupo18.urbanpulse.incidents.dto.IncidentDTO;
-import es.grupo18.urbanpulse.incidents.dto.IncidentPageDTO;
-import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
-import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
+import es.grupo18.urbanpulse.incidents.service.IncidentDirectory;
 import es.grupo18.urbanpulse.incidents.service.IncidentService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
+
+import lombok.RequiredArgsConstructor;
 
 /** Consulta de expedientes operativos y bandejas global y departamental. */
 @RestController
@@ -43,30 +39,21 @@ public class IncidentController {
      * @param jwt          identidad validada con rol global
      * @param page         primera página 1
      * @param pageSize     tamaño por defecto 20
-     * @param status       filtro opcional
-     * @param categoryId   filtro opcional
-     * @param createdFrom  inicio inclusivo UTC
-     * @param createdTo    fin inclusivo UTC
-     * @param priority     nivel exacto opcional
-     * @param sort         solo priority,asc o priority,desc
-     * @param departmentId unidad responsable opcional
-     * @param parameters   claves para rechazar filtros aún no implementados
+     * @param filters selección común de fechas, prioridad, estado, orden, categoría y departamento
+     * @param unassigned sin departamento si es true o con departamento si es false
+     * @param reviewComplete exige revisión completa si es true
+     * @param readyForRouting exige preparación para derivar si es true
      * @return página administrativa sin caché
      */
-    @GetMapping
+    @GetMapping(produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasAuthority('EMAIL_VERIFIED') and hasAnyRole('OPERATOR','ADMIN')")
-    public ResponseEntity<IncidentPageDTO> list(@AuthenticationPrincipal Jwt jwt,
+    public ResponseEntity<OffsetPage<IncidentDTO>> list(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam(required = false) IncidentStatus status, @RequestParam(required = false) UUID categoryId,
-            @RequestParam(required = false) Instant createdFrom, @RequestParam(required = false) Instant createdTo,
-            @RequestParam(required = false) IncidentPriority priority, @RequestParam(required = false) String sort,
-            @RequestParam(required = false) UUID departmentId, @RequestParam Map<String, String> parameters) {
-        allowed(parameters, Set.of("page", "pageSize", "status", "categoryId", "createdFrom", "createdTo", "priority",
-                "sort", "departmentId", "unassigned", "readyForRouting", "reviewComplete"));
-        return ok(service.directory(subject(jwt), version(jwt), page, pageSize, status, categoryId, createdFrom,
-                createdTo, priority, sort, false, departmentId, flag(parameters, "unassigned"),
-                Boolean.TRUE.equals(flag(parameters, "reviewComplete")),
-                Boolean.TRUE.equals(flag(parameters, "readyForRouting"))));
+            @ModelAttribute IncidentDirectory.Filters filters,
+            @RequestParam(required = false) Boolean unassigned, @RequestParam(required = false) Boolean reviewComplete,
+            @RequestParam(required = false) Boolean readyForRouting) {
+        return ok(service.directory(subject(jwt), version(jwt), page, pageSize,
+                IncidentDirectory.global(filters, unassigned, reviewComplete, readyForRouting)));
     }
 
     /**
@@ -75,39 +62,14 @@ public class IncidentController {
      * @param jwt          credencial de la cuenta verificada
      * @param page         página desde uno
      * @param pageSize     tamaño de página
-     * @param status       estado operativo opcional
-     * @param categoryId   categoría opcional
-     * @param createdFrom  inicio inclusivo UTC
-     * @param createdTo    fin inclusivo UTC
-     * @param priority     prioridad exacta opcional
-     * @param sort         orden solicitado
-     * @param departmentId departamento objetivo opcional
-     * @param parameters   parámetros originales para rechazar filtros desconocidos
+     * @param filters selección dentro del ámbito del coordinador
      * @return expedientes y totales dentro de la coordinación vigente
      */
-    @GetMapping("/departmental")
-    public ResponseEntity<IncidentPageDTO> departmental(@AuthenticationPrincipal Jwt jwt,
+    @GetMapping(value = "/departmental", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<OffsetPage<IncidentDTO>> departmental(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam(required = false) IncidentStatus status, @RequestParam(required = false) UUID categoryId,
-            @RequestParam(required = false) Instant createdFrom, @RequestParam(required = false) Instant createdTo,
-            @RequestParam(required = false) IncidentPriority priority, @RequestParam(required = false) String sort,
-            @RequestParam(required = false) UUID departmentId, @RequestParam Map<String, String> parameters) {
-        allowed(parameters, Set.of("page", "pageSize", "status", "categoryId", "createdFrom", "createdTo", "priority",
-                "sort", "departmentId"));
-        return ok(service.directory(subject(jwt), version(jwt), page, pageSize, status, categoryId, createdFrom,
-                createdTo, priority, sort, true, departmentId, null, false, false));
-    }
-
-    /** Acepta únicamente los literales booleanos del contrato. */
-    private static Boolean flag(Map<String, String> values, String key) {
-        String value = values.get(key);
-        if (value == null)
-            return null;
-        if ("true".equals(value))
-            return true;
-        if ("false".equals(value))
-            return false;
-        throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Valor booleano no válido.");
+            @ModelAttribute IncidentDirectory.Filters filters) {
+        return ok(service.directory(subject(jwt), version(jwt), page, pageSize, IncidentDirectory.coordinated(filters)));
     }
 
     /**
@@ -118,7 +80,7 @@ public class IncidentController {
      * @param incidentId recurso
      * @return detalle operativo autorizado
      */
-    @GetMapping("/{incidentId}")
+    @GetMapping(value = "/{incidentId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<IncidentDTO> get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId) {
         return ok(service.get(subject(jwt), version(jwt), incidentId));
     }
@@ -136,18 +98,5 @@ public class IncidentController {
     /** @return respuesta privada que no debe almacenarse */
     private static <T> ResponseEntity<T> ok(T body) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
-    }
-
-    /**
-     * Rechaza filtros futuros y userId arbitrario en vez de aparentar que se aplicaron.
-     *
-     * @param parameters parámetros recibidos
-     * @param allowed    nombres admitidos por esta ruta
-     * @throws ApiException 400 si hay una clave no admitida
-     */
-    private static void allowed(Map<String, String> parameters, Set<String> allowed) {
-        if (!allowed.containsAll(parameters.keySet())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Parámetro no admitido.");
-        }
     }
 }

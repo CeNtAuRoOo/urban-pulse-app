@@ -1,13 +1,15 @@
 package es.grupo18.urbanpulse.processing.api;
 
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
+
 import java.net.URI;
 import java.util.Set;
 import java.util.UUID;
 
-import jakarta.servlet.http.HttpServletRequest;
-
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,8 +21,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
-import es.grupo18.urbanpulse.incidents.dto.IncidentPageDTO;
+import es.grupo18.urbanpulse.incidents.dto.IncidentDTO;
 import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.incidents.service.IncidentService;
@@ -28,27 +31,20 @@ import es.grupo18.urbanpulse.processing.dto.WorkRequest;
 import es.grupo18.urbanpulse.processing.model.Assignment;
 import es.grupo18.urbanpulse.processing.model.IncidentStatusChange;
 import es.grupo18.urbanpulse.processing.service.WorkQueries;
-import es.grupo18.urbanpulse.processing.service.WorkQueries.Facts;
 import es.grupo18.urbanpulse.processing.service.WorkService;
 import es.grupo18.urbanpulse.processing.service.WorkService.Scope;
 import es.grupo18.urbanpulse.shared.error.ApiException;
-import es.grupo18.urbanpulse.shared.web.MunicipalRequestBinding;
-
-import tools.jackson.databind.JsonNode;
-
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
-import static es.grupo18.urbanpulse.shared.web.MunicipalRequestBinding.requireParameters;
+import es.grupo18.urbanpulse.shared.pagination.CursorPage;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 
 /** Operaciones de trabajo con autorización contextual en el servicio. */
 @RestController
 @RequestMapping("/api/v1/incidents")
 @PreAuthorize("hasAuthority('EMAIL_VERIFIED')")
-public class WorkController implements MunicipalRequestBinding {
+public class WorkController {
     private final WorkService work;
     private final WorkQueries queries;
     private final IncidentService incidents;
-    private final HttpServletRequest request;
 
     /**
      * Dependencias de la operación municipal.
@@ -56,13 +52,11 @@ public class WorkController implements MunicipalRequestBinding {
      * @param work      operaciones de escritura
      * @param queries   consultas autorizadas
      * @param incidents consulta de expedientes
-     * @param request   parámetros HTTP de la petición
      */
-    WorkController(WorkService work, WorkQueries queries, IncidentService incidents, HttpServletRequest request) {
+    WorkController(WorkService work, WorkQueries queries, IncidentService incidents) {
         this.work = work;
         this.queries = queries;
         this.incidents = incidents;
-        this.request = request;
     }
 
     /**
@@ -78,13 +72,12 @@ public class WorkController implements MunicipalRequestBinding {
      * @param accepted     aceptación colectiva o individual
      * @return bandeja técnica independiente del ámbito administrativo
      */
-    @GetMapping("/assigned-to-me")
-    public ResponseEntity<IncidentPageDTO> assigned(@AuthenticationPrincipal Jwt jwt,
+    @GetMapping(value = "/assigned-to-me", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<OffsetPage<IncidentDTO>> assigned(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
             @RequestParam(required = false) IncidentStatus status, @RequestParam(required = false) UUID departmentId,
             @RequestParam(required = false) IncidentPriority priority, @RequestParam(required = false) String sort,
             @RequestParam(required = false) String accepted) {
-        requireParameters(request, "page", "pageSize", "status", "departmentId", "priority", "sort", "accepted");
         if (accepted != null && !Set.of("true", "false").contains(accepted))
             throw invalid();
         return ok(incidents.assigned(subject(jwt), version(jwt), page, pageSize, departmentId, status, priority,
@@ -99,7 +92,8 @@ public class WorkController implements MunicipalRequestBinding {
      * @param body       objeto JSON de la petición
      * @return alta inicial o reemplazo
      */
-    @PostMapping("/{incidentId}/assignments")
+    @PostMapping(value = "/{incidentId}/assignments", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<Assignment> assign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @RequestBody JsonNode body) {
         var result = work.assign(scope(jwt, incidentId), WorkRequest.assign(body));
@@ -115,7 +109,8 @@ public class WorkController implements MunicipalRequestBinding {
      * @param body         objeto JSON de la petición
      * @return aceptación efectiva
      */
-    @PostMapping("/{incidentId}/assignments/{assignmentId}/acceptance")
+    @PostMapping(value = "/{incidentId}/assignments/{assignmentId}/acceptance", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<Assignment> accept(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @PathVariable UUID assignmentId, @RequestBody JsonNode body) {
         return ok(work.accept(scope(jwt, incidentId), assignmentId, WorkRequest.action(body, false)));
@@ -130,7 +125,8 @@ public class WorkController implements MunicipalRequestBinding {
      * @param body         objeto JSON de la petición
      * @return trabajo retirado
      */
-    @PostMapping("/{incidentId}/assignments/{assignmentId}/termination")
+    @PostMapping(value = "/{incidentId}/assignments/{assignmentId}/termination", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<Assignment> withdraw(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @PathVariable UUID assignmentId, @RequestBody JsonNode body) {
         return ok(work.withdraw(scope(jwt, incidentId), assignmentId, WorkRequest.action(body, true)));
@@ -144,7 +140,8 @@ public class WorkController implements MunicipalRequestBinding {
      * @param body       objeto JSON de la petición
      * @return hecho creado incluso si la resolución extingue el permiso posterior
      */
-    @PostMapping("/{incidentId}/status-changes")
+    @PostMapping(value = "/{incidentId}/status-changes", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<IncidentStatusChange> change(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @RequestBody JsonNode body) {
         var result = work.change(scope(jwt, incidentId), WorkRequest.change(body));
@@ -155,16 +152,16 @@ public class WorkController implements MunicipalRequestBinding {
      * Consulta la historia de distribución del expediente.
      *
      * @param jwt        credencial autenticada
-     * @param page       página solicitada
+     * @param cursor continuación opaca de la colección
      * @param pageSize   máximo de hechos por página
      * @param incidentId expediente consultado
      * @return trabajos visibles
      */
-    @GetMapping("/{incidentId}/assignments")
-    public ResponseEntity<Facts<Assignment>> assignments(@AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID incidentId, @RequestParam(defaultValue = "1") int page,
+    @GetMapping(value = "/{incidentId}/assignments", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<CursorPage<Assignment>> assignments(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID incidentId, @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") int pageSize) {
-        return ok(queries.assignments(scope(jwt, incidentId, "page", "pageSize"), page, pageSize));
+        return ok(queries.assignments(scope(jwt, incidentId), cursor, pageSize));
     }
 
     /**
@@ -175,7 +172,7 @@ public class WorkController implements MunicipalRequestBinding {
      * @param assignmentId trabajo observado
      * @return trabajo de este expediente
      */
-    @GetMapping("/{incidentId}/assignments/{assignmentId}")
+    @GetMapping(value = "/{incidentId}/assignments/{assignmentId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<Assignment> assignment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @PathVariable UUID assignmentId) {
         return ok(queries.assignment(scope(jwt, incidentId), assignmentId));
@@ -185,16 +182,16 @@ public class WorkController implements MunicipalRequestBinding {
      * Consulta los cambios de estado del expediente.
      *
      * @param jwt        credencial autenticada
-     * @param page       página solicitada
+     * @param cursor continuación opaca de la colección
      * @param pageSize   máximo de hechos por página
      * @param incidentId expediente consultado
      * @return transiciones visibles
      */
-    @GetMapping("/{incidentId}/status-changes")
-    public ResponseEntity<Facts<IncidentStatusChange>> changes(@AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID incidentId, @RequestParam(defaultValue = "1") int page,
+    @GetMapping(value = "/{incidentId}/status-changes", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<CursorPage<IncidentStatusChange>> changes(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID incidentId, @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") int pageSize) {
-        return ok(queries.changes(scope(jwt, incidentId, "page", "pageSize"), page, pageSize));
+        return ok(queries.changes(scope(jwt, incidentId), cursor, pageSize));
     }
 
     /**
@@ -205,15 +202,15 @@ public class WorkController implements MunicipalRequestBinding {
      * @param statusChangeId transición solicitada
      * @return transición de este expediente
      */
-    @GetMapping("/{incidentId}/status-changes/{statusChangeId}")
+    @GetMapping(value = "/{incidentId}/status-changes/{statusChangeId}",
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<IncidentStatusChange> change(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @PathVariable UUID statusChangeId) {
         return ok(queries.change(scope(jwt, incidentId), statusChangeId));
     }
 
     /** Restringe los parámetros a los específicos de la ruta. */
-    private Scope scope(Jwt jwt, UUID id, String... allowed) {
-        requireParameters(request, allowed);
+    private Scope scope(Jwt jwt, UUID id) {
         return new Scope(subject(jwt), version(jwt), id);
     }
 

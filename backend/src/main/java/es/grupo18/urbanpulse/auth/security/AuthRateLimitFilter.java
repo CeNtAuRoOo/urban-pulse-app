@@ -7,19 +7,22 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import lombok.RequiredArgsConstructor;
-
 import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
+import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.ratelimit.RateLimitProperties;
 import es.grupo18.urbanpulse.shared.security.CachedBodyRequest;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
+import es.grupo18.urbanpulse.shared.web.JsonBodyLimits;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Filtro de seguridad que limita las peticiones de registro e inicio de sesión. Aplica políticas independientes por
@@ -30,7 +33,6 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 public class AuthRateLimitFilter extends OncePerRequestFilter {
 
-    private static final int MAX_BODY_BYTES = 16_384;
     private final InMemoryRateLimiter limiter;
     private final RateLimitProperties properties;
     private final ProblemDetailFactory problems;
@@ -44,13 +46,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
      */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        return !"POST".equals(request.getMethod()) || (!path.equals("/api/v1/auth/login")
-                && !path.equals("/api/v1/auth/register") && !path.equals("/api/v1/users/me/password-changes")
-                && !path.equals("/api/v1/auth/email-verifications/confirm")
-                && !path.equals("/api/v1/auth/email-verifications/resend") && !path.equals("/api/v1/staff-invitations")
-                && !path.equals("/api/v1/users/me/staff-invitation-redemptions")
-                && !path.matches("/api/v1/staff-invitations/[^/]+/revocations"));
+        return !JsonBodyLimits.IDENTITY.applies(request);
     }
 
     /**
@@ -70,8 +66,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
 
-        boolean login = request.getRequestURI().endsWith("/login");
-        boolean register = request.getRequestURI().endsWith("/register");
+        String path = JsonBodyLimits.path(request);
+        boolean login = path.endsWith("/login");
+        boolean register = path.endsWith("/register");
 
         if (login || register) {
             var decision = limiter.acquire((login ? "login-ip:" : "register-ip:") + request.getRemoteAddr(),
@@ -83,25 +80,22 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             }
         }
 
-        byte[] body = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
+        var body = JsonBodyLimits.IDENTITY.read(request, response, problems);
+        if (body == null) return;
 
-        if (body.length > MAX_BODY_BYTES) {
-            problems.write(request, response, HttpStatus.BAD_REQUEST, "INVALID_JSON", "Cuerpo JSON demasiado grande.");
-            return;
-        }
-
-        if ((request.getRequestURI().endsWith("/email-verifications/resend")
-                || request.getRequestURI().endsWith("/revocations")) && body.length != 0) {
+        if ((path.endsWith("/email-verifications/resend")
+                || path.endsWith("/revocations")) && body.length != 0) {
             problems.write(request, response, HttpStatus.BAD_REQUEST, "INVALID_JSON", "La petición no admite cuerpo.");
             return;
         }
 
-        if (login) {
+        if (login && isJson(request.getContentType())) {
             try {
                 var root = mapper.readTree(body);
                 var email = root == null ? null : root.get("email");
 
-                if (email != null && email.isString() && User.normalizeEmail(email.asString()).length() <= 254) {
+                if (email != null && email.isString() && BusinessText.representable(email.asString())
+                        && User.normalizeEmail(email.asString()).length() <= 254) {
                     var decision = limiter.acquire("login-email:" + User.normalizeEmail(email.asString()),
                             properties.loginEmail());
 
@@ -119,6 +113,16 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         }
 
         chain.doFilter(new CachedBodyRequest(request, body), response);
+    }
+
+    // Para otros tipos MVC debe responder 415 y conservar Accept sin intentar interpretar un correo.
+    private static boolean isJson(String type) {
+        if (type == null) return false;
+        try {
+            return MediaType.APPLICATION_JSON.includes(MediaType.parseMediaType(type));
+        } catch (InvalidMediaTypeException ex) {
+            return false;
+        }
     }
 
     /**

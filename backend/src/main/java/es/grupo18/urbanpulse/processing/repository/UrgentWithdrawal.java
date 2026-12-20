@@ -3,6 +3,7 @@ package es.grupo18.urbanpulse.processing.repository;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -10,6 +11,8 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import es.grupo18.urbanpulse.audit.outbox.AuditRecorder;
+import es.grupo18.urbanpulse.audit.outbox.AuditRecorder.Fact;
 import es.grupo18.urbanpulse.identity.service.AccountWork;
 import es.grupo18.urbanpulse.incidents.repository.IncidentRepository;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
@@ -30,26 +33,36 @@ class UrgentWithdrawal implements AccountWork {
 
     private final JdbcClient sql;
     private final Clock clock;
-    private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
+    private final AuditRecorder recorder;
 
     /**
      * Dependencias de la operación municipal.
      *
      * @param sql   conexión de la transacción
      * @param clock reloj de negocio
+     * @param recorder registro transaccional de las retiradas
      */
-    UrgentWithdrawal(JdbcClient sql, Clock clock, es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
+    UrgentWithdrawal(JdbcClient sql, Clock clock, AuditRecorder recorder) {
         this.recorder = recorder;
         this.sql = sql;
         this.clock = clock;
     }
 
-    /** Bloquea los padres en orden, calcula un único instante y registra todos los hechos sin paginar. */
+    /**
+     * Con las cuentas y la organización ya bloqueadas en exclusiva, bloquea por UUID los expedientes
+     * que perderían su último ejecutor elegible. Retira cada trabajo, devuelve el expediente al departamento
+     * y registra ambos efectos dentro de la transacción de baja. Conserva los trabajos que tienen relevo.
+     *
+     * @param actor administrador responsable de la baja
+     * @param target usuario que deja de ser elegible
+     * @param previous última actualización de la cuenta
+     * @return instante común de la baja y de sus retiradas, posterior a la actividad afectada
+     */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Instant withdraw(UUID actor, UUID target, Instant previous) {
-        sql.sql("select i.id " + AFFECTED + " order by i.id for update of i")
-                .param("target", target).query(UUID.class).list();
+        sql.sql("select count(*) from (select i.id " + AFFECTED + " order by i.id for update of i) locked")
+                .param("target", target).query(Long.class).single();
         var observed = BusinessTime.after(clock.instant(), previous);
         var rows = sql.sql("""
                 with affected as materialized (
@@ -80,13 +93,16 @@ class UrgentWithdrawal implements AccountWork {
                 .param("observed", Timestamp.from(observed)).query((rs,row) -> new Withdrawal(
                         rs.getTimestamp(1).toInstant(),rs.getObject(2,UUID.class),rs.getObject(3,UUID.class),
                         rs.getObject(4,UUID.class),rs.getString(5),rs.getString(6))).list();
-        for (var fact : rows) {
-            if (fact.id()==null) continue;
-            recorder.record("WORK_ENDED","ASSIGNMENT",fact.assignment(),actor,null,fact.incident(),fact.at(),java.util.Map.of("outcome","WITHDRAWN"));
-            recorder.record("INCIDENT_STATUS_CHANGED","INCIDENT",fact.incident(),actor,null,fact.incident(),fact.at(),java.util.Map.of(
-                    "changeId",fact.id().toString(),"assignmentId",fact.assignment().toString(),"fromStatus",fact.from(),"toStatus",fact.to()));
+        var facts = new ArrayList<Fact>();
+        for (var row : rows) {
+            if (row.id() == null) continue;
+            facts.add(WorkHistoryRepository.ended(row.incident(), row.assignment(), "WITHDRAWN"));
+            facts.add(WorkHistoryRepository.transition(row.incident(), row.id(), row.assignment(), row.from(), row.to()));
         }
-        return rows.getFirst().at();
+        Instant at = rows.getFirst().at();
+        recorder.recordAll(actor, at, facts);
+        return at;
     }
+
     private record Withdrawal(Instant at,UUID id,UUID incident,UUID assignment,String from,String to) { }
 }

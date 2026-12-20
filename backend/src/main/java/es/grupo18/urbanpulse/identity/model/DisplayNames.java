@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.identity.model;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import org.springframework.http.HttpStatus;
 
 import es.grupo18.urbanpulse.shared.error.ApiException;
@@ -20,8 +21,8 @@ public final class DisplayNames {
      * @return texto recortado, o null cuando no se suministra
      */
     public static String normalize(String value) {
-        if (value == null)
-            return null;
+        if (value == null || !BusinessText.representable(value))
+            return value;
         int start = 0;
         int end = value.length();
         while (start < end && isEdgeSpace(value.codePointAt(start)))

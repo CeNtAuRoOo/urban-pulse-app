@@ -6,10 +6,10 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import es.grupo18.urbanpulse.organization.dto.MunicipalPage;
 import es.grupo18.urbanpulse.organization.dto.TechnicianDTO;
 import es.grupo18.urbanpulse.organization.model.Team;
 import es.grupo18.urbanpulse.organization.model.TeamMembership;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 
 /** Proyecciones del catálogo sin datos de contacto. Los filtros se aplican antes del total y del límite. */
@@ -37,22 +37,22 @@ class MunicipalCatalog {
     }
 
     /** Página de equipos del departamento. */
-    MunicipalPage<Team> teams(UUID department, Filter filter) {
+    OffsetPage<Team> teams(UUID department, Filter filter) {
         return page("municipal_teams", department, null, filter, "lower(name), id", Team.class);
     }
 
     /** Página de adscripciones históricas de un único equipo. */
-    MunicipalPage<TeamMembership> members(UUID department, UUID team, Filter filter) {
+    OffsetPage<TeamMembership> members(UUID department, UUID team, Filter filter) {
         return page("municipal_team_members", department, team, filter, "joined_at, id", TeamMembership.class);
     }
 
     /** Página de episodios técnicos del departamento. */
-    MunicipalPage<TechnicianDTO> technicians(UUID department, Filter filter) {
+    OffsetPage<TechnicianDTO> technicians(UUID department, Filter filter) {
         return page("municipal_technicians", department, null, filter, "lower(display_name), id", TechnicianDTO.class);
     }
 
     /** Compone solo con identificadores SQL internos. Los argumentos HTTP viajan como parámetros. */
-    private <T> MunicipalPage<T> page(String view, UUID department, UUID team, Filter filter, String order,
+    private <T> OffsetPage<T> page(String view, UUID department, UUID team, Filter filter, String order,
             Class<T> type) {
         String from = " from " + view + " where department_id=?";
         var values = new ArrayList<Object>();
@@ -74,7 +74,7 @@ class MunicipalCatalog {
         values.add((filter.page() - 1) * filter.pageSize());
         var items = sql.sql("select *" + from + " order by " + order + " limit ? offset ?").params(values).query(type)
                 .list();
-        return new MunicipalPage<>(items, new PageMetadata(filter.page(), filter.pageSize(), total,
+        return new OffsetPage<>(items, new PageMetadata(filter.page(), filter.pageSize(), total,
                 (int) Math.ceilDiv(total, filter.pageSize())));
     }
 }

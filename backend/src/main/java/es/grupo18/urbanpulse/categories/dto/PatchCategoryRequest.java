@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.categories.dto;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
 
@@ -38,7 +39,7 @@ public class PatchCategoryRequest {
      */
     @JsonCreator(mode = JsonCreator.Mode.DISABLED)
     public PatchCategoryRequest(String name, String description, Boolean active) {
-        this.name = name == null ? null : name.trim();
+        this.name = BusinessText.trim(name);
         this.description = description;
         this.active = active;
     }
@@ -50,7 +51,7 @@ public class PatchCategoryRequest {
      */
     @JsonSetter(nulls = Nulls.FAIL)
     public void setName(String name) {
-        this.name = name.trim();
+        this.name = BusinessText.trim(name);
     }
 
     /**
@@ -73,17 +74,17 @@ public class PatchCategoryRequest {
         this.active = active;
     }
 
-    /** @return nombre normalizado, o null si se omitió */
+    /** {@return nombre normalizado, o null si se omitió} */
     public String name() {
         return name;
     }
 
-    /** @return descripción sin recortar, o null si se omitió */
+    /** {@return descripción sin recortar, o null si se omitió} */
     public String description() {
         return description;
     }
 
-    /** @return estado solicitado, o null si se omitió */
+    /** {@return estado solicitado, o null si se omitió} */
     public Boolean active() {
         return active;
     }

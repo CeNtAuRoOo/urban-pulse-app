@@ -40,9 +40,9 @@ public class ReportAccess {
      *
      * @param actor cuenta revalidada
      * @param id    reporte solicitado
-     * @param lock  bloqueo para coordinar recuento/alta/baja de evidencias
+     * @param lock  bloquea primero el expediente y luego el reporte y comprueba la asociación bajo bloqueo
      * @return reporte visible
-     * @throws ApiException 404 indistinguible para reporte ajeno o inexistente
+     * @throws ApiException 404 por falta de visibilidad, 403 por escritura departamental o 409 por cambio de padre
      */
     public Report visible(User actor, UUID id, boolean lock) {
         if (id == null)

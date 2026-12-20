@@ -6,12 +6,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.stereotype.Component;
-
 /**
- * Puntuación heurística; nunca representa una probabilidad ni confirma duplicados.
+ * Oráculo independiente de la consulta SQL. Compara los factores antes de limitar a 20 candidatos.
  */
-@Component
 public class DuplicateScorer {
 
     /** Radio inclusivo aplicado a cada pareja de observaciones. */

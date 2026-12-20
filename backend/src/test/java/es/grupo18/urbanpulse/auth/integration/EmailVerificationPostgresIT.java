@@ -12,7 +12,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import static es.grupo18.urbanpulse.support.PostgresAssertions.*;
 import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
@@ -22,10 +22,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -79,10 +81,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
-@AutoConfigureMockMvc
-@TestPropertySource("classpath:auth-test.properties")
+@AutoConfigureMockMvc(printOnlyOnFailure = false, print = MockMvcPrint.NONE)
+@TestPropertySource("classpath:application-test.properties")
 @Import(EmailVerificationPostgresIT.BusinessProbe.class)
 @Testcontainers
+@DirtiesContext
 @ExtendWith(OutputCaptureExtension.class)
 class EmailVerificationPostgresIT {
     @Container
@@ -134,7 +137,9 @@ class EmailVerificationPostgresIT {
         jdbc.update("delete from user_roles");
         jdbc.update("delete from users");
         messages.clear();
-        when(clock.instant()).thenAnswer(invocation -> Instant.now());
+        // El JWT y su validación comparten el mismo instante, incluso si se reajusta el reloj de Docker.
+        // Las pruebas de caducidad avanzan explícitamente este reloj.
+        when(clock.instant()).thenReturn(Instant.now());
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
         when(limiter.acquire(anyString(), any())).thenReturn(new InMemoryRateLimiter.Decision(true, 0));
         doAnswer(invocation -> {
@@ -313,21 +318,124 @@ class EmailVerificationPostgresIT {
     }
 
     @Test
+    void fixedBusinessClockGovernsRegistrationLastResendAndCleanup() {
+        Instant origin = Instant.parse("2030-01-03T08:00:00.123456789Z");
+        Instant persisted = origin.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        when(clock.instant()).thenReturn(origin);
+        UUID id = register().user().id();
+        var account = users.findById(id).orElseThrow();
+        assertThat(account.getCreatedAt()).isEqualTo(persisted);
+        assertThat(account.getUpdatedAt()).isEqualTo(persisted);
+        assertThat(requests.findById(id).orElseThrow().getExpiresAt()).isEqualTo(persisted.plusSeconds(600));
+        Instant deadline = persisted.plus(Duration.ofHours(24));
+        when(clock.instant()).thenReturn(deadline.minusSeconds(30));
+        assertThat(verification.resend(id, 0)).isTrue();
+        assertThat(requests.findById(id).orElseThrow().getExpiresAt()).isEqualTo(deadline);
+        assertThat(cleanup.clean()).isEqualTo(new EmailVerificationCleanup.Result(0, 0));
+        when(clock.instant()).thenReturn(deadline);
+        assertThatThrownBy(() -> verification.resend(id, 0)).isInstanceOfSatisfying(ApiException.class,
+                ex -> assertThat(ex.code()).isEqualTo("VERIFICATION_ACCOUNT_EXPIRED"));
+        assertThat(messages).hasSize(2);
+        assertThat(cleanup.clean()).isEqualTo(new EmailVerificationCleanup.Result(1, 1));
+    }
+
+    @Test
+    void cleanupCommitsFirstAndWaitingResendRecreatesTheCode() throws Exception {
+        UUID id = register().user().id();
+        var old = requests.findById(id).orElseThrow();
+        when(clock.instant()).thenReturn(old.getExpiresAt());
+        try (var workers = Executors.newSingleThreadExecutor()) {
+            var resend = new TransactionTemplate(manager).execute(tx -> {
+                assertThat(jdbc.update("""
+                        delete from email_verifications where user_id=? and expires_at<=?
+                        """, id, java.sql.Timestamp.from(old.getExpiresAt()))).isOne();
+                var waiting = workers.submit(() -> verification.resend(id, 0));
+                awaitBlocked(jdbc, pid(jdbc), waiting);
+                assertThat(messages).hasSize(1);
+                return waiting;
+            });
+            assertThat(resend.get(10, TimeUnit.SECONDS)).isTrue();
+        }
+        assertThat(messages).hasSize(2);
+        assertThat(requests.count()).isOne();
+        assertThat(codes.matches(id, code(), requests.findById(id).orElseThrow().getCodeHash())).isTrue();
+    }
+
+    @Test
+    void incompleteAccountBatchRollsBackChildrenAndAccounts() {
+        jdbc.update("""
+                insert into users(id,display_name,email,password_hash,created_at,updated_at)
+                select uuidv7(),'User','cleanup-'||g||'@example.org',repeat('x',60),now()-interval '25 hours',now()
+                from generate_series(1,20) g
+                """);
+        jdbc.update("insert into user_roles select id, 'CITIZEN' from users");
+        jdbc.execute("""
+                create function skip_one() returns trigger language plpgsql as $$
+                begin if old.email='cleanup-1@example.org' then return null; end if; return old; end $$
+                """);
+        jdbc.execute("create trigger skip_one before delete on users for each row execute function skip_one()");
+        try {
+            assertThatThrownBy(cleanup::clean).isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Incomplete verification cleanup");
+            assertThat(users.count()).isEqualTo(20);
+            assertThat(jdbc.queryForObject("select count(*) from user_roles", Integer.class)).isEqualTo(20);
+        } finally {
+            jdbc.execute("drop trigger skip_one on users");
+            jdbc.execute("drop function skip_one()");
+        }
+        assertThat(cleanup.clean().users()).isEqualTo(20);
+    }
+
+    @Test
+    void resendLocksTheExpiredCodeBeforeReplacementAndCleanupSkipsIt() throws Exception {
+        UUID id = register().user().id();
+        String previous = code();
+        Instant expired = requests.findById(id).orElseThrow().getExpiresAt();
+        when(clock.instant()).thenReturn(expired);
+        var replacing = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(call -> {
+            replacing.countDown();
+            await(release);
+            return call.callRealMethod();
+        }).when(codes).generate();
+        try (var workers = Executors.newSingleThreadExecutor()) {
+            Future<Boolean> resend = workers.submit(() -> verification.resend(id, 0));
+            assertThat(replacing.await(10, TimeUnit.SECONDS)).isTrue();
+            EmailVerificationCleanup.Result swept;
+            try {
+                swept = cleanup.clean();
+                assertThat(messages).hasSize(1);
+            } finally {
+                release.countDown();
+            }
+            assertThat(resend.get(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(swept.codes()).isZero();
+        }
+        assertThat(messages).hasSize(2);
+        assertThat(code()).isNotEqualTo(previous);
+        var request = requests.findById(id).orElseThrow();
+        assertThat(codes.matches(id, code(), request.getCodeHash())).isTrue();
+    }
+
+    @Test
     void concurrentResendWaitsForConfirmationAndCannotLeaveARequestForVerifiedUser() throws Exception {
         TokenDTO token = register();
         String valid = code();
+        var blocker = new java.util.concurrent.atomic.AtomicInteger();
         CountDownLatch confirmed = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<?> confirm = executor.submit(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
                 verification.confirm(token.user().id(), 0, valid);
+                blocker.set(pid(jdbc));
                 confirmed.countDown();
                 await(release);
             }));
             assertThat(confirmed.await(10, TimeUnit.SECONDS)).isTrue();
             Future<Boolean> resend = executor.submit(() -> verification.resend(token.user().id(), 0));
             try {
-                assertThatThrownBy(() -> resend.get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                awaitBlocked(jdbc, blocker.get(), resend);
             } finally {
                 release.countDown();
             }
@@ -342,18 +450,20 @@ class EmailVerificationPostgresIT {
     void confirmationAfterConcurrentResendCannotConsumeOldCode() throws Exception {
         TokenDTO token = register();
         String old = code();
+        var blocker = new java.util.concurrent.atomic.AtomicInteger();
         CountDownLatch replaced = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<?> resend = executor.submit(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
                 verification.resend(token.user().id(), 0);
+                blocker.set(pid(jdbc));
                 replaced.countDown();
                 await(release);
             }));
             assertThat(replaced.await(10, TimeUnit.SECONDS)).isTrue();
             Future<?> confirm = executor.submit(() -> verification.confirm(token.user().id(), 0, old));
             try {
-                assertThatThrownBy(() -> confirm.get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                awaitBlocked(jdbc, blocker.get(), confirm);
             } finally {
                 release.countDown();
             }

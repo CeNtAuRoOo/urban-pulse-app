@@ -17,12 +17,13 @@ import es.grupo18.urbanpulse.maps.service.MapQuery;
 import es.grupo18.urbanpulse.maps.service.MapVisibilityPolicy.Access;
 
 /**
- * PostgreSQL does authorization, spatial filtering and aggregation before returning bounded projections.
+ * PostgreSQL autoriza la posición antes del filtro espacial y del agrupamiento. La titularidad de un
+ * reporte validado da precisión exacta, pero no concede por sí misma el detalle privado del expediente.
  */
 @Repository
 public class MapIncidentRepository {
 
-    /** Mayor precisión autorizada por pertenencia vigente o titularidad validada. */
+    /** Para un lector sin acceso global, permite precisión por coordinación, trabajo vigente o reporte propio validado. */
     private static final String EXACT_SCOPE = """
             (exists (select 1 from reports own where own.incident_id = i.id
                       and own.reporter_user_id = :actor and own.status = 'VALIDATED')
@@ -56,6 +57,21 @@ public class MapIncidentRepository {
      * @return una fila por marcador o grupo, con un posible elemento centinela
      */
     public List<Row> find(MapQuery query, Access access) {
+        var selection = selection(query, access);
+        return jdbc.query(selection.sql(), selection.args(),
+                (rs, n) -> new Row(rs.getString("bucket"), rs.getLong("incident_count"), rs.getObject("id", UUID.class),
+                        rs.getObject("category_id", UUID.class), rs.getString("category_name"),
+                        IncidentStatus.valueOf(rs.getString("status")),
+                        rs.getString("priority") == null ? null : IncidentPriority.valueOf(rs.getString("priority")),
+                        rs.getTimestamp("created_at").toInstant(), rs.getBoolean("exact"), rs.getBoolean("can_read"),
+                        rs.getDouble("latitude"), rs.getDouble("longitude")));
+    }
+
+    /** Sentencia y parámetros que se ejecutan juntos para la ventana y el alcance dados. */
+    record Selection(String sql, MapSqlParameterSource args) {
+    }
+
+    static Selection selection(MapQuery query, Access access) {
         var args = new MapSqlParameterSource().addValue("actor", access.actor()).addValue("global", access.global())
                 .addValue("minLat", query.minLat()).addValue("minLon", query.minLon())
                 .addValue("maxLat", query.maxLat()).addValue("maxLon", query.maxLon())
@@ -105,13 +121,7 @@ public class MapIncidentRepository {
                 LIMIT 1001
                 """
                 .formatted(publicCtes, visible);
-        return jdbc.query(sql, args,
-                (rs, n) -> new Row(rs.getString("bucket"), rs.getLong("incident_count"), rs.getObject("id", UUID.class),
-                        rs.getObject("category_id", UUID.class), rs.getString("category_name"),
-                        IncidentStatus.valueOf(rs.getString("status")),
-                        rs.getString("priority") == null ? null : IncidentPriority.valueOf(rs.getString("priority")),
-                        rs.getTimestamp("created_at").toInstant(), rs.getBoolean("exact"), rs.getBoolean("can_read"),
-                        rs.getDouble("latitude"), rs.getDouble("longitude")));
+        return new Selection(sql, args);
     }
 
     /**
@@ -155,7 +165,7 @@ public class MapIncidentRepository {
     /**
      * Selecciona las ubicaciones operativas autorizadas dentro del viewport.
      *
-     * @param scope   predicado interno de acceso global, coordinación o titularidad validada
+     * @param scope   predicado de precisión global, coordinación, ejecución o titularidad validada
      * @param filters filtros internos de clasificación con valores enlazados
      * @return consulta de marcadores exactos, uno por expediente operativo
      */
@@ -182,7 +192,7 @@ public class MapIncidentRepository {
      * @param status        estado operativo
      * @param priority      prioridad vigente
      * @param createdAt     fecha de alta del expediente
-     * @param canRead       acceso al expediente por ámbito global o coordinación vigente
+     * @param canRead       acceso al expediente por ámbito global, coordinación o ejecución vigente
      * @param exact         permiso para ver la posición operativa exacta
      * @param latitude      latitud visible
      * @param longitude     longitud visible

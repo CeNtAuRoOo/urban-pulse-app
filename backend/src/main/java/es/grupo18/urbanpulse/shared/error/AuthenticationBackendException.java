@@ -1,18 +1,5 @@
 package es.grupo18.urbanpulse.shared.error;
 
-import java.sql.SQLException;
-import java.sql.SQLNonTransientConnectionException;
-import java.sql.SQLRecoverableException;
-import java.sql.SQLTimeoutException;
-import java.sql.SQLTransientConnectionException;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.Set;
-
-import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.dao.QueryTimeoutException;
-import org.springframework.dao.RecoverableDataAccessException;
-import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.security.authentication.AuthenticationServiceException;
 
 /**
@@ -21,7 +8,9 @@ import org.springframework.security.authentication.AuthenticationServiceExceptio
  */
 public class AuthenticationBackendException extends AuthenticationServiceException {
 
+    /** Distingue la indisponibilidad de un fallo interno inesperado. */
     private final boolean unavailable;
+    /** Tipo de excepción para diagnóstico, sin la consulta ni los parámetros. */
     private final String failureType;
 
     /**
@@ -33,7 +22,7 @@ public class AuthenticationBackendException extends AuthenticationServiceExcepti
      */
     public AuthenticationBackendException(RuntimeException failure) {
         super("Fallo del backend de autenticación.");
-        this.unavailable = isDatabaseUnavailable(failure);
+        this.unavailable = DatabaseFailure.classify(failure) != DatabaseFailure.OTHER;
         this.failureType = failure.getClass().getName();
     }
 
@@ -53,38 +42,5 @@ public class AuthenticationBackendException extends AuthenticationServiceExcepti
      */
     public String failureType() {
         return failureType;
-    }
-
-    /**
-     * Reconoce fallos de recursos/conexión y timeouts, incluidos los envueltos al abrir o finalizar una transacción. No
-     * clasifica errores de sintaxis, integridad o programación como indisponibilidad.
-     *
-     * @param failure excepción de persistencia o su envoltorio transaccional
-     * @return true si hay evidencia tipada de indisponibilidad de PostgreSQL
-     */
-    public static boolean isDatabaseUnavailable(Throwable failure) {
-        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-
-        for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
-            if (cause instanceof DataAccessResourceFailureException
-                    || cause instanceof TransientDataAccessResourceException
-                    || cause instanceof RecoverableDataAccessException || cause instanceof QueryTimeoutException
-                    || cause instanceof SQLTransientConnectionException
-                    || cause instanceof SQLNonTransientConnectionException || cause instanceof SQLRecoverableException
-                    || cause instanceof SQLTimeoutException) {
-                return true;
-            }
-
-            if (cause instanceof SQLException sql) {
-                String state = sql.getSQLState();
-
-                if (state != null
-                        && (state.startsWith("08") || Set.of("53300", "57P01", "57P02", "57P03").contains(state))) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 }

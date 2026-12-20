@@ -2,23 +2,20 @@ package es.grupo18.urbanpulse.reports.service;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
-import jakarta.persistence.criteria.Predicate;
-
-import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import es.grupo18.urbanpulse.audit.outbox.CatalogChanges;
 import es.grupo18.urbanpulse.categories.dto.CategoryResponse;
 import es.grupo18.urbanpulse.categories.model.Category;
 import es.grupo18.urbanpulse.categories.repository.CategoryRepository;
@@ -35,13 +32,16 @@ import es.grupo18.urbanpulse.organization.dto.DepartmentSummaryDTO;
 import es.grupo18.urbanpulse.reports.api.ReportETags;
 import es.grupo18.urbanpulse.reports.dto.CreateReportRequest;
 import es.grupo18.urbanpulse.reports.dto.ReportDTO;
-import es.grupo18.urbanpulse.reports.dto.ReportPageDTO;
 import es.grupo18.urbanpulse.reports.dto.ReportSummaryDTO;
 import es.grupo18.urbanpulse.reports.dto.UpdateReportRequest;
 import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.repository.ReportRepository;
+import es.grupo18.urbanpulse.reports.repository.ReportRow;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.pagination.CursorCodec;
+import es.grupo18.urbanpulse.shared.pagination.CursorPage;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
@@ -62,6 +62,7 @@ public class ReportService {
     private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
     private final Clock clock;
     private final JsonMapper mapper;
+    private final CursorCodec cursors;
     private final jakarta.persistence.EntityManager entities;
 
     /**
@@ -72,15 +73,17 @@ public class ReportService {
      * @param access         autorización por titularidad y ámbito
      * @param incidentAccess validación de la cuenta y de su competencia municipal
      * @param categories     clasificación vigente
-     * @param recorder       Outbox transaccional
      * @param clock          reloj de negocio inyectado
      * @param mapper         serialización de la proyección que determina la ETag
+     * @param cursors        continuaciones vinculadas a la cuenta titular
+     * @param recorder       auditoría transaccional
      * @param entities       contexto de persistencia del agregado bloqueado
      */
     public ReportService(IncidentRepository incidents, ReportRepository reports, ReportAccess access,
             IncidentAccess incidentAccess, CategoryRepository categories, Clock clock, JsonMapper mapper,
-            jakarta.persistence.EntityManager entities,
-            es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
+            jakarta.persistence.EntityManager entities, es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder,
+            CursorCodec cursors) {
+        this.cursors = cursors;
         this.recorder = recorder;
         this.incidents = incidents;
         this.reports = reports;
@@ -112,9 +115,10 @@ public class ReportService {
         var incident = incidents.save(new Incident(activeCategory(request.categoryId()), location, at));
         Report report = new Report(reporter, request.title(), request.description(), incident, location, at);
         reports.saveAndFlush(report);
-        var creation = new java.util.HashMap<String,String>();
+        var creation = new java.util.HashMap<String, String>();
         creation.put("version", Long.toString(incident.getVersion()));
-        if (incident.getCategory() != null) creation.put("categoryId", incident.getCategory().getId().toString());
+        if (incident.getCategory() != null)
+            creation.put("categoryId", incident.getCategory().getId().toString());
         recorder.record("INCIDENT_CREATED", "INCIDENT", incident.getId(), actor, null, incident.getId(),
                 incident.getCreatedAt(), creation);
         record(reporter, report, "REPORT_CREATED", report.getCreatedAt());
@@ -181,7 +185,7 @@ public class ReportService {
                 throw new ApiException(HttpStatus.CONFLICT, "SHARED_CATEGORY", "La categoría ya es compartida.");
             }
             category = activeCategory(request.categoryId());
-            classificationChanged = !java.util.Objects.equals(category, parent.getCategory());
+            classificationChanged = !Objects.equals(previousCategoryId, category == null ? null : category.getId());
         }
         Location location = request.coordinates() == null ? report.getLocation()
                 : new Location(request.coordinates().toValue());
@@ -199,13 +203,8 @@ public class ReportService {
                 throw stale();
             }
             record(user, report, "REPORT_UPDATED", at);
-            if (classificationChanged) {
-                var classification = new java.util.HashMap<String,String>();
-                classification.put("version",Long.toString(parent.getVersion()));
-                if (previousCategoryId != null) classification.put("previousCategoryId",previousCategoryId.toString());
-                if (category != null) classification.put("categoryId",category.getId().toString());
-                recorder.record("INCIDENT_CLASSIFIED","INCIDENT",parent.getId(),actor,null,parent.getId(),at,classification);
-            }
+            CatalogChanges.classification(recorder, parent.getId(), parent.getVersion(), previousCategoryId,
+                    category == null ? null : category.getId(), actor, at);
         }
         return detail(report, user);
     }
@@ -225,7 +224,7 @@ public class ReportService {
      * @throws ApiException 403 sin rol global OPERATOR/ADMIN; 400 para intervalo invertido
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ReportPageDTO list(UUID actor, long tokenVersion, int page, int pageSize, ReportStatus status,
+    public OffsetPage<ReportSummaryDTO> list(UUID actor, long tokenVersion, int page, int pageSize, ReportStatus status,
             UUID incidentId, Instant createdFrom, Instant createdTo) {
         if (!isStaff(account(actor, tokenVersion, false))) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Permisos insuficientes.");
@@ -234,7 +233,8 @@ public class ReportService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
                     "El intervalo de creación está invertido.");
         }
-        return search(null, page, pageSize, status, incidentId, createdFrom, createdTo);
+        return search(page, pageSize, status, incidentId, BusinessTime.lowerBound(createdFrom),
+                BusinessTime.upperBound(createdTo));
     }
 
     /**
@@ -249,32 +249,35 @@ public class ReportService {
      * @return página de miembros
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ReportPageDTO members(UUID actor, long tokenVersion, UUID id, int page, int size, ReportStatus status) {
+    public OffsetPage<ReportSummaryDTO> members(UUID actor, long tokenVersion, UUID id, int page, int size,
+            ReportStatus status) {
         User user = account(actor, tokenVersion, false);
         incidentAccess.visible(user, id, false);
         if (!isStaff(user)) {
             if (status != null && status != ReportStatus.VALIDATED) {
                 PageMetadata.validate(page, size);
-                return new ReportPageDTO(List.of(), new PageMetadata(page, size, 0, 0));
+                return new OffsetPage<>(List.of(), new PageMetadata(page, size, 0, 0));
             }
             status = ReportStatus.VALIDATED;
         }
-        return search(null, page, size, status, id, null, null);
+        return search(page, size, status, id, null, null);
     }
 
     /**
-     * Lista desde SQL por titular; los roles departamentales no amplían el ámbito.
+     * El titular solo ve la prioridad de su expediente cuando su reporte está validado.
      *
-     * @param actor        sujeto JWT, nunca un userId proporcionado en query
-     * @param tokenVersion versión JWT
-     * @param page         página desde 1
+     * @param actor        sujeto JWT
+     * @param tokenVersion versión de la sesión
+     * @param cursor       continuación opaca de los reportes de este titular
      * @param pageSize     tamaño máximo 100
-     * @return solo reportes propias con totales propios
+     * @return tramo propio con orden de alta e identificador descendentes
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ReportPageDTO mine(UUID actor, long tokenVersion, int page, int pageSize) {
+    public CursorPage<ReportSummaryDTO> mine(UUID actor, long tokenVersion, String cursor, int pageSize) {
         account(actor, tokenVersion, false);
-        return search(actor, page, pageSize, null, null, null, null);
+        var window = cursors.open(cursor, pageSize, "reports/mine/createdAt:desc,id:desc", actor);
+        var rows = reports.mine(actor, window.at(), window.id(), Limit.of(window.limit()));
+        return window.page(rows, row -> row.createdAt(), row -> row.id()).map(row -> summary(row, true));
     }
 
     /**
@@ -327,51 +330,19 @@ public class ReportService {
         return category;
     }
 
-    /**
-     * Combina filtros mediante AND y pagina en SQL antes de proyectar los DTO.
-     *
-     * @param reporter   titular obligatorio para mine; null en consulta administrativa
-     * @param page       página desde 1
-     * @param pageSize   tamaño entre 1 y 100
-     * @param status     estado opcional
-     * @param incidentId filtro opcional de expediente
-     * @param from       inicio UTC inclusivo o null
-     * @param to         fin UTC inclusivo o null
-     * @return página con orden createdAt DESC, id DESC y totales filtrados
-     * @throws ApiException 400 si la página, tamaño u offset no son válidos
-     */
-    private ReportPageDTO search(UUID reporter, int page, int pageSize, ReportStatus status, UUID incidentId,
+    /** Un solo filtro para contenido y total, con la visibilidad ya acotada por el llamador. */
+    private OffsetPage<ReportSummaryDTO> search(int page, int pageSize, ReportStatus status, UUID incidentId,
             Instant from, Instant to) {
         PageMetadata.validate(page, pageSize);
-        Specification<Report> filter = (root, query, builder) -> {
-            List<Predicate> predicates = new ArrayList<>();
-            if (reporter != null) {
-                predicates.add(builder.equal(root.get("reporter").get("id"), reporter));
-            }
-            if (status != null) {
-                predicates.add(builder.equal(root.get("status"), status));
-            }
-            if (incidentId != null) {
-                predicates.add(builder.equal(root.get("incident").get("id"), incidentId));
-            }
-            if (from != null) {
-                predicates.add(builder.greaterThanOrEqualTo(root.get("createdAt"), from));
-            }
-            if (to != null) {
-                predicates.add(builder.lessThanOrEqualTo(root.get("createdAt"), to));
-            }
-            return builder.and(predicates.toArray(Predicate[]::new));
-        };
-        Page<Report> result = reports.findAll(filter,
-                PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
-        return new ReportPageDTO(result.map(report -> {
-            var parent = report.getIncident();
-            boolean tracking = reporter == null || report.getStatus() == ReportStatus.VALIDATED;
-            return new ReportSummaryDTO(report.getId(), parent.getId(), report.getTitle(),
-                    category(parent.getCategory()), location(report), report.getStatus(),
-                    tracking ? parent.getPriority() : null, report.getCreatedAt(), report.getUpdatedAt(),
-                    report.getVersion());
-        }).getContent(), metadata(result));
+        var rows = reports.directory(status, incidentId, from, to, PageRequest.of(page - 1, pageSize));
+        return OffsetPage.from(rows.map(row -> summary(row, false)));
+    }
+
+    private static ReportSummaryDTO summary(ReportRow row, boolean personal) {
+        boolean tracking = !personal || row.status() == ReportStatus.VALIDATED;
+        return new ReportSummaryDTO(row.id(), row.incidentId(), row.title(), CategoryResponse.from(row.category()),
+                new LocationDTO(CoordinatesDTO.from(row.location().getCoordinates())), row.status(),
+                tracking ? row.priority() : null, row.createdAt(), row.updatedAt(), row.version());
     }
 
     /**
@@ -396,7 +367,7 @@ public class ReportService {
         var d = tracking ? i.getAssignedDepartment() : null;
         return new ReportDTO(r.getId(), i.getId(), r.getTitle(), r.getDescription(),
                 ReportAccess.canIdentifyReporter(user, r) ? UserSummaryDTO.from(r.getReporter()) : null,
-                category(i.getCategory()), location(r), r.getStatus(), tracking ? i.getPriority() : null,
+                CategoryResponse.from(i.getCategory()), location(r), r.getStatus(), tracking ? i.getPriority() : null,
                 DepartmentSummaryDTO.from(d), r.getCreatedAt(), r.getUpdatedAt(), tracking ? i.getStatus() : null,
                 tracking ? i.getValidatedReportCount() : null, staff || editableCategory(r) ? i.getVersion() : null,
                 r.getAssociatedAt(), r.getVersion(), tracking ? i.getResolvedAt() : null,
@@ -410,19 +381,9 @@ public class ReportService {
                 && i.getReportCount() <= 1 && i.getMergedInto() == null && i.getStatus() == IncidentStatus.PENDING;
     }
 
-    /** @return contrato existente de Category, conservando description:null */
-    private static CategoryResponse category(Category c) {
-        return c == null ? null : new CategoryResponse(c.getId(), c.getName(), c.getDescription(), c.isActive());
-    }
-
     /** @return localización sin enriquecimientos ficticios */
     private static LocationDTO location(Report i) {
         return new LocationDTO(CoordinatesDTO.from(i.getLocation().getCoordinates()));
-    }
-
-    /** @return metadatos compartidos con los totales de la consulta */
-    private static PageMetadata metadata(Page<?> page) {
-        return new PageMetadata(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages());
     }
 
     /**

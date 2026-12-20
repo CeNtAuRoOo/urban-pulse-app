@@ -1,21 +1,20 @@
 package es.grupo18.urbanpulse.processing;
 
-import java.util.UUID;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import java.util.UUID;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Comprueba la instalación del esquema y sus restricciones sin iniciar Spring.
@@ -26,20 +25,39 @@ class ProcessingMigrationPostgresIT {
     final PostgreSQLContainer POSTGRES = PostgisDePruebas.nuevo();
 
     @Test
-    void upgradeRefusesSilentLossAndRetainsPendingDeliveries() {
+    void outboxPreservesLiveLeaseAndRequiresRfcUuidAndPairedLease() {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-        Flyway.configure().dataSource(source).target("3").load().migrate();
-        var jdbc = new JdbcTemplate(source);
-        jdbc.update("insert into audit_events(id,action,resource_type,resource_id,occurred_at) values(uuidv7(),'TEST','USER','fixture',now())");
-        jdbc.update("insert into audit_outbox(id,schema_version,payload,occurred_at) values(uuidv7(),2,'{}',now())");
-        assertThatThrownBy(() -> Flyway.configure().dataSource(source).load().migrate())
-                .hasStackTraceContaining("legacy_audit_archived");
-        assertThat(jdbc.queryForObject("select count(*) from audit_events", Integer.class)).isOne();
-        var upgrade = Flyway.configure().dataSource(source).initSql("SET urbanpulse.legacy_audit_archived='yes'").load();
-        assertThat(upgrade.migrate().migrationsExecuted).isOne();
-        upgrade.validate();
-        assertThat(jdbc.queryForObject("select to_regclass('audit_events') is null", Boolean.class)).isTrue();
-        assertThat(jdbc.queryForObject("select count(*) from audit_outbox where state='PENDING'", Integer.class)).isOne();
+        Flyway.configure().dataSource(source).load().migrate();
+        var db = new JdbcTemplate(source);
+        db.update("""
+                INSERT INTO audit_outbox(id,schema_version,payload,occurred_at,state,lease_token,lease_until)
+                VALUES (uuidv7(),2,'{"original":true}',now(),'IN_FLIGHT',uuidv7(),now()+interval '10 minutes')
+                """);
+        assertThat(db.queryForObject("SELECT to_regclass('public.audit_events') IS NULL", Boolean.class)).isTrue();
+        var before = db.queryForMap("SELECT * FROM audit_outbox");
+        Flyway.configure().dataSource(source).load().migrate();
+        assertThat(db.queryForMap("SELECT * FROM audit_outbox")).isEqualTo(before);
+        for (UUID bad : java.util.List.of(new UUID(0, 0), new UUID(0x7000, 9), UUID.randomUUID())) {
+            assertThatThrownBy(() -> db.update("""
+                    INSERT INTO audit_outbox(id,schema_version,payload,occurred_at) VALUES (?,2,'{}',now())
+                    """, bad)).isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("audit_outbox_uuidv7");
+        }
+        for (String state : java.util.List.of("IN_FLIGHT", "PENDING", "PUBLISHED")) {
+            for (int mask = 0; mask < 8; mask++) {
+                boolean token = (mask & 1) != 0, until = (mask & 2) != 0, published = (mask & 4) != 0;
+                Runnable insert = () -> db.update("""
+                        INSERT INTO audit_outbox(id,schema_version,payload,occurred_at,state,lease_token,lease_until,published_at)
+                        VALUES (uuidv7(),2,'{}',now(),?,CASE WHEN ? THEN uuidv7() END,
+                                CASE WHEN ? THEN now() END,CASE WHEN ? THEN now() END)
+                        """, state, token, until, published);
+                if (token == until && token == state.equals("IN_FLIGHT") && published == state.equals("PUBLISHED")) {
+                    insert.run();
+                } else {
+                    assertThatThrownBy(insert::run).isInstanceOf(DataIntegrityViolationException.class);
+                }
+            }
+        }
+        assertThat(db.queryForObject("SELECT count(*) FROM audit_outbox", Integer.class)).isEqualTo(4);
     }
 
     /** La FK admite cadenas de archivo, pero rechaza ciclos directos, indirectos y por lote. */
@@ -70,7 +88,7 @@ class ProcessingMigrationPostgresIT {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         var jdbc = new JdbcTemplate(source);
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(PostgisDePruebas.MIGRACIONES.size());
         UUID user = UUID.randomUUID(), report = UUID.randomUUID(), initialReview = UUID.randomUUID();
         jdbc.update(
                 "insert into users(id,display_name,email,password_hash,created_at,updated_at) values(?,'Usuario','migration@example.org',repeat('x',60),now(),now())",
@@ -132,7 +150,7 @@ class ProcessingMigrationPostgresIT {
                 "select assignment_id is null and reason is null and resolution_notes is null from incident_status_changes where id=?",
                 Boolean.class, transition)).isTrue();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4");
+                String.class)).containsExactlyElementsOf(PostgisDePruebas.MIGRACIONES);
         assertThat(jdbc.queryForObject("select reason from report_reviews where id=?", String.class, initialReview)).isNull();
         assertThat(jdbc.queryForObject("select resulting_status from report_reviews where id=?", String.class, initialReview))
                 .isEqualTo("VALIDATED");
@@ -171,13 +189,13 @@ class ProcessingMigrationPostgresIT {
     }
 
     /**
-     * Comprueba que una única migración instala el esquema completo desde cero.
+     * Comprueba que Flyway instala el esquema completo desde cero.
      */
     @Test
     void reinstallIsIdempotentAndAllConstraintsAreValidated() {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(PostgisDePruebas.MIGRACIONES.size());
         var jdbc = new JdbcTemplate(source);
         assertThat(jdbc.queryForObject(
                 "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name not in ('flyway_schema_history','spatial_ref_sys')",
@@ -186,14 +204,14 @@ class ProcessingMigrationPostgresIT {
                 "select count(*) from pg_constraint where connamespace='public'::regnamespace and not convalidated",
                 Integer.class)).isZero();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4");
+                String.class)).containsExactlyElementsOf(PostgisDePruebas.MIGRACIONES);
         assertThat(jdbc.queryForList(
                 "select proname from pg_proc where pronamespace='public'::regnamespace and proname like 'map_%'",
                 String.class)).containsExactlyInAnyOrder("map_xy_v1", "map_lat_v1", "map_lon_v1", "map_outline_v1",
                         "map_vertices_v1", "map_in_malaga_v1", "map_public_point_v1");
         assertThat(jdbc.queryForList(
                 "select indexname from pg_indexes where schemaname='public' and indexname like 'maps_%'", String.class))
-                        .containsExactlyInAnyOrder("maps_exact_location_idx", "maps_public_location_idx");
+                        .containsExactly("maps_exact_location_idx");
         assertThat(jdbc.queryForList("select code from roles", String.class)).containsExactlyInAnyOrder("CITIZEN", "AUDITOR",
                 "OPERATOR", "ADMIN", "DEPARTMENT_COORDINATOR", "TECHNICIAN");
         for (String table : java.util.List.of("users", "departments", "categories", "reports", "incidents"))

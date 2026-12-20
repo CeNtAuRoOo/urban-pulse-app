@@ -1,8 +1,12 @@
 package es.grupo18.urbanpulse.processing.service;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
+
+import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,38 +20,19 @@ import es.grupo18.urbanpulse.processing.model.IncidentStatusChange;
 import es.grupo18.urbanpulse.processing.repository.WorkHistoryRepository;
 import es.grupo18.urbanpulse.processing.service.WorkService.Scope;
 import es.grupo18.urbanpulse.shared.error.ApiException;
-import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
+import es.grupo18.urbanpulse.shared.pagination.CursorCodec;
+import es.grupo18.urbanpulse.shared.pagination.CursorPage;
 
 /** Historia operativa en una instantánea que incluye los permisos de lectura. */
 @Service
+@RequiredArgsConstructor
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class WorkQueries {
     private final IncidentAccess access;
     private final WorkHistoryRepository history;
     private final JdbcClient sql;
 
-    /**
-     * Dependencias de la operación municipal.
-     *
-     * @param access  política contextual
-     * @param history historial transaccional
-     * @param sql     conexión de la transacción
-     */
-    WorkQueries(IncidentAccess access, WorkHistoryRepository history, JdbcClient sql) {
-        this.access = access;
-        this.history = history;
-        this.sql = sql;
-    }
-
-    /**
-     * Página de hechos del mismo tipo y ámbito.
-     *
-     * @param <T>        tipo de hecho
-     * @param data       hechos visibles
-     * @param pagination totales del ámbito autorizado
-     */
-    public record Facts<T>(List<T> data, PageMetadata pagination) {
-    }
+    private final CursorCodec cursors;
 
     /** Devuelve el único trabajo consultable por vía técnica o null para supervisión completa. */
     private UUID restriction(Scope scope) {
@@ -88,32 +73,37 @@ public class WorkQueries {
     /**
      * Asignaciones desde la más reciente.
      *
-     * @param scope identidad y expediente
-     * @param page  número de página desde uno
-     * @param size  máximo de filas
+     * @param scope  identidad y expediente
+     * @param cursor continuación opaca en el mismo ámbito
+     * @param size   máximo de filas
      * @return asignaciones desde la más reciente
      */
-    public Facts<Assignment> assignments(Scope scope, int page, int size) {
-        return page(scope, page, size, Assignment.class);
+    public CursorPage<Assignment> assignments(Scope scope, String cursor, int size) {
+        return page(scope, cursor, size, Assignment.class, assignment -> assignment.assignedAt(),
+                assignment -> assignment.id());
     }
 
     /**
      * Transiciones desde la más reciente.
      *
-     * @param scope identidad y expediente
-     * @param page  número de página desde uno
-     * @param size  máximo de filas
+     * @param scope  identidad y expediente
+     * @param cursor continuación opaca en el mismo ámbito
+     * @param size   máximo de filas
      * @return transiciones desde la más reciente
      */
-    public Facts<IncidentStatusChange> changes(Scope scope, int page, int size) {
-        return page(scope, page, size, IncidentStatusChange.class);
+    public CursorPage<IncidentStatusChange> changes(Scope scope, String cursor, int size) {
+        return page(scope, cursor, size, IncidentStatusChange.class, change -> change.changedAt(),
+                change -> change.id());
     }
 
-    /** Aplica idéntico predicado a filas y total antes de paginar. */
-    private <T> Facts<T> page(Scope scope, int page, int size, Class<T> type) {
-        PageMetadata.validate(page, size);
+    /** Una persona técnica solo puede continuar mientras la misma asignación sea visible. */
+    private <T> CursorPage<T> page(Scope scope, String cursor, int size, Class<T> type, Function<T, Instant> time,
+            Function<T, UUID> id) {
         UUID only = restriction(scope);
         boolean work = type == Assignment.class;
+        String order = work ? "assigned_at" : "changed_at";
+        var window = cursors.open(cursor, size, "incidents/work/" + order + ":desc,id:desc", scope.actor(),
+                scope.incident(), only);
         String from = work ? " from assignments where incident_id=?"
                 : " from incident_status_changes where incident_id=?";
         var values = new ArrayList<Object>();
@@ -122,13 +112,15 @@ public class WorkQueries {
             from += work ? " and id=?" : " and assignment_id=?";
             values.add(only);
         }
-        long count = sql.sql("select count(*)" + from).params(values).query(Long.class).single();
-        values.add(size);
-        values.add((page - 1) * size);
-        String order = work ? " assigned_at" : " changed_at";
-        var rows = sql.sql("select *" + from + " order by" + order + " desc,id desc limit ? offset ?").params(values)
+        if (window.at() != null) {
+            from += " and (" + order + ",id) < (?,?)";
+            values.add(Timestamp.from(window.at()));
+            values.add(window.id());
+        }
+        values.add(window.limit());
+        var rows = sql.sql("select *" + from + " order by " + order + " desc,id desc limit ?").params(values)
                 .query(type).list();
-        return new Facts<>(rows, new PageMetadata(page, size, count, (int) Math.ceilDiv(count, size)));
+        return window.page(rows, time, id);
     }
 
     /** El hijo oculto y el inexistente tienen la misma respuesta. */

@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.organization.dto;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -46,8 +47,8 @@ public class PatchDepartmentRequest {
      */
     @JsonCreator(mode = JsonCreator.Mode.DISABLED)
     public PatchDepartmentRequest(String name, String code, String description, Boolean active) {
-        this.name = name == null ? null : name.trim();
-        this.code = code == null ? null : code.trim();
+        this.name = BusinessText.trim(name);
+        this.code = BusinessText.trim(code);
         this.description = description;
         this.active = active;
     }
@@ -59,7 +60,7 @@ public class PatchDepartmentRequest {
      */
     @JsonSetter(nulls = Nulls.FAIL)
     public void setName(String name) {
-        this.name = name.trim();
+        this.name = BusinessText.trim(name);
     }
 
     /**
@@ -69,7 +70,7 @@ public class PatchDepartmentRequest {
      */
     @JsonSetter(nulls = Nulls.FAIL)
     public void setCode(String code) {
-        this.code = code.trim();
+        this.code = BusinessText.trim(code);
     }
 
     /**

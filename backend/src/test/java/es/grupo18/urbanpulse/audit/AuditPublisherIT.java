@@ -4,27 +4,42 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.Test;
+
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+
+import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
+
 import es.grupo18.urbanpulse.audit.outbox.OutboxPublisher;
 import es.grupo18.urbanpulse.audit.outbox.OutboxStore;
-import static org.mockito.Mockito.*;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /** Verifica los tres resultados de transporte contra RabbitMQ, sin depender de un reloj de polling. */
 @Testcontainers
 class AuditPublisherIT {
-    @Container static final RabbitMQContainer BROKER = new RabbitMQContainer("rabbitmq:4.2-management")
-            .withAdminUser("test_admin").withAdminPassword("test_admin_password");
-    final OutboxStore store = mock(OutboxStore.class);
-    final OutboxStore.Delivery delivery = new OutboxStore.Delivery(UUID.randomUUID(), "{\"sample\":true}", 2, 1, UUID.randomUUID());
+    @Container
+    static final RabbitMQContainer BROKER = new RabbitMQContainer("rabbitmq:4.2-management");
 
-    @Test void timeoutNeverConfirmsAnUncertainDelivery() {
+    static {
+        BROKER.withAdminUser("test_admin");
+        BROKER.withAdminPassword("test_admin_password");
+    }
+
+    final OutboxStore store = mock(OutboxStore.class);
+    final OutboxStore.Delivery delivery = new OutboxStore.Delivery(UUID.randomUUID(), "{\"sample\":true}", 2, 1,
+            UUID.randomUUID());
+
+    @Test
+    void timeoutNeverConfirmsAnUncertainDelivery() {
         var publisher = new OutboxPublisher(store, mock(RabbitTemplate.class), Duration.ofMillis(5),
                 Duration.ofSeconds(30), Duration.ofMinutes(5), 1);
         publisher.publish(delivery);
@@ -32,7 +47,8 @@ class AuditPublisherIT {
         verify(store, never()).published(any());
     }
 
-    @Test void mandatoryReturnAndNackStayRecoverableAndOnlyRoutedAckConfirms() throws Exception {
+    @Test
+    void mandatoryReturnAndNackStayRecoverableAndOnlyRoutedAckConfirms() throws Exception {
         var factory = new CachingConnectionFactory(BROKER.getHost(), BROKER.getAmqpPort());
         factory.setUsername("test_admin");
         factory.setPassword("test_admin_password");
@@ -57,7 +73,8 @@ class AuditPublisherIT {
             verify(store).published(delivery);
             var message = rabbit.receive("events", 5000);
             assertThat(message).isNotNull();
-            assertThat(message.getMessageProperties().getReceivedDeliveryMode()).isEqualTo(MessageDeliveryMode.PERSISTENT);
+            assertThat(message.getMessageProperties().getReceivedDeliveryMode())
+                    .isEqualTo(MessageDeliveryMode.PERSISTENT);
             assertThat(message.getMessageProperties().getMessageId()).isEqualTo(delivery.id().toString());
             assertThat(message.getBody()).isEqualTo(delivery.payload().getBytes(StandardCharsets.UTF_8));
         } finally {

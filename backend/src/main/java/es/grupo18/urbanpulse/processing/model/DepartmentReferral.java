@@ -3,6 +3,7 @@ package es.grupo18.urbanpulse.processing.model;
 import java.time.Instant;
 import java.util.UUID;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -53,8 +54,10 @@ public class DepartmentReferral {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     private Category category;
     /** Motivo interno normalizado. */
+    @Column(nullable = false, length = 2000)
     private String reason;
     /** Instante UTC en que se decidió el cambio. */
+    @Column(nullable = false)
     private Instant referredAt;
 
     /**

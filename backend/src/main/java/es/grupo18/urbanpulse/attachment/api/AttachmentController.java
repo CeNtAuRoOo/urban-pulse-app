@@ -1,15 +1,17 @@
 package es.grupo18.urbanpulse.attachment.api;
 
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
+
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
-import lombok.RequiredArgsConstructor;
-
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -23,12 +25,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 import es.grupo18.urbanpulse.attachment.dto.AttachmentDTO;
 import es.grupo18.urbanpulse.attachment.service.AttachmentService;
+import es.grupo18.urbanpulse.shared.error.ApiException;
 
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Cinco operaciones privadas anidadas; el servicio revalida la cuenta y visibilidad vigente.
@@ -44,15 +47,18 @@ public class AttachmentController {
     /**
      * Adjunta una fotografía validada al reporte y devuelve su ubicación.
      *
+     * @param multipart partes del cuerpo, incluidas las repetidas
      * @param jwt         principal JWT real
      * @param reportId    padre visible
      * @param file        imagen JPEG/PNG
      * @param description descripción opcional
      * @return 201 con DTO y Location relativa al recurso anidado
      */
-    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<AttachmentDTO> attachPhoto(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
-            @RequestParam("file") MultipartFile file, @RequestParam(required = false) String description) {
+            @RequestParam("file") MultipartFile file, @RequestParam(required = false) String description,
+            MultipartHttpServletRequest multipart) {
+        validateParts(multipart);
         var result = service.attachPhoto(subject(jwt), version(jwt), reportId, file, description);
         return ResponseEntity.created(URI.create("/api/v1/reports/" + reportId + "/attachments/" + result.id()))
                 .cacheControl(CacheControl.noStore()).body(result);
@@ -65,7 +71,7 @@ public class AttachmentController {
      * @param reportId padre
      * @return metadatos activos sin paginación
      */
-    @GetMapping
+    @GetMapping(produces = "application/json;charset=UTF-8")
     public ResponseEntity<List<AttachmentDTO>> getAttachments(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID reportId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
@@ -80,7 +86,7 @@ public class AttachmentController {
      * @param attachmentId evidencia
      * @return metadatos o 404
      */
-    @GetMapping("/{attachmentId}")
+    @GetMapping(value = "/{attachmentId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<AttachmentDTO> getAttachment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @PathVariable UUID attachmentId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
@@ -124,5 +130,15 @@ public class AttachmentController {
             @PathVariable UUID attachmentId) {
         service.deleteAttachment(subject(jwt), version(jwt), reportId, attachmentId);
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    /** Una única foto y como máximo una descripción textual en el cuerpo. */
+    static void validateParts(MultipartHttpServletRequest multipart) {
+        if (multipart.getMultiFileMap().size() != 1 || multipart.getFiles("file").size() != 1
+                || multipart.getParameterMap().entrySet().stream()
+                        .anyMatch(e -> !e.getKey().equals("description") || e.getValue().length != 1)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
+                    "Parámetro o parte multipart no admitidos.");
+        }
     }
 }

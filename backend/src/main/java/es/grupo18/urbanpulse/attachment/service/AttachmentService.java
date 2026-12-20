@@ -5,7 +5,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,7 +31,6 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class AttachmentService {
 
     private final AttachmentRepository attachments;
@@ -45,8 +43,8 @@ public class AttachmentService {
     private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /**
-     * Sanea y sube fuera de SQL; revalida y bloquea usuario → reporte para confirmar. Suspende cualquier transacción
-     * del llamador para capturar también fallos de commit.
+     * Comprueba estado y plaza antes del saneamiento. Tras el PUT vuelve a autorizar y reserva cuenta,
+     * expediente y reporte en ese orden. Suspende la transacción externa y conserva el objeto ante un commit incierto.
      *
      * @param actor       sujeto JWT
      * @param version     versión JWT
@@ -59,47 +57,31 @@ public class AttachmentService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AttachmentDTO attachPhoto(UUID actor, long version, UUID reportId, MultipartFile file, String description) {
-        readSnapshot().executeWithoutResult(tx -> {
-            User user = incidentAccess.account(actor, version, false);
-            Report report = access.visible(user, reportId, false);
-            if (!ReportAccess.canIdentifyReporter(user, report)) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "El permiso departamental es de lectura.");
-            }
-            writable(report);
-        });
+        readSnapshot().executeWithoutResult(tx -> checkUpload(actor, version, reportId, false));
         var photo = PreparedPhoto.prepare(imageSanitizer, file, description);
         String key = UUID.randomUUID().toString();
-        try {
-            storage.upload(key, photo.bytes(), photo.type().getMimeType());
-        } catch (RuntimeException e) {
-            throw storageFailure("ATTACHMENT_STORAGE_ERROR");
-        }
-        try {
-            return transactionTemplate.execute(tx -> {
-                User user = incidentAccess.account(actor, version, true);
-                var report = access.visible(user, reportId, true);
-                writable(report);
-                if (attachments.countByReport_IdAndDeletedAtIsNull(reportId) >= 5) {
-                    throw new ApiException(HttpStatus.CONFLICT, "ATTACHMENT_LIMIT_REACHED",
-                            "El reporte ya tiene cinco evidencias activas.");
-                }
-                Attachment saved = attachments.saveAndFlush(Attachment.create(report, user, photo.filename(),
-                        photo.type(), key, photo.bytes().length, description));
-                record(user, saved, "ATTACHMENT_CREATED");
-                return mapper.toDTO(saved, report.getReporter().getId());
-            });
-        } catch (RuntimeException failure) {
-            try {
-                storage.delete(key);
-            } catch (RuntimeException cleanup) {
-                failure.addSuppressed(cleanup);
-                // Clave opaca solo en registro interno de reconciliación; nunca en JSON
-                // público.
-                log.error("event=ATTACHMENT_COMPENSATION_FAILED objectKey={} primaryType={} cleanupType={}", key,
-                        failure.getClass().getName(), cleanup.getClass().getName());
-            }
-            throw failure;
-        }
+        return PhotoUpload.save(storage, key, photo, transactionTemplate, () -> {
+            var target = checkUpload(actor, version, reportId, true);
+            Attachment saved = attachments.saveAndFlush(Attachment.create(target.report(), target.user(),
+                    photo.filename(), photo.type(), key, photo.bytes().length, description));
+            record(target.user(), saved, "ATTACHMENT_CREATED");
+            return mapper.toDTO(saved, target.report().getReporter().getId());
+        }, () -> readSnapshot().execute(tx -> attachments.existsByStorageKey(key)));
+    }
+
+    private record UploadTarget(User user, Report report) {
+    }
+
+    private UploadTarget checkUpload(UUID actor, long version, UUID id, boolean lock) {
+        User user = incidentAccess.account(actor, version, lock);
+        Report report = access.visible(user, id, lock);
+        if (!ReportAccess.canIdentifyReporter(user, report))
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "El permiso departamental es de lectura.");
+        writable(report);
+        if (attachments.countByReport_IdAndDeletedAtIsNull(id) >= 5)
+            throw new ApiException(HttpStatus.CONFLICT, "ATTACHMENT_LIMIT_REACHED",
+                    "El reporte ya tiene cinco evidencias activas.");
+        return new UploadTarget(user, report);
     }
 
     /**
@@ -124,7 +106,7 @@ public class AttachmentService {
      * @param actor        sujeto JWT
      * @param version      versión JWT
      * @param reportId     reporte visible
-     * @param attachmentId evidencia de esa reporte
+     * @param attachmentId evidencia de ese reporte
      * @return metadatos activos
      * @throws ApiException 401/403 por cuenta, 404 por acceso, pareja incorrecta o baja
      */
@@ -140,31 +122,30 @@ public class AttachmentService {
      * @param actor        sujeto JWT
      * @param version      versión JWT
      * @param reportId     reporte visible
-     * @param attachmentId evidencia activa de esa reporte
+     * @param attachmentId evidencia activa de ese reporte
      * @return binario acotado y cabeceras confiables de metadatos
      * @throws ApiException 401/403/404 por acceso; 503 por fallo/inconsistencia de almacenamiento
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AttachmentContent getAttachmentContent(UUID actor, long version, UUID reportId, UUID attachmentId) {
-        var download = readSnapshot().execute(tx -> {
-            UUID reporterId = access.visibleReporter(incidentAccess.account(actor, version, false), reportId);
-            var attachment = findActive(reportId, attachmentId);
-            return new Download(attachment.getStorageKey(), mapper.toDTO(attachment, reporterId));
+        String key = readSnapshot().execute(tx -> {
+            access.visibleReporter(incidentAccess.account(actor, version, false), reportId);
+            return findActive(reportId, attachmentId).getStorageKey();
         });
         byte[] data;
         try {
-            data = storage.download(download.key());
+            data = storage.download(key);
         } catch (RuntimeException e) {
             throw storageFailure("ATTACHMENT_DOWNLOAD_ERROR");
         }
-        if (data.length != download.metadata().sizeBytes() || data.length > ImageSanitizer.MAX_BYTES)
-            throw storageFailure("ATTACHMENT_DOWNLOAD_ERROR");
-        readSnapshot().executeWithoutResult(tx -> {
-            access.visibleReporter(incidentAccess.account(actor, version, false), reportId);
-            findActive(reportId, attachmentId);
+        // La última autorización decide también si se puede incluir el nombre de origen en la descarga.
+        var metadata = readSnapshot().execute(tx -> {
+            UUID reporter = access.visibleReporter(incidentAccess.account(actor, version, false), reportId);
+            return mapper.toDTO(findActive(reportId, attachmentId), reporter);
         });
-        return new AttachmentContent(download.metadata().originalFilename(), download.metadata().contentType(),
-                data.length, data);
+        if (data.length != metadata.sizeBytes() || data.length > ImageSanitizer.MAX_BYTES)
+            throw storageFailure("ATTACHMENT_DOWNLOAD_ERROR");
+        return new AttachmentContent(metadata.originalFilename(), metadata.contentType(), data.length, data);
     }
 
     /** @return transacción de lectura coherente para autorizar y cargar los metadatos antes de contactar S3 */
@@ -181,7 +162,7 @@ public class AttachmentService {
      * @param actor        sujeto JWT
      * @param version      versión JWT
      * @param reportId     reporte visible
-     * @param attachmentId evidencia activa de esa reporte
+     * @param attachmentId evidencia activa de ese reporte
      * @throws ApiException 401/403/404 por acceso; 409 por estado congelado; repetir una baja devuelve 404
      */
     @Transactional
@@ -198,7 +179,7 @@ public class AttachmentService {
     /**
      * Congela las escrituras ordinarias después de revisión definitiva, sin excepción administrativa.
      *
-     * @param report reporte previamente autorizada y bloqueada al confirmar
+     * @param report reporte previamente autorizado y bloqueado al confirmar
      * @throws ApiException 409 si las evidencias están congeladas
      */
     private static void writable(Report report) {
@@ -242,8 +223,5 @@ public class AttachmentService {
      */
     private static ApiException storageFailure(String code) {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, code, "Almacenamiento temporalmente no disponible.");
-    }
-
-    private record Download(String key, AttachmentDTO metadata) {
     }
 }

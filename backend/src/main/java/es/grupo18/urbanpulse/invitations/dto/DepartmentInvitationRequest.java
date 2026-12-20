@@ -28,7 +28,7 @@ public record DepartmentInvitationRequest(@NotBlank @Email @Size(max = 254) Stri
         email = User.normalizeEmail(email);
     }
 
-    /** @return true únicamente para roles departamentales */
+    /** {@return true únicamente para roles departamentales} */
     @AssertTrue
     @JsonIgnore
     public boolean isInvitableRole() {

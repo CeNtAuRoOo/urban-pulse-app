@@ -1,41 +1,42 @@
 package es.grupo18.urbanpulse.organization.repository;
 
 import java.time.Instant;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
 
-/**
- * Repositorio JPA encargado de consultar las pertenencias departamentales de los usuarios, incluyendo sus datos de
- * departamento y rol. Permite recuperar las adscripciones de varios usuarios en una única consulta para evitar
- * consultas N+1 al construir respuestas paginadas.
- */
+/** Consultas de episodios y vigencia en la organización municipal. */
 public interface DepartmentMembershipRepository extends JpaRepository<DepartmentMembership, UUID> {
 
     /**
-     * Obtiene las pertenencias históricas y activas de un conjunto de usuarios. Carga el departamento y el rol
-     * asociados para construir los DTO sin acceder posteriormente a relaciones lazy.
+     * Lee el historial con departamento y rol en la misma sentencia. La segunda clave se ordena al revés de la primera.
      *
-     * @param userIds identificadores de los usuarios cuyas pertenencias se consultan
-     * @return pertenencias ordenadas por fecha de alta descendente e identificador ascendente
+     * @param userId titular del historial
+     * @param active true para vigentes, false para finalizados, null para todos
+     * @param at última alta entregada, con precisión de base de datos
+     * @param id último episodio entregado en ese instante
+     * @param limit tamaño solicitado más uno
+     * @return tramo en orden de alta descendente y UUID ascendente
      */
     @EntityGraph(attributePaths = { "department", "role" })
     @Query("""
-            select membership
-            from DepartmentMembership membership
-            where membership.user.id in :userIds
-            order by membership.joinedAt desc, membership.id asc
+            select m from DepartmentMembership m
+            where m.user.id = :userId
+              and (:active is null or (:active = true and m.leftAt is null)
+                   or (:active = false and m.leftAt is not null))
+              and (cast(:at as Instant) is null or
+                   (m.joinedAt <= :at and (m.joinedAt < :at or m.id > :id)))
+            order by m.joinedAt desc, m.id asc
             """)
-    List<DepartmentMembership> findAllForUsers(@Param("userIds") Collection<UUID> userIds);
+    List<DepartmentMembership> history(UUID userId, Boolean active, Instant at, UUID id, Limit limit);
 
     /**
      * Comprueba si existe una pertenencia activa para la misma combinación de usuario, departamento y rol.

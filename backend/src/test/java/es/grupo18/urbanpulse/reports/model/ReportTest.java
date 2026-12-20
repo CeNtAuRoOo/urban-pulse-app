@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.reports.model;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.List;
 
@@ -16,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReportTest {
     private final Instant now = Instant.parse("2026-11-05T10:00:00Z");
-    private final User reporter = new User("Ciudadano", "synthetic@example.org", "x".repeat(60));
+    private final User reporter = new User("Ciudadano", "synthetic@example.org", "x".repeat(60), java.time.Instant.now());
     private final Location position = new Location(new Coordinates(90.0, -180.0, null));
 
     @Test
@@ -58,13 +59,13 @@ class ReportTest {
 
     @Test
     void unicodeLimitsCountCodePointsAndPreserveInteriorFormatting() {
-        assertThat(Report.normalizeText(" \t" + "🚦".repeat(150) + "\n", 5, 150)).isEqualTo("🚦".repeat(150));
-        assertThat(Report.normalizeText("🚦".repeat(5000), 10, 5000)).hasSize(10000);
-        assertThat(Report.normalizeText("  texto\n  interior  ", 5, 150)).isEqualTo("texto\n  interior");
+        assertThat(BusinessText.required(" \t" + "🚦".repeat(150) + "\n", 5, 150)).isEqualTo("🚦".repeat(150));
+        assertThat(BusinessText.required("🚦".repeat(5000), 10, 5000)).hasSize(10000);
+        assertThat(BusinessText.required("  texto\n  interior  ", 5, 150)).isEqualTo("texto\n  interior");
         for (String value : List.of("abcd", "🚦".repeat(151), "\u2003".repeat(20), "abc\u0000def", "abc\uD800def")) {
-            assertThatThrownBy(() -> Report.normalizeText(value, 5, 150)).isInstanceOf(ApiException.class);
+            assertThatThrownBy(() -> BusinessText.required(value, 5, 150)).isInstanceOf(ApiException.class);
         }
-        assertThatThrownBy(() -> Report.normalizeText(null, 5, 150)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> BusinessText.required(null, 5, 150)).isInstanceOf(ApiException.class);
     }
 
     @Test

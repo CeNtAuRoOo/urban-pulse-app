@@ -27,9 +27,11 @@ public class UserRoleId implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /** Parte de la clave que remite a la cuenta. */
     @Column(name = "user_id", nullable = false)
     private UUID userId;
 
+    /** Rol global único para esa cuenta. */
     @Enumerated(EnumType.STRING)
     @Column(name = "role_code", nullable = false, length = 32)
     private RoleCode roleCode;

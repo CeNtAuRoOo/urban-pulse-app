@@ -37,4 +37,11 @@ public interface AttachmentRepository extends JpaRepository<Attachment, UUID> {
      * @return activa solo si coincide la pareja
      */
     Optional<Attachment> findByIdAndReport_IdAndDeletedAtIsNull(UUID id, UUID reportId);
+
+    /**
+     * Busca incluso referencias retiradas para diagnosticar una confirmación incierta.
+     * @param storageKey clave interna del intento
+     * @return si la referencia es visible en esta lectura
+     */
+    boolean existsByStorageKey(String storageKey);
 }

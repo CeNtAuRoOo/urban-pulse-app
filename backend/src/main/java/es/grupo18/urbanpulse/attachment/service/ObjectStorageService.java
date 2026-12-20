@@ -1,8 +1,5 @@
 package es.grupo18.urbanpulse.attachment.service;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.stereotype.Service;
@@ -45,23 +42,21 @@ public class ObjectStorageService {
      *
      * @param storageKey clave previamente autorizada
      * @return contenido acotado
-     * @throws IllegalStateException si excede el límite
-     * @throws UncheckedIOException  si falla la lectura
+     * @throws software.amazon.awssdk.core.exception.SdkException por fallo de lectura, exceso o plazo agotado
      */
     public byte[] download(String storageKey) {
 
         GetObjectRequest request = GetObjectRequest.builder().bucket(properties.bucket()).key(storageKey).build();
 
-        try (var response = s3Client.getObject(request)) {
+        // Consumir el cuerpo dentro de la llamada del SDK mantiene activos tanto el plazo como la cancelación.
+        return s3Client.getObject(request, (metadata, response) -> {
             byte[] data = response.readNBytes(ImageSanitizer.MAX_BYTES + 1);
             if (data.length > ImageSanitizer.MAX_BYTES) {
                 response.abort();
                 throw new IllegalStateException("Object exceeds allowed size");
             }
             return data;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        });
     }
 
     /**

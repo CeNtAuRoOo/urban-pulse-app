@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ProcessingStructuresTest {
     private final Instant now = Instant.parse("2026-01-01T00:00:00Z");
-    private final User actor = new User("Usuario", "synthetic@example.org", "x".repeat(60));
+    private final User actor = new User("Usuario", "synthetic@example.org", "x".repeat(60), java.time.Instant.now());
     private final Report report = new Report(actor, "Aviso válido", "Descripción suficiente",
             new Incident(null, new Location(new Coordinates(0.0, 0.0, null)), now),
             new Location(new Coordinates(0.0, 0.0, null)), now);

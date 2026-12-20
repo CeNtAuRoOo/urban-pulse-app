@@ -6,6 +6,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
+
+import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,17 +19,18 @@ import org.springframework.transaction.annotation.Transactional;
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.incidents.repository.IncidentRepository;
 import es.grupo18.urbanpulse.incidents.service.IncidentAccess;
-import es.grupo18.urbanpulse.processing.service.WorkQueries.Facts;
 import es.grupo18.urbanpulse.processing.service.WorkService.Scope;
-import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.service.ReportAccess;
 import es.grupo18.urbanpulse.shared.error.ApiException;
-import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
+import es.grupo18.urbanpulse.shared.pagination.CursorCodec;
+import es.grupo18.urbanpulse.shared.pagination.CursorPage;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /** Comentarios inmutables y comunicaciones institucionales desde la asociación del reporte. */
 @Service
+@RequiredArgsConstructor
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class CommentService {
     private final MunicipalContext context;
@@ -37,17 +41,7 @@ public class CommentService {
     private final Clock clock;
     private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
-    /** Dependencias transaccionales y reloj institucional. */
-    CommentService(MunicipalContext context, IncidentAccess accounts, ReportAccess reports,
-            IncidentRepository incidents, JdbcClient sql, Clock clock, es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
-        this.recorder = recorder;
-        this.context = context;
-        this.accounts = accounts;
-        this.reports = reports;
-        this.incidents = incidents;
-        this.sql = sql;
-        this.clock = clock;
-    }
+    private final CursorCodec cursors;
 
     /** Visibilidad fijada al publicar. */
     public enum Visibility {
@@ -119,15 +113,16 @@ public class CommentService {
             throw new ApiException(HttpStatus.CONFLICT, "COMMENT_STATE", "El estado impide publicar el comentario.");
         if (draft.body() != null && draft.body().codePoints().anyMatch(Character::isISOControl))
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR", "Texto con controles.");
-        String body = Report.normalizeText(draft.body(), 1, 4000);
-        Instant at = BusinessTime.after(clock.instant(), incidents.latestActorActivity(scope.incident(), scope.actor()));
+        String body = BusinessText.required(draft.body(), 1, 4000);
+        Instant at = BusinessTime.after(clock.instant(),
+                incidents.latestActorActivity(scope.incident(), scope.actor()));
         var comment = sql.sql("""
                 insert into incident_comments(incident_id,author_id,visibility,body,created_at)
                 values(?,?,?,?,?) returning *
                 """).params(scope.incident(), scope.actor(), draft.visibility().name(), body, Timestamp.from(at))
                 .query(Comment.class).single();
-        recorder.record("COMMENT_CREATED","COMMENT",comment.id(),scope.actor(),null,scope.incident(),at,
-                java.util.Map.of("visibility",draft.visibility().name()));
+        recorder.record("COMMENT_CREATED", "COMMENT", comment.id(), scope.actor(), null, scope.incident(), at,
+                java.util.Map.of("visibility", draft.visibility().name()));
         return comment;
     }
 
@@ -148,49 +143,59 @@ public class CommentService {
     /**
      * Consulta los comentarios municipales en orden cronológico.
      *
-     * @param scope sesión y expediente
-     * @param page  página solicitada desde uno
-     * @param size  máximo de filas por página
+     * @param scope  sesión y expediente
+     * @param cursor continuación opaca de esta colección
+     * @param size   máximo de filas por página
      * @return colección autorizada
      */
-    public Facts<Comment> list(Scope scope, int page, int size) {
+    public CursorPage<Comment> list(Scope scope, String cursor, int size) {
         context.open(scope, false);
-        return page(scope.incident(), null, page, size, Comment.class);
+        var window = cursors.open(cursor, size, "incidents/comments/createdAt:asc,id:asc", scope.actor(),
+                scope.incident());
+        return page(scope.incident(), null, window, Comment.class, comment -> comment.createdAt(),
+                comment -> comment.id());
     }
 
     /**
      * Recupera únicamente comunicaciones posteriores a la asociación actual.
      *
-     * @param actor sujeto autenticado
-     * @param token versión de seguridad
-     * @param id    identificador del recurso solicitado
-     * @param page  página solicitada desde uno
-     * @param size  máximo de filas por página
+     * @param actor  sujeto autenticado
+     * @param token  versión de seguridad
+     * @param id     identificador del recurso solicitado
+     * @param cursor continuación opaca de esta colección
+     * @param size   máximo de filas por página
      * @return comunicaciones del reporte
      */
-    public Facts<Notice> notices(UUID actor, long token, UUID id, int page, int size) {
+    public CursorPage<Notice> notices(UUID actor, long token, UUID id, String cursor, int size) {
         var report = reports.visible(accounts.account(actor, token, false), id, false);
         if (report.getStatus() != ReportStatus.VALIDATED)
             throw forbidden();
-        return page(report.getIncident().getId(), report.getAssociatedAt(), page, size, Notice.class);
+        UUID parent = report.getIncident().getId();
+        var window = cursors.open(cursor, size, "reports/comments/createdAt:asc,id:asc", actor, id, parent,
+                report.getAssociatedAt());
+        return page(parent, report.getAssociatedAt(), window, Notice.class, notice -> notice.createdAt(),
+                notice -> notice.id());
     }
 
-    /** Igual predicado para el contenido y el recuento en la misma instantánea. */
-    private <T> Facts<T> page(UUID parent, Instant since, int page, int size, Class<T> type) {
-        PageMetadata.validate(page, size);
+    /** Conserva el límite de asociación y la proyección pública al continuar. */
+    private <T> CursorPage<T> page(UUID parent, Instant since, CursorCodec.Window window, Class<T> type,
+            Function<T, Instant> time, Function<T, UUID> id) {
         String where = " from incident_comments where incident_id=?";
         var args = new ArrayList<Object>(List.of(parent));
         if (since != null) {
             where += " and visibility='PUBLIC' and created_at>=?";
             args.add(Timestamp.from(since));
         }
-        long count = sql.sql("select count(*)" + where).params(args).query(Long.class).single();
-        args.add(size);
-        args.add((page - 1) * size);
+        if (window.at() != null) {
+            where += " and (created_at,id) > (?,?)";
+            args.add(Timestamp.from(window.at()));
+            args.add(window.id());
+        }
+        args.add(window.limit());
         String fields = since == null ? "*" : "id,body,created_at";
-        var data = sql.sql("select " + fields + where + " order by created_at,id limit ? offset ?").params(args)
-                .query(type).list();
-        return new Facts<>(data, new PageMetadata(page, size, count, (int) Math.ceilDiv(count, size)));
+        var data = sql.sql("select " + fields + where + " order by created_at,id limit ?").params(args).query(type)
+                .list();
+        return window.page(data, time, id);
     }
 
     /** Recurso visible sin facultad de comunicación. */

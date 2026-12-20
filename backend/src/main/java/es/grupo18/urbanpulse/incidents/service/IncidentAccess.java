@@ -117,4 +117,14 @@ public class IncidentAccess {
         return roles.contains(RoleCode.ADMIN) || roles.contains(RoleCode.OPERATOR);
     }
 
+    /**
+     * Restringe una acción de tramitación interna a administración y operación global.
+     *
+     * @param user cuenta vigente ya autenticada
+     * @throws ApiException con 403 si la titularidad o el ámbito municipal no bastan para la operación
+     */
+    public static void requireStaff(User user) {
+        if (!isStaff(user))
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Permisos insuficientes.");
+    }
 }

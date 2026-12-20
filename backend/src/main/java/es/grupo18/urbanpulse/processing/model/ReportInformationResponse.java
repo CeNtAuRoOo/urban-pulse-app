@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.processing.model;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -80,7 +81,7 @@ public class ReportInformationResponse {
         }
         this.report = review.getReport();
         this.respondedBy = Objects.requireNonNull(author);
-        this.message = Report.normalizeText(message, 3, 2000);
+        this.message = BusinessText.required(message, 3, 2000);
         this.respondedAt = Objects.requireNonNull(at);
     }
 }

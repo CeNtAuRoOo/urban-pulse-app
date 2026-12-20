@@ -1,10 +1,30 @@
 {
   "properties": [
     {
+      "name": "security.cursor.secret",
+      "type": "java.lang.String",
+      "description": "Clave para firmar los cursores de paginación."
+    },
+    {
       "name": "security.email-verification.cleanup-cron",
       "type": "java.lang.String",
       "description": "Expresión cron de Spring de seis campos para la limpieza periódica de verificaciones caducadas. El valor '-' deshabilita la tarea.",
       "defaultValue": "0 0 * * * *"
+    },
+    {
+      "name": "audit.publisher.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Activa el envío de eventos de la Outbox a RabbitMQ."
+    },
+    {
+      "name": "audit.publisher.poll-delay",
+      "type": "java.lang.Long",
+      "description": "Espera en milisegundos entre ciclos de publicación."
+    },
+    {
+      "name": "audit.publisher.batch-size",
+      "type": "java.lang.Integer",
+      "description": "Número máximo de eventos por lote de publicación."
     }
   ]
 }

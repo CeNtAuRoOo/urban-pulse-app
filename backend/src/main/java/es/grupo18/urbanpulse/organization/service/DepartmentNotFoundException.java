@@ -1,16 +1,14 @@
 package es.grupo18.urbanpulse.organization.service;
 
-import java.util.UUID;
+import org.springframework.http.HttpStatus;
+
+import es.grupo18.urbanpulse.shared.error.ApiException;
 
 /** Ausencia de la unidad municipal solicitada. */
-public class DepartmentNotFoundException extends RuntimeException {
+public class DepartmentNotFoundException extends ApiException {
 
-    /**
-     * Identifica la unidad solicitada que no existe.
-     *
-     * @param id UUID solicitado
-     */
-    public DepartmentNotFoundException(UUID id) {
-        super("No existe el departamento con id " + id);
+    /** Crea el error público sin incluir datos de la petición. */
+    public DepartmentNotFoundException() {
+        super(HttpStatus.NOT_FOUND, "DEPARTMENT_NOT_FOUND", "Departamento no encontrado.");
     }
 }

@@ -54,7 +54,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(StaffInvitationController.class)
 @Import({ SecurityConfig.class, DatabaseJwtAuthenticationConverter.class, RestAuthenticationEntryPoint.class,
         RestAccessDeniedHandler.class, ProblemDetailFactory.class, InMemoryRateLimiter.class })
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 class StaffInvitationMvcTest {
     @Autowired
     MockMvc mvc;
@@ -175,7 +175,7 @@ class StaffInvitationMvcTest {
         verify(service).list(any(), eq(0L), argThat(q -> q.page() == 1 && q.pageSize() == 20));
         for (String query : List.of("?page=0", "?pageSize=101", "?pageSize=0", "?email=bad", "?status=UNKNOWN")) {
             mvc.perform(get(CREATE + query).header("Authorization", bearer()))
-                    .andExpect(status().isUnprocessableContent());
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
         }
         when(service.get(any(), anyLong(), any())).thenThrow(new DataAccessResourceFailureException("PRIVATE_DB"));
         mvc.perform(get(CREATE + "/not-a-uuid").header("Authorization", bearer())).andExpect(status().isBadRequest())
@@ -189,7 +189,8 @@ class StaffInvitationMvcTest {
     void limitsBodiesAndRejectsRevocationBody() throws Exception {
         for (String path : List.of(CREATE, REDEEM)) {
             mvc.perform(post(path).header("Authorization", bearer()).contentType(MediaType.APPLICATION_JSON)
-                    .content(" ".repeat(16385))).andExpect(status().isBadRequest());
+                    .content(" ".repeat(16385))).andExpect(status().is(413))
+                    .andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
         }
         mvc.perform(post(CREATE + "/" + invitationId + "/revocations").header("Authorization", bearer())
                 .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());

@@ -1,5 +1,19 @@
-
 package es.grupo18.urbanpulse.identity.api;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
 import java.util.Arrays;
@@ -7,6 +21,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -20,17 +36,15 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
+import es.grupo18.urbanpulse.identity.dto.AccountSummaryDTO;
 import es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest;
 import es.grupo18.urbanpulse.identity.dto.UpdateMyProfileRequest;
 import es.grupo18.urbanpulse.identity.dto.UserDTO;
-import es.grupo18.urbanpulse.identity.dto.UsersPageDTO;
 import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.identity.service.UserService;
 import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
@@ -38,22 +52,10 @@ import es.grupo18.urbanpulse.shared.security.RestAccessDeniedHandler;
 import es.grupo18.urbanpulse.shared.security.RestAuthenticationEntryPoint;
 import es.grupo18.urbanpulse.shared.security.SecurityConfig;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @WebMvcTest(UserController.class)
 @Import({ SecurityConfig.class, DatabaseJwtAuthenticationConverter.class, RestAuthenticationEntryPoint.class,
         RestAccessDeniedHandler.class, ProblemDetailFactory.class })
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 class UserControllerTest {
 
     @Autowired
@@ -82,10 +84,10 @@ class UserControllerTest {
         when(limiter.acquire(anyString(), any())).thenReturn(new InMemoryRateLimiter.Decision(true, 0));
 
         citizen = new UserDTO(id, "Ciudadana", "person@example.org", true, true, Instant.now(),
-                Set.of(RoleCode.CITIZEN), List.of());
+                Set.of(RoleCode.CITIZEN));
 
         admin = new UserDTO(otherId, "Administrador", "admin@example.org", true, true, Instant.now(),
-                Set.of(RoleCode.CITIZEN, RoleCode.ADMIN), List.of());
+                Set.of(RoleCode.CITIZEN, RoleCode.ADMIN));
 
         state(RoleCode.CITIZEN);
     }
@@ -130,9 +132,9 @@ class UserControllerTest {
     @Test
     void patchMeUpdatesAuthenticatedUser() throws Exception {
         UserDTO updated = new UserDTO(id, "Nuevo Nombre", "person@example.org", true, true, Instant.now(),
-                Set.of(RoleCode.CITIZEN), List.of());
+                Set.of(RoleCode.CITIZEN));
 
-        when(userService.updateMe(eq(id), any(UpdateMyProfileRequest.class))).thenReturn(updated);
+        when(userService.updateMe(eq(id), eq(0L), any(UpdateMyProfileRequest.class))).thenReturn(updated);
 
         mvc.perform(patch("/api/v1/users/me").header("Authorization", bearer()).contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -141,7 +143,7 @@ class UserControllerTest {
                         }
                         """)).andExpect(status().isOk()).andExpect(jsonPath("$.displayName").value("Nuevo Nombre"));
 
-        verify(userService).updateMe(id, new UpdateMyProfileRequest("Nuevo Nombre"));
+        verify(userService).updateMe(id, 0, new UpdateMyProfileRequest("Nuevo Nombre"));
     }
 
     @Test
@@ -204,7 +206,7 @@ class UserControllerTest {
         state(RoleCode.CITIZEN, RoleCode.ADMIN);
 
         UserDTO inactive = new UserDTO(otherId, "Administrador", "admin@example.org", true, false, Instant.now(),
-                Set.of(RoleCode.CITIZEN, RoleCode.ADMIN), List.of());
+                Set.of(RoleCode.CITIZEN, RoleCode.ADMIN));
 
         when(userService.updateUser(eq(id), eq(0L), eq(otherId), any(AdminUpdateUserRequest.class)))
                 .thenReturn(inactive);
@@ -223,7 +225,7 @@ class UserControllerTest {
     void adminCanListUsers() throws Exception {
         state(RoleCode.CITIZEN, RoleCode.ADMIN);
 
-        UsersPageDTO page = new UsersPageDTO(List.of(admin), new PageMetadata(1, 20, 1, 1));
+        OffsetPage<AccountSummaryDTO> page = new OffsetPage<>(List.of(new AccountSummaryDTO(admin.id(), admin.displayName(), true, true, admin.roles())), new PageMetadata(1, 20, 1, 1));
 
         when(userService.getUsers(1, 20, null, null)).thenReturn(page);
 
@@ -239,7 +241,7 @@ class UserControllerTest {
     void adminCanFilterUsers() throws Exception {
         state(RoleCode.CITIZEN, RoleCode.ADMIN);
 
-        UsersPageDTO page = new UsersPageDTO(List.of(admin), new PageMetadata(2, 10, 11, 2));
+        OffsetPage<AccountSummaryDTO> page = new OffsetPage<>(List.of(new AccountSummaryDTO(admin.id(), admin.displayName(), true, true, admin.roles())), new PageMetadata(2, 10, 11, 2));
 
         when(userService.getUsers(2, 10, RoleCode.ADMIN, true)).thenReturn(page);
 
@@ -254,6 +256,7 @@ class UserControllerTest {
     @Test
     void adminListRejectsInvalidPagination() throws Exception {
         state(RoleCode.CITIZEN, RoleCode.ADMIN);
+        when(userService.getUsers(anyInt(), anyInt(), isNull(), isNull())).thenCallRealMethod();
 
         for (String[] params : List.of(new String[] { "0", "20" }, new String[] { "1", "0" },
                 new String[] { "1", "101" })) {
@@ -262,14 +265,14 @@ class UserControllerTest {
                     .header("Authorization", bearer())).andExpect(status().isBadRequest());
         }
 
-        verifyNoInteractions(userService);
+        verify(users, never()).searchUsers(any(), any(), any());
     }
 
     @Test
     void adminListAcceptsDepartmentRoleFilter() throws Exception {
         state(RoleCode.CITIZEN, RoleCode.ADMIN);
 
-        UsersPageDTO page = new UsersPageDTO(List.of(), new PageMetadata(1, 20, 0, 0));
+        OffsetPage<AccountSummaryDTO> page = new OffsetPage<>(List.of(), new PageMetadata(1, 20, 0, 0));
         when(userService.getUsers(1, 20, RoleCode.TECHNICIAN, null)).thenReturn(page);
 
         mvc.perform(get("/api/v1/users").param("role", "TECHNICIAN").header("Authorization", bearer()))
@@ -322,10 +325,10 @@ class UserControllerTest {
                     .andExpect(jsonPath("$.code").value("UNKNOWN_PROPERTY"));
         }
         verifyNoInteractions(userService);
-        when(userService.updateMe(eq(id), any())).thenReturn(citizen);
+        when(userService.updateMe(eq(id), eq(0L), any())).thenReturn(citizen);
         mvc.perform(patch("/api/v1/users/me").header("Authorization", bearer()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"displayName\":\"  " + "😀".repeat(120) + "  \"}")).andExpect(status().isOk());
-        verify(userService).updateMe(eq(id), org.mockito.ArgumentMatchers
+        verify(userService).updateMe(eq(id), eq(0L), org.mockito.ArgumentMatchers
                 .argThat(request -> request.displayName().codePointCount(0, request.displayName().length()) == 120));
     }
 
@@ -368,10 +371,11 @@ class UserControllerTest {
     }
 
     @Test
-    void rejectsOffsetOverflowBeforeCallingService() throws Exception {
+    void rejectsOffsetOverflowBeforeSearchingUsers() throws Exception {
         state(RoleCode.CITIZEN, RoleCode.ADMIN);
+        when(userService.getUsers(anyInt(), anyInt(), isNull(), isNull())).thenCallRealMethod();
         mvc.perform(get("/api/v1/users").param("page", "2147483647").param("pageSize", "100").header("Authorization",
-                bearer())).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("HTTP_ERROR"));
-        verifyNoInteractions(userService);
+                bearer())).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        verify(users, never()).searchUsers(any(), any(), any());
     }
 }

@@ -9,7 +9,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,6 +23,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -51,6 +51,8 @@ import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
 
+import static es.grupo18.urbanpulse.support.PostgresAssertions.awaitBlocked;
+import static es.grupo18.urbanpulse.support.PostgresAssertions.pid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -64,8 +66,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 @Testcontainers
+@DirtiesContext
 class AuthenticationPostgresIT {
     // Always creates a new disposable PostgreSQL. No environment-supplied database
     // URL.
@@ -87,8 +90,10 @@ class AuthenticationPostgresIT {
     RoleRepository roles;
     @Autowired
     JdbcTemplate jdbc;
-    @Autowired
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     PasswordEncoder passwords;
+    @Autowired
+    com.zaxxer.hikari.HikariDataSource pool;
     @Autowired
     JwtDecoder decoder;
     @Autowired
@@ -117,9 +122,147 @@ class AuthenticationPostgresIT {
     }
 
     @Test
+    void bcryptDoesNotKeepTheDomainPoolBusy() throws Exception {
+        String email = "concurrent-login@example.org";
+        UUID account = register(email).user().id();
+        int width = pool.getMaximumPoolSize();
+        var entered = new java.util.concurrent.CyclicBarrier(width + 1);
+        var retained = new java.util.concurrent.atomic.AtomicInteger();
+        var cpu = java.lang.management.ManagementFactory.getThreadMXBean();
+        var nanos = new java.util.concurrent.ConcurrentLinkedQueue<Long>();
+        var durations = new java.util.concurrent.ConcurrentLinkedQueue<Long>();
+        org.mockito.Mockito.doAnswer(call -> {
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.hasResource(pool)) {
+                retained.incrementAndGet();
+            }
+            entered.await(10, TimeUnit.SECONDS);
+            long start = System.nanoTime(), cpuStart = cpu.getCurrentThreadCpuTime();
+            try {
+                return call.callRealMethod();
+            } finally {
+                nanos.add(cpu.getCurrentThreadCpuTime() - cpuStart);
+                durations.add(System.nanoTime() - start);
+            }
+        }).when(passwords).matches(any(), anyString());
+        try (var workers = Executors.newFixedThreadPool(width)) {
+            for (int round = 0; round < 4; round++) {
+                var results = new java.util.ArrayList<Future<?>>();
+                for (int i = 0; i < width; i++) {
+                    int kind = i;
+                    results.add(workers.submit(() -> {
+                        if (kind < 3) {
+                            assertThat(auth.login(new LoginRequest(email, "password-123")).user().id())
+                                    .isEqualTo(account);
+                        } else {
+                            String address = kind == 3 ? email : "unknown@example.org";
+                            assertThatThrownBy(() -> auth.login(new LoginRequest(address, "wrong-password")))
+                                    .isInstanceOf(ApiException.class);
+                        }
+                    }));
+                }
+                entered.await(10, TimeUnit.SECONDS);
+                int active = pool.getHikariPoolMXBean().getActiveConnections();
+                long start = System.nanoTime();
+                assertThat(jdbc.queryForObject("select 1", Integer.class)).isOne();
+                System.out.printf("Login round=%d pool=%d active=%d otherMs=%.1f%n", round, width, active,
+                        (System.nanoTime() - start) / 1e6);
+                for (var result : results)
+                    result.get(15, TimeUnit.SECONDS);
+            }
+        }
+        var times = durations.stream().sorted().toList();
+        System.out.printf("BCrypt matches=%d held=%d meanCpuMs=%.1f p95Ms=%.1f%n", times.size(), retained.get(),
+                nanos.stream().mapToLong(value -> value.longValue()).average().orElseThrow() / 1e6,
+                times.get((int) Math.ceil(times.size() * .95) - 1) / 1e6);
+        assertThat(times).hasSize(4 * width);
+        assertThat(retained.get()).isZero();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = { "password", "active", "base", "roles" })
+    void sessionIsBasedOnTheFreshIdentityAfterComparison(String mutation) throws Exception {
+        String email = "recheck@example.org";
+        UUID id = register(email).user().id();
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            boolean valid = (boolean) call.callRealMethod();
+            entered.countDown();
+            assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+            return valid;
+        }).when(passwords).matches(any(), anyString());
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var session = executor.submit(() -> auth.login(new LoginRequest(email, "password-123")));
+            try {
+                assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+                switch (mutation) {
+                case "password" -> jdbc.update(
+                        "update users set password_hash=?,token_version=token_version+1 where id=?",
+                        passwords.encode("replacement"), id);
+                case "active" -> jdbc.update("update users set active=false where id=?", id);
+                case "base" -> jdbc.update("delete from user_roles where user_id=?", id);
+                case "roles" -> jdbc.update("insert into user_roles values (?, 'OPERATOR')", id);
+                default -> throw new AssertionError(mutation);
+                }
+            } finally {
+                release.countDown();
+            }
+            if (mutation.equals("roles")) {
+                assertThat(session.get(10, TimeUnit.SECONDS).user().roles()).containsExactlyInAnyOrder(RoleCode.CITIZEN,
+                        RoleCode.OPERATOR);
+            } else {
+                assertThatThrownBy(() -> session.get(10, TimeUnit.SECONDS)).rootCause().isInstanceOfSatisfying(
+                        ApiException.class, ex -> assertThat(ex.status().value()).isEqualTo(401));
+            }
+        }
+    }
+
+    @Test
+    void missingBaseRoleNeverIssuesATokenNorRepairsAnAccount() throws Exception {
+        UUID id = register("roles@example.org").user().id();
+        jdbc.update("delete from user_roles where user_id=?", id);
+        for (int count = 0; count <= 1; count++) {
+            if (count == 1)
+                jdbc.update("insert into user_roles values (?, 'ADMIN')", id);
+            mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"email\":\"roles@example.org\",\"password\":\"password-123\"}"))
+                    .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                    .andExpect(jsonPath("$.accessToken").doesNotExist());
+            assertThat(jdbc.queryForObject("select count(*) from user_roles where user_id=?", Integer.class, id))
+                    .isEqualTo(count);
+        }
+    }
+
+    @Test
+    void newSecretsUseCodePointsAndBytesWhileOldShortSecretsStillAuthenticate() throws Exception {
+        String emoji = "🚆";
+        String shortSecret = emoji.repeat(4);
+        String email = "unicode@example.org";
+        for (String password : List.of(shortSecret, emoji.repeat(7), emoji.repeat(18) + "a")) {
+            mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+                    {"displayName":"Persona","email":"unicode@example.org","password":"%s"}
+                    """.formatted(password))).andExpect(status().is(422));
+        }
+        assertThat(users.findByEmail(email)).isEmpty();
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+                {"displayName":"Persona","email":"unicode@example.org","password":"%s"}
+                """.formatted(emoji.repeat(8)))).andExpect(status().isCreated());
+        jdbc.update("update users set password_hash=? where email=?", passwords.encode(shortSecret), email);
+        TokenDTO old = auth.login(new LoginRequest(email, shortSecret));
+        for (String next : List.of(emoji.repeat(7), emoji.repeat(18) + "a", emoji.repeat(18))) {
+            mvc.perform(post("/api/v1/users/me/password-changes").header("Authorization", "Bearer " + old.accessToken())
+                    .contentType(MediaType.APPLICATION_JSON).content("""
+                            {"currentPassword":"%s","newPassword":"%s"}
+                            """.formatted(shortSecret, next))).andExpect(status().is(next.length() == 36 ? 204 : 422));
+        }
+        assertThat(auth.login(new LoginRequest(email, emoji.repeat(18))).user().id()).isEqualTo(old.user().id());
+        assertThat(users.findById(old.user().id()).orElseThrow().getTokenVersion()).isOne();
+    }
+
+    @Test
     void flywaySchemaValidatesAndPersistsV7DefaultsAndCompositeRoles() {
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(4);
+                .isEqualTo(PostgisDePruebas.MIGRACIONES.size());
         assertThat(roles.findAll()).hasSize(6);
         assertThat(jdbc.queryForObject(
                 "select count(*) from information_schema.columns where table_name='roles' and column_name='scope'",
@@ -210,10 +353,11 @@ class AuthenticationPostgresIT {
         UUID id = token.user().id();
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        CountDownLatch started = new CountDownLatch(2);
+        var blocker = new java.util.concurrent.atomic.AtomicInteger();
         try (var executor = Executors.newFixedThreadPool(3)) {
             Future<?> holder = executor.submit(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
-                users.findForPasswordChange(id).orElseThrow();
+                users.findForUpdate(id).orElseThrow();
+                blocker.set(pid(jdbc));
                 locked.countDown();
                 try {
                     if (!release.await(10, TimeUnit.SECONDS))
@@ -225,7 +369,6 @@ class AuthenticationPostgresIT {
             }));
             assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
             Callable<Integer> change = () -> {
-                started.countDown();
                 try {
                     auth.changePassword(id, 0, new ChangePasswordRequest("password-123", "password-456"));
                     return 204;
@@ -236,9 +379,7 @@ class AuthenticationPostgresIT {
             Future<Integer> first = executor.submit(change);
             Future<Integer> second = executor.submit(change);
             try {
-                assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
-                assertThatThrownBy(() -> first.get(150, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-                assertThatThrownBy(() -> second.get(150, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                awaitBlocked(jdbc, blocker.get(), first, second);
             } finally {
                 release.countDown();
             }

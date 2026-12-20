@@ -1,10 +1,10 @@
 package es.grupo18.urbanpulse.auth.api;
 
+import java.net.URI;
+
 import jakarta.validation.Valid;
 
-import lombok.RequiredArgsConstructor;
-
-import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -22,6 +22,8 @@ import es.grupo18.urbanpulse.auth.service.AuthService;
 import es.grupo18.urbanpulse.auth.service.EmailVerificationService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
+
+import lombok.RequiredArgsConstructor;
 
 /**
  * Controlador REST encargado de gestionar la autenticación y verificación del correo electrónico de los usuarios.
@@ -46,7 +48,7 @@ public class AuthController {
      * @throws ApiException si el usuario no está autorizado o el código de verificación no es válido
      *
      */
-    @PostMapping("/auth/email-verifications/confirm")
+    @PostMapping(value = "/auth/email-verifications/confirm", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> confirmEmail(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody ConfirmEmailRequest request) {
 
@@ -78,11 +80,13 @@ public class AuthController {
      * correo.
      *
      * @param request datos necesarios para registrar al nuevo usuario
-     * @return respuesta HTTP 201 con el JWT y los datos públicos del usuario
+     * @return 201 con Location de la cuenta creada, JWT e identidad de sesión
      */
-    @PostMapping("/auth/register")
+    @PostMapping(value = "/auth/register", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<TokenDTO> register(@Valid @RequestBody RegisterRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(auth.register(request));
+        var result = auth.register(request);
+        return ResponseEntity.created(URI.create("/api/v1/users/" + result.user().id())).body(result);
     }
 
     /**
@@ -92,7 +96,8 @@ public class AuthController {
      * @param request credenciales de inicio de sesión
      * @return respuesta con el JWT y los datos públicos del usuario autenticado
      */
-    @PostMapping("/auth/login")
+    @PostMapping(value = "/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public TokenDTO login(@Valid @RequestBody LoginRequest request) {
         return auth.login(request);
     }
@@ -105,7 +110,7 @@ public class AuthController {
      * @param request contraseña actual y nueva contraseña del usuario
      * @return respuesta HTTP 204 sin contenido
      */
-    @PostMapping("/users/me/password-changes")
+    @PostMapping(value = "/users/me/password-changes", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> changePassword(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody ChangePasswordRequest request) {
 

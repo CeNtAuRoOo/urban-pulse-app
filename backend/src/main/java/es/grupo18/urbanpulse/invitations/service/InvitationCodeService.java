@@ -49,7 +49,7 @@ public class InvitationCodeService {
         key = new SecretKeySpec(bytes, "HmacSHA256");
     }
 
-    /** @return código aleatorio Base64URL de 43 caracteres sin padding */
+    /** {@return código aleatorio Base64URL de 43 caracteres sin padding} */
     public String generate() {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);

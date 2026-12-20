@@ -7,8 +7,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import lombok.RequiredArgsConstructor;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -17,6 +15,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.ratelimit.RateLimitProperties;
+import es.grupo18.urbanpulse.shared.web.JsonBodyLimits;
+
+import lombok.RequiredArgsConstructor;
 
 /**
  * Cuotas de verificación después de validar JWT y antes del controlador/HMAC/bloqueos. Se consume IP, luego usuario (en
@@ -40,7 +41,7 @@ public class EmailVerificationRateLimitFilter extends OncePerRequestFilter {
      */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        String path = JsonBodyLimits.path(request);
         return !"POST".equals(request.getMethod()) || (!path.equals("/api/v1/auth/email-verifications/confirm")
                 && !path.equals("/api/v1/auth/email-verifications/resend"));
     }
@@ -63,7 +64,7 @@ public class EmailVerificationRateLimitFilter extends OncePerRequestFilter {
         if (authentication instanceof JwtAuthenticationToken jwt) {
             String user = jwt.getName();
             String ip = request.getRemoteAddr();
-            boolean confirm = request.getRequestURI().endsWith("/confirm");
+            boolean confirm = JsonBodyLimits.path(request).endsWith("/confirm");
             boolean allowed = confirm
                     ? consume("confirm-ip:" + ip, limits.confirmIp(), request, response)
                             && consume("confirm-user:" + user, limits.confirmUser(), request, response)

@@ -115,8 +115,8 @@ public class DatabaseJwtAuthenticationConverter implements Converter<Jwt, Abstra
                 authorities.add(new SimpleGrantedAuthority(EMAIL_VERIFIED));
             }
 
-            // TODO ADR-009: resource ownership and departmental authorization in their own tags.
-
+            // Los servicios comprueban titularidad, coordinación y trabajo vigente sobre el recurso
+            // mediante IncidentAccess y ReportAccess. Estos permisos no son autoridades globales.
             return new JwtAuthenticationToken(jwt, authorities, id.toString());
         }
 

@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -41,8 +42,9 @@ import es.grupo18.urbanpulse.support.PostgisDePruebas;
 /** Comprueba la delegación del historial con la identidad y los permisos reales del backend. */
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(locations = "classpath:auth-test.properties", properties = "AUDIT_SERVICE_KEY=internal-test-technical-key-at-least-32")
+@TestPropertySource(locations = "classpath:application-test.properties", properties = "AUDIT_SERVICE_KEY=internal-test-technical-key-at-least-32")
 @Testcontainers
+@DirtiesContext
 class AuditAccessPostgresIT {
     static final String KEY = "internal-test-technical-key-at-least-32", BASE = "/internal/v1/audit-access";
     @Container static final PostgreSQLContainer POSTGRES = PostgisDePruebas.nuevo();
@@ -61,6 +63,15 @@ class AuditAccessPostgresIT {
     @Autowired MunicipalOrganization organization;
     @Autowired DepartmentMembershipService memberships;
     @Autowired UserService users;
+
+    @Test void actuatorExposesOnlyProbeStatusWithoutServiceCredentials() throws Exception {
+        for (String probe : java.util.List.of("liveness", "readiness")) {
+            mvc.perform(get("/actuator/health/" + probe)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("UP"))
+                    .andExpect(jsonPath("$.components").doesNotExist());
+        }
+        mvc.perform(get(BASE + "/health")).andExpect(status().isForbidden());
+    }
 
     @Test void technicalIdentityIsIndependentOfUserBearerAndPublicApiStaysUsable() throws Exception {
         var user = account("ADMIN");
@@ -142,8 +153,8 @@ class AuditAccessPostgresIT {
         var report = create(owner);
         var unit = route(admin, report);
         var manager = new WorkService.Scope(admin.user().id(), 0, report.incidentId());
-        memberships.assign(technician.user().id(), unit, RoleCode.TECHNICIAN);
-        memberships.assign(owner.user().id(), unit, RoleCode.TECHNICIAN);
+        memberships.assign(null, technician.user().id(), unit, RoleCode.TECHNICIAN);
+        memberships.assign(null, owner.user().id(), unit, RoleCode.TECHNICIAN);
         history(technician, report.reportId()).andExpect(status().isNotFound());
         var first = work.assign(manager, new WorkRequest(3, null, technician.user().id(), null, null, "Inspección"));
         assertTechnicalContext(technician, report);
@@ -178,8 +189,8 @@ class AuditAccessPostgresIT {
         var org = new MunicipalOrganization.Scope(admin.user().id(), 0, unit);
         var team = organization.create(org, new CreateDepartmentRequest("Guardia", "BG", null, true));
         var member = organization.join(org, team.id(),
-                memberships.assign(technician.user().id(), unit, RoleCode.TECHNICIAN).getId());
-        organization.join(org, team.id(), memberships.assign(operator.user().id(), unit, RoleCode.TECHNICIAN).getId());
+                memberships.assign(null, technician.user().id(), unit, RoleCode.TECHNICIAN).getId());
+        organization.join(org, team.id(), memberships.assign(null, operator.user().id(), unit, RoleCode.TECHNICIAN).getId());
         var manager = new WorkService.Scope(admin.user().id(), 0, report.incidentId());
         var job = work.assign(manager, new WorkRequest(3, null, null, team.id(), null, "Inspección del equipo"));
         assertTechnicalContext(technician, report);
@@ -250,4 +261,73 @@ class AuditAccessPostgresIT {
     }
     private ReportDTO create(TokenDTO user) { return reports.create(user.user().id(), 0, new CreateReportRequest("Bache grande", "Pavimento deteriorado", new CoordinatesDTO(36.7, -4.4, null), null)); }
     private String bearer(TokenDTO token) { return "Bearer " + token.accessToken(); }
+
+    @Test
+    void historyContextIncludesAllDistinctDestinationsOrFailsClosed() throws Exception {
+        var owner = account(null);
+        var report = create(owner);
+        jdbc.update("update reports set status='VALIDATED', version=version+1 where id=?", report.reportId());
+        var category = jdbc.queryForObject("insert into categories(name) values (?) returning id", UUID.class,
+                "Contexto " + UUID.randomUUID());
+        var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        var empty = history(owner, report.reportId()).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(mapper.readTree(empty.getContentAsByteArray()).at("/history/departmentNames").size()).isZero();
+        int previous = 0;
+        for (int targets : new int[] {410, 1_000, 1_001}) {
+            jdbc.update("""
+                    with destinations as (
+                        insert into departments(name,code)
+                        select lpad(i::text,4,'0') || repeat('🚦"\\',38) || 'íá', 'XC_' || i
+                        from generate_series(?,?) i returning id
+                    )
+                    insert into department_referrals
+                        (id,incident_id,to_department_id,referred_by_user_id,category_id,reason,referred_at)
+                    select uuidv7(), r.incident_id, d.id, r.reporter_user_id, ?, 'Derivación de prueba', r.associated_at
+                    from destinations d cross join reports r cross join generate_series(1,2)
+                    where r.id=?
+                    """, previous + 1, targets, category, report.reportId());
+            previous = targets;
+            var result = history(owner, report.reportId());
+            if (targets <= 1_000) {
+                var bytes = result.andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+                assertThat(bytes.length).isBetween(65_537, 1_572_864);
+                var names = mapper.readTree(bytes).at("/history/departmentNames");
+                assertThat(names.size()).isEqualTo(targets);
+                names.forEach(value -> assertThat(value.asString().codePoints().count()).isEqualTo(120));
+            } else {
+                result.andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+                        .andExpect(jsonPath("$.history").doesNotExist());
+            }
+        }
+    }
+
+    @Test
+    void onlyAuthenticatedTechnicalRequestsCanPropagateAnHttpRequestId() throws Exception {
+        String header = "X-UrbanPulse-Request-Id", incoming = UUID.randomUUID().toString();
+        mvc.perform(get(BASE + "/me").header(header, incoming).header("X-UrbanPulse-Service-Key", KEY))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.requestId").value(incoming));
+        for (var call : java.util.List.of(get(BASE + "/me").header(header, incoming),
+                get(BASE + "/me").header(header, incoming, incoming).header("X-UrbanPulse-Service-Key", KEY),
+                get("/api/v1/users/me").header(header, incoming))) {
+            mvc.perform(call).andExpect(jsonPath("$.requestId").exists())
+                    .andExpect(jsonPath("$.requestId").value(org.hamcrest.Matchers.not(incoming)));
+        }
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(BASE + "/me")
+                .header("Origin", "http://localhost:8888").header("Access-Control-Request-Method", "GET"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    void canonicalIdIsCheckedAfterBothCredentials() throws Exception {
+        var admin = account("ADMIN");
+        var id = create(admin).reportId();
+        String shortPath = BASE + "/reports/1-1-1-1-1/history-context";
+        mvc.perform(get(shortPath).header("Authorization", bearer(admin))).andExpect(status().isForbidden());
+        mvc.perform(get(shortPath).header("X-UrbanPulse-Service-Key", KEY)).andExpect(status().isUnauthorized());
+        mvc.perform(get(shortPath).header("X-UrbanPulse-Service-Key", KEY).header("Authorization", bearer(admin)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        mvc.perform(get(BASE + "/reports/" + id.toString().toUpperCase(java.util.Locale.ROOT) + "/history-context")
+                .header("X-UrbanPulse-Service-Key", KEY).header("Authorization", bearer(admin))).andExpect(status().isOk());
+        history(admin, UUID.randomUUID()).andExpect(status().isNotFound());
+    }
 }

@@ -8,7 +8,9 @@ import org.springframework.http.HttpStatus;
  */
 public class ApiException extends RuntimeException {
 
+    /** Estado de la respuesta HTTP sin detalles internos de la causa. */
     private final HttpStatus status;
+    /** Código de problema estable para consumidores. */
     private final String code;
 
     /**

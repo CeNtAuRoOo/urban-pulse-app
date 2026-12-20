@@ -1,12 +1,14 @@
 package es.grupo18.urbanpulse.processing.repository;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import es.grupo18.urbanpulse.processing.model.ReportReview;
 
@@ -16,14 +18,23 @@ import es.grupo18.urbanpulse.processing.model.ReportReview;
 public interface ReportReviewRepository extends JpaRepository<ReportReview, UUID> {
 
     /**
-     * Devuelve página SQL con responsable, sin N+1.
+     * Recupera las revisiones del reporte a partir de la última revisión entregada.
      *
-     * @param reportId padre autorizado
-     * @param page     paginación y orden temporal estable
-     * @return página SQL con responsable, sin N+1
+     * @param parent identificador del recurso ya autorizado
+     * @param at última fecha entregada o null al inicio
+     * @param id identificador de desempate
+     * @param limit tamaño solicitado más uno
+     * @return hechos en orden descendente con sus relaciones de lectura
      */
     @EntityGraph(attributePaths = { "reviewedBy" })
-    Page<ReportReview> findByReport_Id(UUID reportId, Pageable page);
+    @Query("""
+            select item from ReportReview item
+            where item.report.id = :parent
+              and (cast(:at as Instant) is null or
+                   (item.reviewedAt <= :at and (item.reviewedAt < :at or item.id < :id)))
+            order by item.reviewedAt desc, item.id desc
+            """)
+    List<ReportReview> history(UUID parent, Instant at, UUID id, Limit limit);
 
     /**
      * Devuelve recurso de ese padre, nunca de otro.

@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.identity.model;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.HashSet;
@@ -14,7 +15,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
-import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.PostUpdate;
 import jakarta.persistence.Table;
@@ -122,12 +122,14 @@ public class User {
      * @param displayName  nombre público del usuario
      * @param email        correo electrónico del usuario
      * @param passwordHash hash de la contraseña del usuario
+     * @param at lectura del reloj de negocio en el alta
      * @throws ApiException si el nombre normalizado no es válido
      */
-    public User(String displayName, String email, String passwordHash) {
+    public User(String displayName, String email, String passwordHash, Instant at) {
         this.displayName = DisplayNames.requireValid(displayName);
         this.email = normalizeEmail(email);
         this.passwordHash = passwordHash;
+        createdAt = updatedAt = BusinessTime.after(at);
     }
 
     /**
@@ -137,7 +139,7 @@ public class User {
      * @return correo normalizado, o null si el argumento es null
      */
     public static String normalizeEmail(String email) {
-        return email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+        return email == null ? null : BusinessText.trim(email).toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -169,15 +171,6 @@ public class User {
      */
     public void verifyEmail() {
         emailVerified = true;
-    }
-
-    /**
-     * Establece las fechas de creación y última modificación antes de persistir el usuario por primera vez. Este método
-     * es invocado automáticamente por JPA.
-     */
-    @PrePersist
-    void created() {
-        createdAt = updatedAt = Instant.now();
     }
 
     /**

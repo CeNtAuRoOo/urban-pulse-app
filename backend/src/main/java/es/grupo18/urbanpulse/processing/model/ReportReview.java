@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.processing.model;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -98,7 +99,7 @@ public class ReportReview {
         case REQUEST_INFORMATION -> ReportStatus.AWAITING_INFORMATION;
         };
         this.reason = decision == ReviewDecision.VALIDATE && reason == null ? null
-                : Report.normalizeText(reason, 3, 2000);
+                : BusinessText.required(reason, 3, 2000);
         this.reviewedAt = Objects.requireNonNull(reviewedAt);
     }
 }

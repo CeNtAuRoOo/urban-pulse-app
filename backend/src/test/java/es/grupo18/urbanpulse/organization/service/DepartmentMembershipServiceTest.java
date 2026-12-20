@@ -92,16 +92,20 @@ class DepartmentMembershipServiceTest {
         when(user.isActive()).thenReturn(true);
         when(user.isEmailVerified()).thenReturn(true);
         when(department.isActive()).thenReturn(true);
-        when(role.getCode()).thenReturn(RoleCode.TECHNICIAN);
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
+        when(users.findForUpdate(userId)).thenReturn(Optional.of(user));
         when(departments.findForUpdate(departmentId)).thenReturn(Optional.of(department));
+        when(role.getCode()).thenReturn(RoleCode.TECHNICIAN);
+        when(user.getId()).thenReturn(userId);
+        when(department.getId()).thenReturn(departmentId);
+        when(user.getCreatedAt()).thenReturn(java.time.Instant.EPOCH);
+        when(department.getCreatedAt()).thenReturn(java.time.Instant.EPOCH);
         when(roles.findById(RoleCode.TECHNICIAN)).thenReturn(Optional.of(role));
         when(memberships.existsByUserIdAndDepartmentIdAndRoleCodeAndLeftAtIsNull(userId, departmentId,
                 RoleCode.TECHNICIAN)).thenReturn(false);
         when(memberships.saveAndFlush(any(DepartmentMembership.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        DepartmentMembership result = service.assign(userId, departmentId, RoleCode.TECHNICIAN);
+        DepartmentMembership result = service.assign(null, userId, departmentId, RoleCode.TECHNICIAN);
 
         assertNotNull(result);
         assertEquals(RoleCode.TECHNICIAN, result.getRole().getCode());
@@ -113,7 +117,7 @@ class DepartmentMembershipServiceTest {
      */
     @Test
     void assignRejectsGlobalRole() {
-        assertThrows(ApiException.class, () -> service.assign(userId, departmentId, RoleCode.ADMIN));
+        assertThrows(ApiException.class, () -> service.assign(null, userId, departmentId, RoleCode.ADMIN));
 
         verify(users, never()).findById(any());
         verify(memberships, never()).saveAndFlush(any());
@@ -125,9 +129,9 @@ class DepartmentMembershipServiceTest {
     @Test
     void assignRejectsInactiveUser() {
         when(user.isActive()).thenReturn(false);
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
+        when(users.findForUpdate(userId)).thenReturn(Optional.of(user));
 
-        assertThrows(ApiException.class, () -> service.assign(userId, departmentId, RoleCode.TECHNICIAN));
+        assertThrows(ApiException.class, () -> service.assign(null, userId, departmentId, RoleCode.TECHNICIAN));
 
         verify(departments, never()).findForUpdate(any());
         verify(memberships, never()).saveAndFlush(any());
@@ -141,10 +145,10 @@ class DepartmentMembershipServiceTest {
         when(user.isActive()).thenReturn(true);
         when(user.isEmailVerified()).thenReturn(true);
         when(department.isActive()).thenReturn(false);
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
+        when(users.findForUpdate(userId)).thenReturn(Optional.of(user));
         when(departments.findForUpdate(departmentId)).thenReturn(Optional.of(department));
 
-        assertThrows(ApiException.class, () -> service.assign(userId, departmentId, RoleCode.TECHNICIAN));
+        assertThrows(ApiException.class, () -> service.assign(null, userId, departmentId, RoleCode.TECHNICIAN));
 
         verify(memberships, never()).saveAndFlush(any());
     }
@@ -157,13 +161,18 @@ class DepartmentMembershipServiceTest {
         when(user.isActive()).thenReturn(true);
         when(user.isEmailVerified()).thenReturn(true);
         when(department.isActive()).thenReturn(true);
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
+        when(users.findForUpdate(userId)).thenReturn(Optional.of(user));
         when(departments.findForUpdate(departmentId)).thenReturn(Optional.of(department));
+        when(role.getCode()).thenReturn(RoleCode.TECHNICIAN);
+        when(user.getId()).thenReturn(userId);
+        when(department.getId()).thenReturn(departmentId);
+        when(user.getCreatedAt()).thenReturn(java.time.Instant.EPOCH);
+        when(department.getCreatedAt()).thenReturn(java.time.Instant.EPOCH);
         when(roles.findById(RoleCode.TECHNICIAN)).thenReturn(Optional.of(role));
         when(memberships.existsByUserIdAndDepartmentIdAndRoleCodeAndLeftAtIsNull(userId, departmentId,
                 RoleCode.TECHNICIAN)).thenReturn(true);
 
-        assertThrows(ApiException.class, () -> service.assign(userId, departmentId, RoleCode.TECHNICIAN));
+        assertThrows(ApiException.class, () -> service.assign(null, userId, departmentId, RoleCode.TECHNICIAN));
 
         verify(memberships, never()).saveAndFlush(any());
     }
@@ -177,9 +186,13 @@ class DepartmentMembershipServiceTest {
         when(user.isActive()).thenReturn(true);
         when(user.isEmailVerified()).thenReturn(true);
         when(department.isActive()).thenReturn(true);
-        when(role.getCode()).thenReturn(RoleCode.TECHNICIAN);
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
+        when(users.findForUpdate(userId)).thenReturn(Optional.of(user));
         when(departments.findForUpdate(departmentId)).thenReturn(Optional.of(department));
+        when(role.getCode()).thenReturn(RoleCode.TECHNICIAN);
+        when(user.getId()).thenReturn(userId);
+        when(department.getId()).thenReturn(departmentId);
+        when(user.getCreatedAt()).thenReturn(java.time.Instant.EPOCH);
+        when(department.getCreatedAt()).thenReturn(java.time.Instant.EPOCH);
         when(roles.findById(RoleCode.TECHNICIAN)).thenReturn(Optional.of(role));
         when(memberships.existsByUserIdAndDepartmentIdAndRoleCodeAndLeftAtIsNull(userId, departmentId,
                 RoleCode.TECHNICIAN)).thenReturn(false);
@@ -191,7 +204,7 @@ class DepartmentMembershipServiceTest {
                 .thenThrow(new DataIntegrityViolationException("Duplicated membership", violation));
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.assign(userId, departmentId, RoleCode.TECHNICIAN));
+                () -> service.assign(null, userId, departmentId, RoleCode.TECHNICIAN));
 
         assertEquals("DEPARTMENT_MEMBERSHIP_DUPLICATE", exception.code());
     }
@@ -202,17 +215,17 @@ class DepartmentMembershipServiceTest {
      */
     @Test
     void assignThrowsWhenUserDoesNotExist() {
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.empty());
+        when(users.findForUpdate(userId)).thenReturn(Optional.empty());
 
-        assertThrows(EntityNotFoundException.class, () -> service.assign(userId, departmentId, RoleCode.TECHNICIAN));
+        assertThrows(EntityNotFoundException.class, () -> service.assign(null, userId, departmentId, RoleCode.TECHNICIAN));
     }
 
     @Test
     void assignRejectsUnverifiedUserBeforeLockingDepartment() {
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
+        when(users.findForUpdate(userId)).thenReturn(Optional.of(user));
         when(user.isActive()).thenReturn(true);
         ApiException ex = assertThrows(ApiException.class,
-                () -> service.assign(userId, departmentId, RoleCode.TECHNICIAN));
+                () -> service.assign(null, userId, departmentId, RoleCode.TECHNICIAN));
         assertEquals("USER_EMAIL_NOT_VERIFIED", ex.code());
         verify(departments, never()).findForUpdate(any());
         verify(memberships, never()).saveAndFlush(any());

@@ -1,30 +1,38 @@
 package es.grupo18.urbanpulse.maps.integration;
 
-import java.time.Duration;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.maps.dto.MapFeatureDTO;
+import es.grupo18.urbanpulse.maps.repository.MapExperiment;
 import es.grupo18.urbanpulse.maps.repository.MapIncidentRepository;
 import es.grupo18.urbanpulse.maps.service.MapQuery;
 import es.grupo18.urbanpulse.maps.service.MapQueryService;
@@ -33,18 +41,14 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.mail.EmailSender;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
 
-import tools.jackson.databind.json.JsonMapper;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assertions.assertTimeout;
-
 /**
  * Comprueba la visibilidad, los límites y la reutilización de celdas en PostgreSQL desechable.
  */
 @SpringBootTest
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 @Testcontainers
+@DirtiesContext
+@Timeout(value = 20, unit = java.util.concurrent.TimeUnit.MINUTES)
 class MapPerformancePostgresIT {
     @Container
     static final PostgreSQLContainer POSTGRES = PostgisDePruebas.nuevo();
@@ -56,7 +60,7 @@ class MapPerformancePostgresIT {
         r.add("spring.datasource.password", POSTGRES::getPassword);
     }
 
-    @Autowired
+    @MockitoSpyBean
     MapIncidentRepository repository;
     @Autowired
     JdbcTemplate jdbc;
@@ -123,7 +127,8 @@ class MapPerformancePostgresIT {
         persistCases("true");
         analyze();
 
-        var result = assertTimeout(Duration.ofSeconds(5), () -> maps.find(reader, 0, PROVINCE));
+        experiment("coast-1000");
+        var result = maps.find(reader, 0, PROVINCE);
         assertThat(result.count()).isEqualTo(1);
         assertThat(result.totalIncidents()).isEqualTo(1000);
         assertThat(result.items().getFirst().coordinates()).isEqualTo(publicPoint);
@@ -195,6 +200,7 @@ class MapPerformancePostgresIT {
                 .isEqualTo(jdbc.queryForObject("select count(*) from map_cases c join diagnostic_seed d using(id) "
                         + "where d.g%3<>0 and map_in_malaga_v1(latitude,longitude)", Long.class));
         assertThat(maps.find(operator, 0, PROVINCE).totalIncidents()).isEqualTo(size * 90L / 100);
+        experiment("mixed-" + size);
         assertServiceProjection(PROVINCE);
         assertServiceProjection(CITY);
         assertServiceProjection(new MapQuery(36, -6, 38, -3, 8, IncidentStatus.PENDING, category));
@@ -213,9 +219,12 @@ class MapPerformancePostgresIT {
         assertThat(publicCalls(PROVINCE)).isEqualTo(cells);
     }
 
+    private record TechnicalMarker(UUID user, UUID incident) {
+    }
+
     /** Mide el predicado de elegibilidad con 10 000 expedientes y 1 000 trabajos en la misma celda. */
     @Test
-    void technicalMarkersShareThePublicClusterWithoutDoubleCounting() {
+    void technicalMarkersShareThePublicClusterWithoutDoubleCounting() throws Exception {
         UUID unit = jdbc.queryForObject(
                 "insert into departments(name,code) values('Unidad cartográfica','MC-TEC') returning id", UUID.class);
         UUID episode = jdbc.queryForObject("""
@@ -249,12 +258,35 @@ class MapPerformancePostgresIT {
                 unit, operator, episode, team);
         analyze();
         jdbc.execute("analyze assignments");
-        var plan = jdbc.queryForList("""
-                explain (analyze,buffers) select incident_id from active_work_technicians where user_id=?
-                """, String.class, reader);
-        assertThat(plan).anyMatch(line -> line.contains("actual") && line.contains("rows=1000"));
-        // PostgreSQL elige los índices según la distribución. El plan de esta prueba solo contiene datos sintéticos.
-        System.out.println("Plan de elegibilidad sintético: " + String.join("\n", plan));
+        var second = account(false);
+        UUID secondEpisode = jdbc.queryForObject("""
+                insert into department_memberships(id,user_id,department_id,role_code,joined_at)
+                values(uuidv7(),?,?,'TECHNICIAN',now()) returning id
+                """, UUID.class, second, unit);
+        jdbc.update("""
+                insert into team_memberships(team_id,department_id,department_membership_id,joined_at,joined_by)
+                values(?,?,?,now(),?)
+                """, team, unit, secondEpisode, operator);
+        var expected = new java.util.HashSet<TechnicalMarker>();
+        var incidents = jdbc.queryForList("select id from incidents where status='WORK_ASSIGNED' order by id", UUID.class);
+        assertThat(incidents).hasSize(1_000);
+        for (int i = 0; i < incidents.size(); i++) {
+            expected.add(new TechnicalMarker(reader, incidents.get(i)));
+            // La numeración SQL empieza por uno. Los trabajos impares se han asignado al equipo.
+            if (i % 2 == 0) expected.add(new TechnicalMarker(second, incidents.get(i)));
+        }
+        var actual = jdbc.query("select user_id,incident_id from active_work_technicians",
+                (r, n) -> new TechnicalMarker(r.getObject(1, UUID.class), r.getObject(2, UUID.class)));
+        assertThat(actual).hasSize(1_500).doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(expected);
+        for (var user : List.of(reader, second)) {
+            var plan = jdbc.queryForObject("""
+                    explain (analyze, buffers, format json) select incident_id from active_work_technicians where user_id=?
+                    """, String.class, user);
+            var root = json.readTree(plan).get(0).get("Plan");
+            assertThat(root.get("Actual Rows").asInt()).isEqualTo(user.equals(reader) ? 1_000 : 500);
+            System.out.printf("MAP_ELIGIBLE rows=%d blocks=%d%n", root.get("Actual Rows").asInt(),
+                    root.get("Shared Hit Blocks").asInt());
+        }
         assertThat(maps.find(reader, 0, PROVINCE).totalIncidents()).isEqualTo(10000);
         var filtered = new MapQuery(36, -6, 38, -3, 8, IncidentStatus.WORK_ASSIGNED, category);
         assertThat(maps.find(reader, 0, filtered).totalIncidents()).isEqualTo(1000);
@@ -275,15 +307,27 @@ class MapPerformancePostgresIT {
         });
     }
 
-    private void assertServiceProjection(MapQuery input) {
+    private void assertServiceProjection(MapQuery input) throws Exception {
         var rows = repository.find(input, new Access(reader, false));
+        org.mockito.Mockito.clearInvocations(repository);
         if (rows.size() > MapIncidentRepository.MAX_FEATURES) {
             assertThatThrownBy(() -> maps.find(reader, 0, input)).isInstanceOfSatisfying(ApiException.class,
                     e -> assertThat(e.code()).isEqualTo("MAP_RESULT_LIMIT"));
         } else {
-            var dto = assertTimeout(Duration.ofSeconds(5), () -> maps.find(reader, 0, input));
+            var dto = maps.find(reader, 0, input);
             assertThat(dto.count()).isEqualTo(rows.size());
+            assertThat(json.writeValueAsBytes(dto).length).isLessThan(1_048_576);
             assertThat(dto.totalIncidents()).isEqualTo(rows.stream().mapToLong(row -> row.incidentCount()).sum());
+        }
+        org.mockito.Mockito.verify(repository).find(input, new Access(reader, false));
+        org.mockito.Mockito.verifyNoMoreInteractions(repository);
+    }
+
+    private void experiment(String name) throws Exception {
+        int samples = Integer.getInteger("urbanpulse.map.samples", 0);
+        if (samples > 0) {
+            new MapExperiment(jdbc, transactions, json, maps).compare(POSTGRES, name,
+                    PROVINCE, reader, operator, samples);
         }
     }
 
@@ -311,9 +355,12 @@ class MapPerformancePostgresIT {
     }
 
     private void persistCases(String validated) {
-        jdbc.update("insert into incidents(id,latitude,longitude,status,category_id,created_at,updated_at) "
+        // La importación masiva usa la conexión de preparación, separada del pool HTTP.
+        var fixture = new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
+                POSTGRES.getPassword()));
+        fixture.update("insert into incidents(id,latitude,longitude,status,category_id,created_at,updated_at) "
                 + "select id,latitude,longitude,'PENDING',category_id,created_at,updated_at from map_cases");
-        jdbc.update(
+        fixture.update(
                 """
                         insert into reports(id,incident_id,reporter_user_id,title,description,latitude,longitude,status,
                                             created_at,associated_at,updated_at)
