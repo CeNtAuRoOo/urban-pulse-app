@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { Body, Button, DataList, Details, Field, Heading, PageHeading, Pager, Panel, QueryState, Row, Stack, date, styles } from "../components/ui";
+import { Body, Button, CursorPager, DataList, Details, Field, Heading, PageHeading, Panel, QueryState, Row, Stack, date, styles } from "../components/ui";
 import { colors, displayFont } from "../design/tokens";
-import { useResource } from "../services/hooks";
-import type { Page } from "../types/api";
+import { useCursorList, useResource } from "../services/hooks";
+import { auditDates, auditRangeError } from "../services/audit-dates";
 import type { AuditEvent, Statistics } from "../types/audit";
 
 const fields = {
@@ -27,7 +27,8 @@ function FilterForm({ initial, apply }: { initial: Filters; apply: (next: Filter
           new Date(value).toISOString().slice(0, 10) !== value)) issues[key] = "Usa una fecha válida: AAAA-MM-DD.";
       next[key] = key === "action" ? value.toUpperCase() : value.toLowerCase();
     }
-    if (next.fromDate && next.toDate && next.fromDate > next.toDate) issues.toDate = "El final debe ser igual o posterior al inicio.";
+    const rangeError = auditRangeError(next.fromDate, next.toDate);
+    if (!issues.fromDate && !issues.toDate && rangeError) issues.toDate = rangeError;
     setErrors(issues);
     if (!Object.keys(issues).length) apply(next);
   }
@@ -38,7 +39,7 @@ function FilterForm({ initial, apply }: { initial: Filters; apply: (next: Filter
         maxLength={key === "action" ? 80 : 36} onSubmitEditing={submit}
         onChangeText={value => setValues(old => ({...old, [key]: value}))} />
     </View>)}</Row>
-    <Row><Button onPress={submit}>Aplicar filtros</Button><Button secondary onPress={() => apply({})}>Limpiar filtros</Button></Row>
+    <Row><Button onPress={submit}>Aplicar filtros</Button><Button secondary onPress={() => apply(auditDates())}>Limpiar filtros</Button></Row>
   </Stack>;
 }
 
@@ -78,21 +79,19 @@ function Detail({ id }: { id: string }) {
 }
 
 export function Audit() {
-  const [filters, setFilters] = useState<Filters>({});
+  const [filters, setFilters] = useState<Filters>(() => auditDates());
   const [open, setOpen] = useState(false);
-  const [page, setPage] = useState(1);
   const [selected, select] = useState<string>();
   const query = { ...filters, fromDate: filters.fromDate && filters.fromDate + "T00:00:00Z",
     toDate: filters.toDate && filters.toDate + "T23:59:59.999999Z" };
   const stats = useResource<Statistics>("/audit-statistics", query, "audit");
-  const events = useResource<Page<AuditEvent>>("/audit-events", {...query, page, pageSize: 10}, "audit");
+  const events = useCursorList<AuditEvent>("/audit-events", {...query, pageSize: 10}, "audit");
   const results = events.result?.data;
   const count = Object.keys(filters).length;
-  function goTo(next: number) { select(undefined); setPage(next); }
   return <>
     <PageHeading title="Auditoría">
       <Button icon="refresh-cw" disabled={events.loading || stats.loading}
-        onPress={() => {select(undefined); stats.reload(); events.reload();}}>Actualizar</Button>
+        onPress={() => {select(undefined); stats.reload(); events.reset(); events.reload();}}>Actualizar</Button>
     </PageHeading>
     <Panel><QueryState {...stats} />{stats.result && <Totals stats={stats.result.data} />}</Panel>
     <Panel>
@@ -100,7 +99,7 @@ export function Audit() {
         <Heading>Registro</Heading>
         <Button icon="filter" secondary onPress={() => setOpen(!open)}>{open ? "Ocultar filtros" : count ? "Filtros (" + count + ")" : "Filtros"}</Button>
       </View>
-      {open && <FilterForm initial={filters} apply={next => {setFilters(next); goTo(1); setOpen(false);}} />}
+      {open && <FilterForm initial={filters} apply={next => {setFilters(next); select(undefined); events.reset(); setOpen(false);}} />}
       {count > 0 && !open && <Body muted>{Object.entries(filters).map(([k,v]) => fields[k as keyof Filters] + ": " + v).join(" · ")}</Body>}
       <QueryState {...events} empty={results?.data.length === 0} />
       {results && <>
@@ -112,7 +111,7 @@ export function Audit() {
           {label:"Detalle",grow:1.1,render: e => <Button secondary onPress={() => select(selected === e.id ? undefined : e.id)}>
             {selected === e.id ? "Ocultar" : "Ver detalle"}</Button>},
         ]} expanded={e => selected === e.id && <Detail id={e.id} />} />
-        <Pager pagination={results.pagination} onPage={goTo} />
+        <CursorPager {...events.navigation} />
       </>}
     </Panel>
   </>;

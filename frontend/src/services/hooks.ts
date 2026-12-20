@@ -2,6 +2,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "./session";
 import type { ApiResponse, Query } from "./http";
 
+type CursorPage<T> = { data: T[]; pagination: { pageSize: number; nextCursor: string | null } };
+
+export function useCursorList<T>(path: string | null, query: Query, service: "business" | "audit" = "business") {
+  const [cursors, setCursors] = useState<string[]>([]);
+  const resource = useResource<CursorPage<T>>(path, { ...query, cursor: cursors.at(-1) }, service);
+  const next = resource.result?.data.pagination.nextCursor;
+  return {
+    ...resource,
+    reset: () => setCursors([]),
+    navigation: {
+      previous: cursors.length ? () => setCursors(cursors.slice(0, -1)) : undefined,
+      next: next ? () => setCursors([...cursors, next]) : undefined,
+    },
+  };
+}
+
 export function useResource<T>(path: string | null, query?: Query, service: "business" | "audit" = "business") {
   const { api, session } = useSession();
   const [revision, setRevision] = useState(0);

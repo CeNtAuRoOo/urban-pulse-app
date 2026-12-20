@@ -8,14 +8,12 @@ import { permissions } from "../../services/permissions";
 import { useResource } from "../../services/hooks";
 import { colors as c, displayFont } from "../../design/tokens";
 import type { ReportSummary } from "../../types/audit";
-import type { Page } from "../../types/api";
 import { ReportRows } from "../../features/Reports";
 export default function Home() {
   const { session } = useSession(),
     p = permissions(session?.user),
     wide = useWindowDimensions().width >= 1000;
-  const recent = useResource<Page<ReportSummary>>(p.staff ? "/reports" : "/reports/mine", {
-    page: 1,
+  const recent = useResource<{ data: ReportSummary[] }>(p.staff ? "/reports" : "/reports/mine", {
     pageSize: 5,
     ...(p.staff ? { status: "REPORTED" } : {}),
   });

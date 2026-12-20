@@ -353,14 +353,23 @@ test("AUDITOR solo añade lectura general y se combina con OPERATOR", () => {
   assert.equal(permissions({ ...auditor, roles: ["CITIZEN", "OPERATOR"] }).audit, false);
   assert.equal(permissions({ ...auditor, roles: [...auditor.roles, "OPERATOR"] }).staff, true);
 });
+test("Auditoría limita las estadísticas a 31 fechas UTC inclusivas", () => {
+  const { auditDates, auditRangeError } = require("../src/services/audit-dates.ts");
+  const dates = auditDates(new Date("2026-03-01T00:15:00Z"));
+  assert.deepEqual(dates, { fromDate: "2026-01-30", toDate: "2026-03-01" });
+  assert.equal(auditRangeError(dates.fromDate, dates.toDate), undefined);
+  assert.ok(auditRangeError("2026-01-29", dates.toDate));
+  assert.ok(auditRangeError(dates.toDate, dates.fromDate));
+  assert.ok(auditRangeError(undefined, dates.toDate));
+});
 test("El cliente de auditoría usa su origen y solo envía el Bearer de usuario", async (t) => {
   const { AUDIT_API_URL } = require("../src/config/api.ts");
   t.mock.method(global, "fetch", async (url, options) => {
-    assert.equal(url.href, AUDIT_API_URL + "/audit-events?page=2");
+    assert.equal(url.href, AUDIT_API_URL + "/audit-events?pageSize=10&cursor=next");
     assert.deepEqual([...options.headers.keys()], ["accept", "authorization"]);
     assert.equal(options.headers.get("Authorization"), "Bearer synthetic");
     return new Response("{}", {status: 503});
   });
-  await assert.rejects(request("/audit-events", {service:"audit",query:{page:2}}, "synthetic"), {status:503});
+  await assert.rejects(request("/audit-events", {service:"audit",query:{pageSize:10,cursor:"next"}}, "synthetic"), {status:503});
   await assert.rejects(request("/audit-events", {service:"audit",method:"POST"}), /solo permite consultas/);
 });

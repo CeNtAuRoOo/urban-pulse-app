@@ -470,6 +470,16 @@ export function QueryState({
     </>
   );
 }
+export function CursorPager({ previous, next }: { previous?: () => void; next?: () => void }) {
+  if (!previous && !next) return null;
+  return (
+    <Row>
+      {previous && <Button secondary onPress={previous}>Anterior</Button>}
+      {next && <Button secondary onPress={next}>Siguiente</Button>}
+    </Row>
+  );
+}
+
 export function Pager({ pagination, onPage }: { pagination: Pagination; onPage: (v: number) => void }) {
   return (
     <View style={[styles.row, { justifyContent: "space-between", paddingTop: 16 }]}>
