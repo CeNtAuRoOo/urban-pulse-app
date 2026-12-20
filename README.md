@@ -1,25 +1,24 @@
 # UrbanPulse
 
-UrbanPulse permite comunicar problemas urbanos y seguir su tramitación municipal. Cada reporte ciudadano conserva sus datos, fotografías y revisiones. La incidencia agrupa los reportes del mismo problema y conserva la ubicación operativa y la prioridad. La API permite asignar tareas, aceptar el trabajo, documentar la ejecución y verificar el cierre. El backend ofrece también identidad, catálogos, Mapas y consulta de activos urbanos. El cliente Expo y los escenarios k6 requieren adaptación al contrato de reportes.
+UrbanPulse permite comunicar problemas urbanos y seguir su tramitación municipal. Cada reporte ciudadano conserva sus datos, fotografías y revisiones. La incidencia agrupa los reportes del mismo problema y conserva la ubicación operativa y la prioridad. La API permite asignar tareas, aceptar el trabajo, documentar la ejecución y verificar el cierre. El backend ofrece también identidad, catálogos, Mapas y consulta de activos urbanos. El cliente Expo requiere adaptación al contrato de reportes. [Pruebas k6 del backend](k6/README.md).
 
 ## Desarrollo local
 
-Prepara `backend/.env.development` y `frontend/.env` según la [guía de desarrollo](docs/development.md). Si ya los tenías, añade la configuración local de auditoría. Desde la raíz en PowerShell:
+Prepara las variables según la [guía de desarrollo](docs/development.md). Desde la raíz, en PowerShell 7, ejecuta
 
 ```powershell
-if (!(Test-Path .env)) { Copy-Item audit-service/.env.example .env }
-docker compose config --quiet
-docker compose up --build
+./scripts/run.ps1 -Build
 ```
 
-El [Compose habitual](compose.yaml) arranca Expo con recarga en http://localhost:8888, backend en 8080, Audit Service en 8081, Mailpit en 9999, PostgreSQL/PostGIS, PostgreSQL de auditoría y RabbitMQ. El seed carga 10.000 reportes en 9.999 incidencias. Prueba Mis reportes con `demo.citizen@urbanpulse.test` y Auditoría con `demo.auditor@urbanpulse.test` (contraseña local `demo-password`). La publicación inicial en segundo plano puede tardar varios minutos.
+El [Compose habitual](compose.yaml) arranca Expo en http://localhost:8888, backend en 8080, Audit Service en 8081, Mailpit en 9999, PostgreSQL/PostGIS, PostgreSQL de auditoría y RabbitMQ. El seed carga 10.000 reportes en 9.999 incidencias. Abre «Mis reportes» con `demo.citizen@urbanpulse.test` o «Auditoría» con `demo.auditor@urbanpulse.test`. Ambas cuentas usan la contraseña local `demo-password`. La publicación inicial en segundo plano puede tardar varios minutos.
 
-Detén con `docker compose stop`. Los datos del dominio, auditoría y broker persisten juntos. Para empezar con datos nuevos usa otro proyecto con los puertos libres. Las plantillas son solo para desarrollo local.
+Detén el entorno con `./scripts/run.ps1 -Action stop`. **Cada arranque de desarrollo crea volúmenes nuevos** para el dominio, auditoría y RabbitMQ. Consulta los [modos de ejecución, pruebas y generación de documentación](scripts/README.md).
 
 ## Proyecto
 
-La [segunda entrega de auditoría](audit-service/docs/integration.md) conecta el backend con Audit Service mediante Outbox y RabbitMQ. Incluye autorización delegada, rol `AUDITOR`, historial por reporte y panel de consulta. El [ensayo integrado](compose.audit-integration.yaml) usa el JAR y almacenamiento inactivo. El [modo independiente](compose.audit.yaml) usa un doble HTTP. Ambos son alternativas para pruebas. [Resultados y límites](audit-service/docs/verification-integration.md).
+La [entrega de eventos](docs/architecture.md#entrega-de-eventos) conecta el backend con Audit Service mediante Outbox y RabbitMQ. Incluye autorización delegada, rol `AUDITOR`, historial por reporte y panel de consulta. El modo `integration` construye ambas imágenes de despliegue con el almacenamiento de fotos inactivo. El modo `audit` usa un doble HTTP. Para reproducir las comprobaciones sin utilizar datos de desarrollo, sigue la [guía del backend](backend/README.md). [Pruebas integradas y resultados históricos](docs/testing.md#verificación-automática).
 
-- [Documentación](docs/README.md) y [contrato API](docs/api/README.md).
+- [Documentación](docs/README.md), [API REST](docs/api/README.md), [eventos](docs/events/README.md) y [diagramas](docs/diagrams/README.md).
+- [Pruebas](docs/testing.md) y [operación](docs/operations.md).
 - [Cobertura de RF01–RF26](docs/pending.md#trazabilidad-de-requisitos) y [pendientes](docs/pending.md).
 - [Contribución](CONTRIBUTING.md), [seguridad](SECURITY.md) e [historial de cambios](CHANGELOG.md).

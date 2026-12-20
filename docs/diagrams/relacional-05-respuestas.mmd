@@ -1,0 +1,45 @@
+---
+title: ER05 · Solicitudes de información y respuestas del informante
+config:
+  theme: neutral
+---
+erDiagram
+    %% Detalle de V1. Estas son las mismas tablas de ER01, ER02 y ER03.
+    users ||..o{ reports : reporter_user_id
+    reports ||..o{ report_reviews : report_id
+    users ||..o{ report_reviews : reviewed_by_user_id
+    report_reviews ||..o| report_information_responses : "review_id, report_id, request_decision"
+    reports ||..o{ report_information_responses : report_id
+    users ||..o{ report_information_responses : responded_by_user_id
+
+    users {
+        uuid id PK
+    }
+    reports {
+        uuid id PK
+        uuid reporter_user_id FK
+        varchar(32) status "AWAITING_INFORMATION hasta respuesta o rechazo"
+        bigint version "Versión propia"
+    }
+    report_reviews {
+        uuid id PK "Clave única adicional con report_id y decision"
+        uuid report_id FK
+        uuid reviewed_by_user_id FK
+        varchar(32) decision "VALIDATE, REJECT o REQUEST_INFORMATION"
+        varchar(2000) reason "Ausente solo en VALIDATE"
+        varchar(32) resulting_status "Obligatorio y coherente con la decisión"
+        timestamptz reviewed_at
+    }
+    report_information_responses {
+        uuid id PK
+        uuid report_id FK
+        uuid review_id FK, UK "Una respuesta por solicitud"
+        varchar(32) request_decision FK "Siempre REQUEST_INFORMATION"
+        uuid responded_by_user_id FK "Informante original"
+        varchar(2000) message "De 3 a 2000 caracteres"
+        timestamptz responded_at
+    }
+
+    %% La FK compuesta referencia report_reviews(id, report_id, decision).
+    %% Índice de lectura por report_id, responded_at DESC, id DESC.
+    %% Al responder vuelve a REPORTED. VALIDATED y REJECTED son terminales.

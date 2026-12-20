@@ -7,7 +7,7 @@
 | Fecha / última revisión | 2026-11-30                                                                                                                                                                                                                                                                                                                                                                             |
 | Iteración               | Iteración 2 — Evolución funcional y arquitectónica de UrbanPulse — fase de diseño                                                                                                                                                                                                                                                                                                      |
 | Revisores               | Miembros de UrbanPulse y el profesor                                                                                                                                                                                                                                                                                                                                                   |
-| Enlaces                 | [DD-005](DD-005-contexto-urbano.md), [DD-006](DD-006-duplicados.md), [DD-009](DD-009-auditoría.md), [Arquitectura](../architecture.md), [C4](../diagrams/README.md), [DD-004](DD-004-territorio.md), [ADR-017](../adr/ADR-017-mapas-provinciales-privacidad.md), [ADR-009](../adr/ADR-009-rbac-departamentos-equipos.md), [OpenAPI](../api/openapi.yaml), [Pendientes](../pending.md). |
+| Enlaces                 | [DD-005](DD-005-contexto-urbano.md), [DD-006](DD-006-duplicados.md), [DD-009](DD-009-auditoría.md), [Arquitectura](../architecture.md), [C4](../diagrams/README.md), [DD-004](DD-004-territorio.md), [ADR-017](../adr/ADR-017-mapas-provinciales-privacidad.md), [ADR-009](../adr/ADR-009-rbac-departamentos-equipos.md), [OpenAPI](../api/backend/base-openapi.yaml), [Pendientes](../pending.md). |
 
 ## 1. Resumen ejecutivo
 
@@ -59,7 +59,7 @@ Los RF proceden del enunciado. Los requisitos de calidad, restricciones y priori
 
 ## 5. Arquitectura actual y dependencias
 
-- **C4 Contexto/Contenedores:** [contexto](../diagrams/images/c4-context.svg), [contenedores](../diagrams/images/c4-containers.svg), [fuente draw.io](../diagrams/c4.drawio).
+- **C4.** [Contexto](../diagrams/c4-context.mmd) y [contenedores](../diagrams/c4-containers.mmd).
 - **Flujo actual:** cliente Expo → API REST Spring Boot → PostgreSQL; el cliente obtiene teselas OSM. `MapQueryService` y `MapIncidentRepository` proyectan y agrupan ubicaciones autorizadas en SQL. El mapa utiliza funciones nativas de PostgreSQL, no PostGIS; el catálogo `urban_context` sí utiliza PostGIS.
 - **Dependencias:** `Incident`, `Report`, `DepartmentMembership`, catálogos, JWT y permisos actuales; F01 (trabajo técnico), F03 (distrito), F08 (analítica) en [pendientes](../pending.md). La aplicación aún no está desplegada en producción.
 
@@ -116,7 +116,7 @@ flowchart LR
 
 ### 7.2. Interfaces y contratos
 
-Prefijo vigente `/api/v1`. Fuentes: [mapas](../api/openapi/paths/mapas.yaml), [incidencias](../api/openapi/paths/incidencias.yaml), [analítica](../api/openapi/paths/analitica.yaml), [StatisticsDTO](../api/openapi/components/schemas/analitica.yaml).
+Prefijo vigente `/api/v1`. Fuentes: [mapas](../api/backend/paths/mapas.yaml), [incidencias](../api/backend/paths/incidencias.yaml), [analítica](../api/backend/paths/analitica.yaml), [StatisticsDTO](../api/backend/components/schemas/analitica.yaml).
 
 | Operación GET             | Estado actual                                                                                                                    | Propuesta                                                                                        |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |

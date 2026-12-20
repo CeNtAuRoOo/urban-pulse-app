@@ -1,0 +1,85 @@
+---
+title: ER01 · Incidencias, reportes y fotografías
+config:
+  theme: neutral
+---
+erDiagram
+    %% Usuarios y departamentos se detallan en ER03. Territorio futuro en ER04.
+    users {
+        uuid id PK
+    }
+    departments {
+        uuid id PK
+    }
+    categories {
+        uuid id PK "UUIDv7"
+        varchar(100) name "2 a 100 caracteres, único por lower(name)"
+        varchar(500) description "Opcional"
+        boolean active "Por defecto true"
+    }
+    incidents {
+        uuid id PK
+        uuid category_id FK "Opcional hasta clasificar"
+        uuid assigned_department_id FK "Opcional hasta derivar"
+        uuid merged_into_id FK "Destino si se conserva el origen absorbido"
+        double latitude "WGS84"
+        double longitude "WGS84"
+        double accuracy_meters "Opcional"
+        varchar(32) status
+        varchar(16) priority "Opcional"
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz resolved_at "Opcional"
+        timestamptz closed_at "Opcional"
+        bigint version
+    }
+    reports {
+        uuid id PK
+        uuid incident_id FK "Asociación vigente"
+        timestamptz associated_at
+        uuid reporter_user_id FK
+        varchar(150) title
+        varchar(5000) description
+        double latitude
+        double longitude
+        double accuracy_meters "Opcional"
+        varchar(32) status
+        timestamptz created_at
+        timestamptz updated_at
+        bigint version "Independiente del expediente"
+    }
+    attachments {
+        uuid id PK
+        uuid report_id FK "Hasta cinco activas por reporte"
+        uuid uploaded_by FK
+        varchar(255) storage_key UK
+        varchar(128) original_filename
+        varchar(20) content_type
+        bigint size_bytes
+        varchar(300) description "Opcional"
+        timestamptz created_at
+        timestamptz deleted_at "Baja lógica"
+    }
+    report_status_changes {
+        uuid id PK
+        uuid report_id FK
+        uuid changed_by_user_id FK "Opcional"
+        varchar(32) from_status
+        varchar(32) to_status
+        varchar(2000) reason "Opcional"
+        varchar(5000) resolution_notes "Opcional"
+        timestamptz changed_at
+    }
+
+    categories |o..o{ incidents : category_id
+    departments |o..o{ incidents : assigned_department_id
+    incidents |o..o{ incidents : merged_into_id
+    incidents ||..o{ reports : incident_id
+    users ||..o{ reports : reporter_user_id
+    reports ||..o{ attachments : report_id
+    users ||..o{ attachments : uploaded_by
+    reports ||..o{ report_status_changes : report_id
+    users |o..o{ report_status_changes : changed_by_user_id
+
+    %% Una incidencia operativa agrupa uno o más reportes. La absorbida conserva cero.
+    %% La reasociación no cambia la ubicación operativa ni el propietario de las fotos.

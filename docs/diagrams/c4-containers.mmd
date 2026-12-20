@@ -1,0 +1,35 @@
+---
+title: UrbanPulse · C4 nivel 2 · Contenedores
+config:
+  theme: neutral
+---
+flowchart TB
+    persona(["Persona autorizada"])
+    subgraph sistema["UrbanPulse"]
+        cliente["Cliente · Expo / React Native Web<br/>Usa los dos orígenes con el token del dominio"]
+        subgraph municipal["Dominio municipal"]
+            backend["Backend · Java 25 / Spring Boot<br/>Identidad, organización, catálogos, reportes, incidencias,<br/>trabajo, fotografías, mapas y contexto urbano<br/>Incluye el publicador de Outbox"]
+            datos[("PostgreSQL 18 + PostGIS<br/>Datos municipales y audit_outbox")]
+        end
+        broker["RabbitMQ 4.2<br/>Colas quorum v1 y v2 y cuarentena"]
+        subgraph registro["Auditoría"]
+            lector["Audit Service · Java 25 / Spring Boot<br/>Consume y deduplica por UUID<br/>Sirve historial, registro y estadísticas"]
+            eventos[("PostgreSQL 18<br/>audit_events · inserción y lectura")]
+        end
+    end
+    fotos["Almacén privado compatible con S3<br/>Fotografías saneadas"]
+    correo["Correo SMTP<br/>Mailpit en desarrollo"]
+
+    persona -->|Utiliza| cliente
+    cliente -->|"REST /api/v1 · sesión y operaciones"| backend
+    cliente -->|"REST /api/v1 · consultas con Bearer original"| lector
+    lector -->|"REST /internal/v1 · Bearer y clave técnica"| backend
+    backend -->|JDBC · cambio y evento atómicos| datos
+    backend -->|AMQP · publica v2| broker
+    broker -->|AMQP · entrega v1 y v2| lector
+    lector -->|JDBC · persiste y consulta| eventos
+    backend -->|S3 sobre HTTPS| fotos
+    backend -->|SMTP| correo
+
+    %% En el ensayo independiente un doble HTTP sustituye al backend y un emisor alimenta el broker.
+    %% En el laboratorio integrado los servicios se exponen en loopback y S3 está inactivo.

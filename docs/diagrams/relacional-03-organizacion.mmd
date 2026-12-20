@@ -1,0 +1,109 @@
+---
+title: ER03 · Identidad, invitaciones y organización municipal
+config:
+  theme: neutral
+---
+erDiagram
+    users {
+        uuid id PK
+        varchar(120) display_name
+        varchar(254) email UK "Normalizado"
+        varchar(60) password_hash
+        boolean active
+        boolean email_verified
+        bigint token_version
+        boolean notify_in_app
+        boolean notify_email
+        boolean notify_push
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    roles {
+        varchar(32) code PK "AUDITOR es un rol global"
+        text description
+    }
+    user_roles {
+        uuid user_id PK, FK
+        varchar(32) role_code PK, FK "Solo roles globales"
+    }
+    email_verifications {
+        uuid user_id PK, FK
+        bytea code_hash "32 bytes"
+        timestamptz created_at
+        timestamptz expires_at "Hasta diez minutos"
+    }
+    staff_invitations {
+        uuid id PK
+        bytea code_hash UK "32 bytes"
+        varchar(254) email "Destinatario sin FK a users"
+        varchar(32) role_code FK
+        uuid department_id FK "Solo roles departamentales"
+        uuid created_by_user_id FK
+        uuid redeemed_by_user_id FK "Opcional"
+        uuid revoked_by_user_id FK "Opcional"
+        timestamptz created_at
+        timestamptz expires_at "Extremo exclusivo"
+        timestamptz redeemed_at "Excluye revocación"
+        timestamptz revoked_at "Excluye canje"
+    }
+    departments {
+        uuid id PK
+        varchar(120) name "Único por lower(name)"
+        varchar(20) code "Único por lower(code)"
+        varchar(500) description "Opcional"
+        boolean active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    department_memberships {
+        uuid id PK "Cada alta abre un episodio"
+        uuid user_id FK
+        uuid department_id FK
+        varchar(32) role_code FK "TECHNICIAN o DEPARTMENT_COORDINATOR"
+        timestamptz joined_at
+        timestamptz left_at "Nulo si sigue vigente"
+        uuid ended_by FK "Autor de la baja"
+    }
+    teams {
+        uuid id PK
+        uuid department_id FK
+        varchar(120) name "Único por unidad en minúsculas"
+        varchar(20) code "Único por unidad"
+        varchar(500) description "Opcional"
+        boolean active
+        timestamptz created_at
+        timestamptz updated_at
+        bigint version
+    }
+    team_memberships {
+        uuid id PK
+        uuid team_id FK
+        uuid department_id FK "Unidad de ambas FK compuestas"
+        uuid department_membership_id FK
+        varchar(32) role_code FK "TECHNICIAN"
+        timestamptz joined_at
+        uuid joined_by FK
+        timestamptz left_at "Nulo si sigue vigente"
+        uuid ended_by FK "Autor de la baja"
+    }
+
+    users ||--o| email_verifications : user_id
+    users ||--o{ user_roles : user_id
+    roles ||--o{ user_roles : role_code
+    users ||..o{ staff_invitations : created_by_user_id
+    users |o..o{ staff_invitations : redeemed_by_user_id
+    users |o..o{ staff_invitations : revoked_by_user_id
+    roles ||..o{ staff_invitations : role_code
+    departments |o..o{ staff_invitations : department_id
+    users ||..o{ department_memberships : user_id
+    users |o..o{ department_memberships : ended_by
+    roles ||..o{ department_memberships : role_code
+    departments ||..o{ department_memberships : department_id
+    departments ||..o{ teams : department_id
+    teams ||..o{ team_memberships : "team_id y department_id"
+    department_memberships ||..o{ team_memberships : "episodio, unidad y rol"
+    users ||..o{ team_memberships : joined_by
+    users |o..o{ team_memberships : ended_by
+
+    %% Solo un episodio vigente por persona, unidad y rol. Revocarlo termina sus adscripciones.
+    %% El creador del equipo se registra en el evento, no en una FK de teams.

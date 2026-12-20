@@ -60,7 +60,7 @@ El nuevo catálogo servirá también de fuente para la [asociación de incidenci
 ## 5. Arquitectura actual y dependencias
 
 - **C4 Contexto/Contenedores:** [diagramas actuales](../diagrams/README.md).
-- **Flujo actual:** el backend consulta el catálogo PostgreSQL/PostGIS y devuelve los datos mediante REST. Las descargas y transformaciones previas no constituyen una ingesta periódica implementada.
+- **Flujo actual:** el backend consulta el catálogo PostgreSQL/PostGIS y devuelve por REST el [catálogo por cursor o los resultados por proximidad](../api/README.md#activos-urbanos). Las descargas y transformaciones previas no constituyen una ingesta periódica implementada.
 - **Dependencias:** portal municipal de Datos Abiertos, AEMET (pendiente de integración), PostgreSQL/PostGIS y consumidores del catálogo. El backend seguirá necesitando PostGIS para la detección de duplicados aunque se extraiga el catálogo ([DD-006](DD-006-duplicados.md)).
 
 ## 6. Alternativas consideradas

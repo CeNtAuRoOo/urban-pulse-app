@@ -1,86 +1,64 @@
 # Diagramas de UrbanPulse
 
-La [vista de contenedores y autorización en Mermaid](audit-service.md) describe la entrega integrada y distingue el entorno independiente de pruebas.
+Cada vista tiene una fuente Mermaid `.mmd` independiente. Los enlaces abren el texto editable. Para ver el gráfico utiliza un visor Mermaid o [genera los SVG en local](#generación-local). La carpeta `images/` queda fuera de Git.
 
-Las tres fuentes editables distinguen el esquema implementado del dominio objetivo. Las ocho exportaciones SVG reproducen páginas individuales. Su correspondencia visual se sigue en [O04](../pending.md#o04).
+## C4 — contexto, contenedores y componentes
 
-## Integración de auditoría
+| Vista | Qué permite identificar |
+| --- | --- |
+| [L1 · Contexto](c4-context.mmd) | Los seis roles, sus responsabilidades, el envío de correo y el almacenamiento privado de fotografías. |
+| [L2 · Contenedores](c4-containers.mmd) | Los dos orígenes REST, la delegación de identidad, las bases independientes y la entrega mediante Outbox y RabbitMQ. |
+| [C4 nivel 3 · Backend municipal](c4-backend.mmd) | Módulos de negocio, persistencia, Outbox y servicios externos. |
+| [C4 nivel 3 · Audit Service](c4-auditoria.mmd) | Separación entre ingesta y autorización de lecturas. |
 
-La [vista C4 complementaria](audit-service.md) documenta la topología integrada y su autorización. La pareja general draw.io/SVG conserva la instantánea anterior; ampliar y reexportar ambas juntas desde diagrams.net queda pendiente.
+Las vistas utilizan diagramas de flujo Mermaid con el alcance de cada nivel C4. Las flechas muestran quién inicia una llamada o en qué sentido circula un mensaje. El publicador forma parte del backend municipal. En desarrollo Mailpit captura el correo. El laboratorio de imágenes utiliza datos sintéticos y tiene S3 inactivo. El ensayo independiente sustituye el dominio por un doble HTTP y un emisor sintético.
 
-## Inventario verificable
+## Modelo relacional
 
-| Fuente editable                                            | Exportación                                                                                 | Contenido                                                                                                                                                                                                 |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`c4.drawio`](c4.drawio)                                   | [`c4-context.svg`](images/c4-context.svg) y [`c4-containers.svg`](images/c4-containers.svg) | C4 de contexto y de contenedores; contenedor API, almacenamiento y correo SMTP/Mailpit; fotografías privadas de reporte y de ejecución.                                                                   |
-| [`relacional.drawio`](relacional.drawio), **página 1**     | [`relacional-01.svg`](images/relacional-01.svg)                                             | Incidencia operativa, reportes asociados, fotos e historial de revisión.                                                                                                                                  |
-| [`relacional.drawio`](relacional.drawio), **página 2**     | [`relacional-02.svg`](images/relacional-02.svg)                                             | Revisión por reporte, prioridad por incidencia, decisiones departamentales, asignaciones, transiciones, comentarios, fotos técnicas y auditoría.                                                          |
-| [`relacional.drawio`](relacional.drawio), **página 3**     | [`relacional-03.svg`](images/relacional-03.svg)                                             | Identidad/organización: `User`, roles, `EmailVerification`, `StaffInvitation`, `Department` y `DepartmentMembership`, con equipos y adscripciones técnicas de V1.                                         |
-| [`relacional.drawio`](relacional.drawio), **página 4**     | [`relacional-04.svg`](images/relacional-04.svg)                                             | Territorio y contexto. La fuente distingue el catálogo PostGIS de V1, el activo conceptual y la vista futura por incidencia.                                                                              |
-| [`relacional.drawio`](relacional.drawio), **página 5**     | [`relacional-05.svg`](images/relacional-05.svg)                                             | Respuestas por reporte, FK hacia la solicitud de información y congelación de prioridad desde la primera asignación.                                                                                      |
-| [`clases-simplificado.drawio`](clases-simplificado.drawio) | [`clases-simplificado.svg`](images/clases-simplificado.svg)                                 | Catálogo Java simplificado de entidades, DTO, enums y embebidos; estado de invitación derivado y atributos de V1, ejecución y evidencias de cada recurso. Sin conectores UML por elección de diseño. |
+| Vista | Contenido y límites |
+| --- | --- |
+| [ER01 · Incidencias y reportes](relacional-01-incidencias.mmd) | La categoría y la prioridad pertenecen al expediente. El reporte conserva su titular, su versión, sus fotos y su historia cuando cambia de incidencia. |
+| [ER02 · Tramitación y trabajo](relacional-02-tramitacion.mmd) | Revisiones, prioridad, derivaciones, comentarios, asignaciones y evidencias. Las notificaciones siguen en diseño. |
+| [ER03 · Identidad y organización](relacional-03-organizacion.mmd) | Roles globales, verificación, invitaciones, episodios departamentales, equipos y adscripciones. El emisor, el titular del canje y el revocador tienen referencias independientes. |
+| [ER04 · Contexto urbano](relacional-04-contexto.mmd) | El catálogo `cartografia.contexto_urbano` guarda geometrías en EPSG:25830. La incorporación de distritos, barrios, fuentes externas y asociaciones a activos es una propuesta. |
+| [ER05 · Respuestas del informante](relacional-05-respuestas.mmd) | Una respuesta por solicitud. La clave compuesta garantiza que la revisión pidió información sobre el mismo reporte. |
+| [ER06 · Auditoría](relacional-06-auditoria.mmd) | Outbox municipal, contrato AMQP y registro de solo adición. El UUID identifica el hecho y `requestId` agrupa hechos de una petición. Las referencias entre bases son lógicas. |
 
-El conjunto de exportaciones es **SVG, no PNG**. Los once archivos enumerados (tres `.drawio` y ocho `.svg`) existen en el árbol local; no se necesitan rutas alternativas ni instrucciones de cambiar extensiones. El C4 contiene ambas vistas en una fuente editable; el relacional, cinco páginas. ER05 dispone de `relacional-05.svg`, incluido en el inventario y en la vista previa.
+Las vistas comparten entidades. Una tabla citada solo por su nombre o su clave se desarrolla en otra vista. Las claves y los tipos exactos se definen en las migraciones de [dominio](../../backend/src/main/resources/db/migration/) y [auditoría](../../audit-service/src/main/resources/db/migration/). En ER06, `AuditMessage` representa un mensaje y sus posibles reentregas.
 
-## Vistas previas
+## Clases y secuencias
 
-Cada vista previa corresponde a una página de la fuente editable. Tras exportar desde diagrams.net se comprueban la legibilidad, los recortes, las relaciones y las cardinalidades.
+- [Catálogo de clases simplificado](clases-simplificado.mmd). Agrupa entidades, valores embebidos, enumeraciones y proyecciones. Las relaciones se consultan en las vistas ER. Los grupos con prefijo `Futuro` contienen conceptos de diseño.
+- [Escritura, publicación e ingesta](auditoria-entrega.mmd). Distingue la confirmación del broker de la persistencia en destino.
+- [Consulta protegida](auditoria-consulta.mmd). Explica la revalidación del contexto y la respuesta cuando cambia el acceso. Consulta las [reglas de publicación y acceso](../architecture.md#entrega-de-eventos) y el [contrato interno](../api/internal/openapi.yaml).
 
-### C4 — contexto y contenedores
+## Procesos y estados
 
-![Contexto](images/c4-context.svg)
+| Vista | Qué permite identificar |
+| --- | --- |
+| [Outbox · Reserva y reintentos](auditoria-outbox.mmd) | Reservas, confirmaciones, reintentos y vencimiento. |
+| [RabbitMQ · Enrutamiento y cuarentena](auditoria-rabbitmq.mmd) | Colas por versión, enrutamiento y DLQ. |
+| [Sondas de salud · Dependencias por operación](sistema-disponibilidad.mmd) | Dependencias que comprueba cada sonda. |
+| [Reporte ciudadano · Revisión y respuesta](sistema-reportes.mmd) | Validación, información adicional y rechazo. |
+| [Incidencia municipal · Asignación y cierre](sistema-incidencias.mmd) | Derivación, trabajo, resolución y reapertura. |
+| [Duplicados · Selección y reasociación](sistema-duplicados.mmd) | Candidatos espaciales, concurrencia y destino del origen. |
+| [Evidencias · Almacenamiento y consistencia](sistema-evidencias.mmd) | Carga privada, confirmación y compensación. |
 
-![Contenedores](images/c4-containers.svg)
+Los ciclos del [reporte y la incidencia](../design-docs/DD-002-expediente.md) se leen por separado. La guía de [operación](../operations.md) explica cómo comprobar la entrega de eventos y diagnosticar las dependencias.
 
-### Relacional — página 1: incidencias
+## Generación local
 
-![Incidencias](images/relacional-01.svg)
+Con PowerShell 7 y Mermaid CLI (`mmdc`) en el PATH, ejecuta desde la raíz del repositorio:
 
-### Relacional — página 2: tramitación y auditoría
+```powershell
+./scripts/diagrams.ps1
+```
 
-![Tramitación](images/relacional-02.svg)
-
-### Relacional — página 3: identidad y organización
-
-![Identidad y organización](images/relacional-03.svg)
-
-### Relacional — página 4: territorio y contexto
-
-![Territorio y contexto](images/relacional-04.svg)
-
-### Relacional — página 5: Tramitación fase 1 en V1
-
-![Respuestas de información y restricciones de V1](images/relacional-05.svg)
-
-### Clases simplificadas
-
-![Catálogo de clases](images/clases-simplificado.svg)
+El [generador](../../scripts/diagrams.ps1) admite `-Group c4`, `relational`, `classes`, `audit` o `system`. Por defecto recorre todas las fuentes y escribe un SVG por archivo, por ejemplo `c4-context.mmd` en `images/c4-context.svg`. Crea la carpeta si falta y se detiene si el renderizador falla. Conserva los demás archivos de la carpeta. Si renombras una fuente, puedes retirar la vista local con el nombre antiguo.
 
 ## Criterios de sincronización
 
-La validación del **04/11/2026** comprueba XML válido en las tres fuentes y los siete SVG, identificadores únicos y referencias de conexiones válidas en cada página. Se inspeccionaron visualmente las siete páginas mediante renders PNG del mismo exportador: dos C4, cuatro ER y el catálogo de clases. Se corrigieron el recorte del texto de la base de datos en C4 y la proximidad de la nota de verificación a su entidad en ER03; las exportaciones finales muestran las etiquetas completas y separadas.
-
-La leyenda de C4 y las cabeceras ER distinguen implementación y diseño futuro. Esta revisión no acredita despliegue en Neon, entrega SMTP externa ni implementación de las entidades futuras.
-
-- **ER03:** las invitaciones tienen correo obligatorio (sin FK al destinatario), `codeHash` de 32 bytes, ámbito/rol/departamento, emisor, fechas, titular de canje y revocador; `DepartmentMembership` tiene unicidad activa parcial y conserva historial. La verificación de correo pertenece a V1.
-- **ER02:** `AuditEvent` figura en la página de tramitación, **no se duplica** en ER03; el detalle es JSONB, con actor/recurso/fecha.
-- **Clases:** `InvitationStatus` es derivado y no columna persistente; se mantienen nombres/campos actuales (`createdAt`, `isDepartmental`) y roles globales derivados de `UserRole`.
-- **C4:** la API comparte transportes de correo y usa Mailpit **solo en desarrollo/pruebas**; el alcance de evidencias inicial es fotografías, no vídeos ni documentos.
-
-Estos puntos describen la revisión gráfica histórica y se conservan como criterios de mantenimiento. Para la definición SQL exacta, el código y las invariantes, consultar [`V1__initial_schema.sql`](../../backend/src/main/resources/db/migration/V1__initial_schema.sql), [ADR-007](../adr/ADR-007-invitaciones-personal.md) y [modelo de dominio](../domain-model.md). Las relaciones de otras áreas siguen sujetas a revisión incremental.
-
-## Cómo mantener los modelos
-
-1. Abrir el `.drawio` correspondiente y seleccionar la página adecuada.
-2. Contrastar requisitos, [modelo de dominio](../domain-model.md), [contrato OpenAPI](../api/README.md), migraciones reales y [ADR](../adr/README.md).
-3. Cambiar la fuente `.drawio` y revisar ambas vistas de entidades compartidas, conservando páginas, identificadores, geometrías y conexiones ajenas al cambio.
-4. Exportar cada página a SVG desde diagrams.net y revisar los vínculos Markdown y las vistas previas; el SVG no sustituye al archivo editable.
-5. Documentar qué parte está implementada y qué parte sigue siendo solo propuesta. Una clase dibujada no autoriza añadir automáticamente toda su persistencia.
-
-El mantenimiento de las vistas y exportaciones se describe en [O04](../pending.md#o04). Para exportar con draw.io Desktop desde la raíz (numeración de páginas desde 1):
-
-```sh
-drawio --disable-update -x --timeout 45 --theme light --embed-svg-fonts false -b 15 -p 1 -f svg -o docs/diagrams/images/c4-context.svg docs/diagrams/c4.drawio
-```
-
-Repetir con la segunda página C4, las cinco páginas relacionales y la página de clases, respetando los nombres del inventario.
+1. Contrasta el [modelo de dominio](../domain-model.md), los [contratos](../api/README.md), las migraciones y las [decisiones de arquitectura](../adr/README.md). Distingue comportamiento vigente, histórico y propuesto.
+2. Actualiza las vistas afectadas y el inventario. Conserva el tema neutro y enlaza las fuentes `.mmd` desde la documentación. Las imágenes locales son regenerables.
+3. Al revisar los SVG comprueba etiquetas, conectores, cardinalidades y recortes. En ER03, el creador de equipo figura en el [evento de alta](../events/producers.md). La tabla `teams` solo referencia al departamento.
+4. Si cambia un límite del sistema, revisa las vistas C4 y las secuencias. Véanse [ADR-019](../adr/ADR-019-auditoria-integrada.md) y [O04](../pending.md#o04).

@@ -1,6 +1,6 @@
 # Guía de contribución
 
-UrbanPulse se desarrolla de forma incremental, revisando **el dominio y OpenAPI como una especificación conjunta** antes de implementar cada tag. La documentación distingue el modelo de diseño global del subconjunto ejecutable: Autenticación, Usuarios, Invitaciones, catálogos, Incidencias, Evidencias, Tramitación, Mapas y Duplicados se apoyan actualmente en una única migración Flyway V1 consolidada. La estructura Java actual se organiza por módulos de negocio, no por paquetes técnicos globales.
+UrbanPulse se desarrolla de forma incremental, revisando **el dominio y OpenAPI como una especificación conjunta** antes de implementar cada tag. El backend municipal se organiza por módulos de negocio. El servicio de auditoría mantiene su propio registro. Cada servicio gestiona las migraciones de su base mediante Flyway.
 
 ## Flujo de trabajo
 
@@ -23,20 +23,20 @@ feat(backend): añadir endpoint para crear incidencias
 fix(backend): corregir validación de incidencias
 refactor(backend): reorganizar paquetes por módulos
 test(backend): ampliar pruebas de canje concurrente
-docs(diagrams): sincronizar modelos y exportaciones
+docs(diagrams): actualizar las vistas Mermaid de organización
 docs(adr): registrar las decisiones de permisos
 ci: configurar comprobaciones automatizadas
 ```
 
 ## Dominio–OpenAPI: revisión conjunta por tag
 
-La documentación del [modelo de dominio](docs/domain-model.md) es una referencia inicial **revisable**, no una afirmación de que todas las tablas o clases estén implementadas. Consultar [diagramas](docs/diagrams/README.md): `relacional.drawio` tiene cinco páginas con entidades, PK/FK y relaciones; `clases-simplificado.drawio` presenta un catálogo Java de atributos y tipos sin líneas UML deliberadamente.
+El [modelo de dominio](docs/domain-model.md) distingue entre el diseño y las funcionalidades implementadas. El [inventario de diagramas](docs/diagrams/README.md) enlaza una fuente Mermaid por vista. Los diagramas relacionales recogen entidades, claves y cardinalidades. El catálogo de clases muestra los tipos sin conectores UML.
 
 1. Analizar requisitos y casos de uso, incluidos los componentes aplazados del enunciado.
-2. Leer `docs/api/openapi/paths/<tag>.yaml`, los esquemas de `components/schemas/` y la [guía de API](docs/api/README.md).
+2. Leer `docs/api/backend/paths/<tag>.yaml`, los esquemas de `components/schemas/` y la [guía de API](docs/api/README.md).
 3. Contrastar **las dos vistas del dominio**: tipos, nulabilidad, restricciones, cardinalidades, roles, transiciones y persistencia; no dar por implementado lo dibujado.
 4. Resolver divergencias con los [ADR](docs/adr/README.md) o registrar una nueva decisión cuando afecte a la arquitectura.
-5. Actualizar en el mismo PR **las fuentes `.drawio` y sus SVG**, los YAML modulares, el modelo de dominio, los ADR y las pruebas pertinentes. No alterar componentes ajenos sin coordinación.
+5. Actualizar en el mismo PR las fuentes `.mmd` afectadas, los YAML modulares, el modelo de dominio, los ADR y las pruebas pertinentes. Revisar los SVG generados en local y conservarlos fuera de Git.
 6. Implementar solo las entidades necesarias en cada tag; no añadir todas las tablas previstas anticipadamente ni usar `ddl-auto=update`.
 7. Describir con precisión qué se implementó, qué se probó y qué permanece como diseño o tarea futura.
 
@@ -49,38 +49,22 @@ npm ci
 npm test
 npx tsc --noEmit
 npm run lint
-npx expo export --platform web
+env EXPO_NO_DOTENV=1 $(grep '^EXPO_PUBLIC_' ../scripts/env/frontend.test.env) npx expo export --platform web
 ```
 
 Como mantenimiento opcional, `npx expo install --check` consulta las recomendaciones actuales de Expo; puede pedir parches nuevos y no forma parte de los checks obligatorios de CI.
 
-**OpenAPI**, desde la raíz, con Node 24.22.3 y npm 11.19.1:
+Para **backend, auditoría, contratos y k6** seguir la [secuencia única de comprobaciones locales](backend/README.md) desde la raíz. Incluye las herramientas fijadas por versión, la instalación con lockfile, ambos perfiles de integración, doclint, sincronización de clases y esquemas v1/v2, Redocly, sintaxis, pruebas sin red y los ensayos con imágenes. Revisar recuentos y omisiones en los informes XML y distinguir configuración de Compose, arranque e ingesta comprobada.
 
-```bash
-npm --prefix tools/openapi ci
-npm --prefix tools/openapi run check
-```
+Editar las [fuentes modulares](docs/api/README.md#validar-y-regenerar) y ejecutar `./scripts/openapi.ps1 -Validate`. Para eventos, sincronizar con `./scripts/events.ps1 -Generate` y comprobar con `-Check`. Consultar la [guía de scripts](scripts/README.md) para seleccionar pruebas.
 
-El paquete de [herramientas OpenAPI](tools/openapi/README.md) tiene su propio lockfile.
-Usar siempre `npm ci` para reproducir artefactos; las actualizaciones de dependencias
-requieren revisión explícita del lockfile, auditoría y comparación de los derivados.
-
-**Backend**, desde `backend/`, con Java 25, Maven y Docker:
-
-```bash
-mvn -B -ntp test
-mvn -B -ntp clean verify -Ppostgres-it
-```
-
-Los [procedimientos de desarrollo](docs/development.md) describen el entorno local, Maven y las suites PostgreSQL. Para un cambio de contrato, editar las fuentes modulares y reproducir las [comprobaciones Redocly](docs/api/README.md#validación-y-visualización). Para k6, mantener las regresiones de Node y comprobar el [lanzador local](k6/README.md).
-
-Las migraciones instaladas en bases conservables son inmutables. Coordinar las nuevas versiones entre ramas y ensayarlas en una BD vacía. El SQL sintético pertenece exclusivamente al entorno Compose. Los tests ordinarios utilizan PostgreSQL efímero y dobles S3.
+Las migraciones instaladas en bases conservables son inmutables. Coordinar las nuevas versiones entre ramas y ensayarlas tanto en una BD vacía como desde el esquema anterior sobre copias desechables. Consultar [instalación y archivo](docs/deployment.md). El SQL sintético pertenece exclusivamente al entorno Compose. Los tests ordinarios utilizan PostgreSQL efímero y dobles S3.
 
 ## Pull Requests
 
 Usar la [plantilla](.github/pull_request_template.md): descripción, tipo, alcance, pruebas, checklist e issue asociado cuando exista. Para un tag funcional, incluir operaciones y DTO revisados, entidades/relaciones comprobadas, decisiones abiertas, migraciones, pruebas ejecutadas y compatibilidad con otros tags.
 
-Si el PR modifica **solo documentación**, dejarlo explícito y comprobar contenido, enlaces, fuente y exportaciones de diagramas sin atribuirle una ejecución de tests Java no realizada. Cuando se reorganizan paquetes, actualizar rutas de ejemplos, tests y arquitectura antes de completar el PR.
+Si el PR modifica **solo documentación**, dejarlo explícito y comprobar contenido y enlaces. Al cambiar una vista, revisar la [generación local](docs/diagrams/README.md#generación-local) y la legibilidad del resultado. Indicar qué se ha ejecutado. Cuando se reorganizan paquetes, actualizar rutas de ejemplos, tests y arquitectura antes de completar el PR.
 
 ## Documentación
 

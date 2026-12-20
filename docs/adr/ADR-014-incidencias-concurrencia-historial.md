@@ -1,6 +1,6 @@
 ## Título
 
-ADR-014: Corrección de incidencias, concurrencia e historial público
+ADR-014: Corrección de reportes, concurrencia e historial autorizado
 
 ## Estado
 
@@ -12,7 +12,7 @@ Aceptado. Actualizado al separar Report e Incident.
 
 ## Ámbito
 
-API `/api/v1/reports` y `/api/v1/incidents`, persistencia en V1 y auditoría compartida
+API `/api/v1/reports` y `/api/v1/incidents`, persistencia municipal y consulta de auditoría delegada
 
 ## Contexto
 
@@ -24,7 +24,7 @@ Se descarta aceptar PATCH sin precondición: @Version por sí sola detectaría a
 
 ## Decisión vigente
 
-Report e Incident tienen versiones JPA independientes. El alta, el detalle y la corrección de Report devuelven una ETag fuerte con el SHA-256 del JSON efectivo del titular o del personal. Incluye las relaciones visibles y la versión del padre cuando el formulario admite una modificación de la categoría común. El cliente conserva la etiqueta, incluidos los delimitadores. Las fechas se truncan a microsegundos al persistirlas.
+Report e Incident tienen versiones JPA independientes. El alta, el detalle y la corrección de Report devuelven una ETag fuerte con el SHA-256 del JSON efectivo del titular o del personal. Incluye las relaciones visibles y la versión del padre cuando el formulario admite una modificación de la categoría común. El cliente conserva la etiqueta, incluidos los delimitadores. GET puede devolver 304 tras autorizar y comparar If-None-Match. El PUT de reasociación emplea sus tres versiones numéricas y no emite la ETag de otro recurso. Las fechas se truncan a microsegundos al persistirlas.
 
 PATCH exige una única `If-Match`. La ausencia produce 428, el formato inválido 400 y la obsolescencia 412. Las decisiones de revisión y prioridad usan las versiones numéricas de los agregados que modifican. Un cambio de revisión incrementa también la versión del expediente. Las evidencias conservan su propia política de concurrencia. [Precondiciones HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#name-etag).
 
@@ -40,4 +40,4 @@ La transacción bloquea la cuenta, el expediente y el reporte antes de comprobar
 
 ## Nota de implementación de auditoría · 15/12/2026
 
-El productor usa el instante efectivo del hecho y la transacción existente. La proyección de auditoría es eventual; no sustituye los bloqueos, versiones ni decisiones locales. [Decisiones de integración](../../audit-service/docs/integration.md) · [Pruebas](../../audit-service/docs/verification-integration.md).
+El productor usa el instante efectivo del hecho y la transacción existente. La proyección de auditoría es eventual; no sustituye los bloqueos, versiones ni decisiones locales. [Decisiones de integración](ADR-019-auditoria-integrada.md) · [Pruebas](../testing.md#integración-del-15122026).

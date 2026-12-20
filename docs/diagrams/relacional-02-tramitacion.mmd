@@ -1,0 +1,131 @@
+---
+title: ER02 · Tramitación y trabajo municipal
+config:
+  theme: neutral
+---
+erDiagram
+    %% Vista de trabajo. ER01 detalla reportes, ER03 los permisos y ER05 las respuestas.
+    reports ||..o{ report_reviews : report_id
+    users ||..o{ report_reviews : reviewed_by_user_id
+    incidents ||..o{ priority_decisions : incident_id
+    users ||..o{ priority_decisions : decided_by_user_id
+    departments |o..o{ priority_decisions : department_id
+    incidents ||..o{ department_referrals : incident_id
+    departments |o..o{ department_referrals : from_department_id
+    departments ||..o{ department_referrals : to_department_id
+    categories |o..o{ department_referrals : previous_category_id
+    categories ||..o{ department_referrals : category_id
+    users ||..o{ department_referrals : referred_by_user_id
+
+    incidents ||..o{ assignments : incident_id
+    departments ||..o{ assignments : department_id
+    teams |o..o{ assignments : "equipo y unidad"
+    department_memberships |o..o{ assignments : "episodio técnico y unidad"
+    users ||..o{ assignments : assigned_by
+    users |o..o{ assignments : accepted_by
+    users |o..o{ assignments : ended_by
+    incidents ||..o{ incident_status_changes : incident_id
+    users ||..o{ incident_status_changes : changed_by_user_id
+    assignments |o..o{ incident_status_changes : "assignment_id e incident_id"
+    incidents ||..o{ incident_comments : incident_id
+    users ||..o{ incident_comments : author_id
+    assignments ||..o{ work_evidence : assignment_id
+    users ||..o{ work_evidence : uploaded_by
+    users |o..o{ work_evidence : deleted_by
+
+    report_reviews {
+        uuid id PK
+        uuid report_id FK
+        uuid reviewed_by_user_id FK
+        varchar(32) decision
+        varchar(2000) reason
+        varchar(32) resulting_status "Estado al decidir"
+        timestamptz reviewed_at
+    }
+    priority_decisions {
+        uuid id PK
+        uuid incident_id FK
+        uuid department_id FK "Nulo si la decisión es central"
+        uuid decided_by_user_id FK
+        varchar(16) priority
+        varchar(16) source
+        varchar(2000) justification
+        timestamptz decided_at
+    }
+    department_referrals {
+        uuid id PK
+        uuid incident_id FK
+        uuid from_department_id FK "Nulo en la primera derivación"
+        uuid to_department_id FK
+        uuid referred_by_user_id FK
+        uuid previous_category_id FK "Opcional"
+        uuid category_id FK
+        varchar(2000) reason
+        timestamptz referred_at
+    }
+    assignments {
+        uuid id PK
+        uuid incident_id FK "Una activa por incidencia"
+        uuid department_id FK
+        uuid team_id FK "Equipo o episodio, nunca ambos"
+        uuid department_membership_id FK
+        varchar(32) role_code FK "TECHNICIAN"
+        uuid assigned_by FK
+        varchar(1000) reason
+        timestamptz assigned_at
+        uuid accepted_by FK "Opcional"
+        timestamptz accepted_at
+        uuid ended_by FK "Opcional"
+        timestamptz ended_at
+        varchar(16) outcome "RESOLVED, REASSIGNED o WITHDRAWN"
+        varchar(2000) end_reason
+    }
+    incident_status_changes {
+        uuid id PK
+        uuid incident_id FK
+        uuid changed_by_user_id FK
+        uuid assignment_id FK "Opcional"
+        varchar(32) from_status
+        varchar(32) to_status
+        timestamptz changed_at
+        varchar(2000) reason
+        varchar(5000) resolution_notes
+    }
+    incident_comments {
+        uuid id PK
+        uuid incident_id FK
+        uuid author_id FK
+        varchar(8) visibility "PUBLIC o INTERNAL"
+        varchar(4000) body "Solo inserciones"
+        timestamptz created_at
+    }
+    work_evidence {
+        uuid id PK
+        uuid assignment_id FK "Hasta cinco activas por asignación"
+        uuid uploaded_by FK
+        varchar(128) file_name
+        varchar(16) content_type
+        bigint size_bytes
+        text storage_key UK
+        varchar(300) description
+        timestamptz created_at
+        timestamptz deleted_at
+        uuid deleted_by FK
+    }
+
+    %% Diseño futuro, sin tabla ni claves foráneas instaladas.
+    users ||..o{ notificacion_propuesta : destinatario
+    incidents |o..o{ notificacion_propuesta : asunto
+    notificacion_propuesta {
+        uuid id
+        uuid recipient_user_id
+        uuid incident_id
+        text type
+        text title
+        text message
+        text channel
+        text delivery_status
+        timestamptz created_at
+        timestamptz delivered_at
+        timestamptz read_at
+    }

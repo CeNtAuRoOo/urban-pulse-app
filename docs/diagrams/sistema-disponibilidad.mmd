@@ -1,0 +1,25 @@
+---
+title: Sondas de salud · Dependencias por operación
+config:
+  theme: neutral
+---
+flowchart LR
+    subgraph domain["Backend · 8080"]
+        bl["liveness"]
+        br["readiness"]
+        internal["Sonda interna protegida"]
+    end
+    subgraph audit["Audit Service · 8081"]
+        al["liveness"]
+        aq["queries"]
+        ai["ingestion"]
+    end
+    bl --> b["Proceso municipal"]
+    br --> ready["Estado de disponibilidad de Spring"]
+    br --> pg[("PostGIS municipal")]
+    internal --> pg
+    al --> a["Proceso de auditoría"]
+    aq -->|Clave técnica| internal
+    aq -->|Lectura| adb[("PostgreSQL de auditoría")]
+    ai -->|Lectura y capacidad de escritura| adb
+    ai --> queues["RabbitMQ y consumidores v1 y v2"]

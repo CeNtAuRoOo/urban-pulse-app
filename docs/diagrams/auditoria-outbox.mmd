@@ -1,0 +1,21 @@
+---
+title: Outbox · Reserva y reintentos
+config:
+  theme: neutral
+---
+stateDiagram-v2
+    [*] --> PENDING : Commit de la orden
+    PENDING --> IN_FLIGHT : Reserva de una fila elegible
+    IN_FLIGHT --> IN_FLIGHT : Reserva vencida y nuevo token
+    IN_FLIGHT --> PENDING : Error o entrega incierta
+    IN_FLIGHT --> PUBLISHED : ACK sin devolución y token vigente
+    note right of IN_FLIGHT
+        La reserva dura 30 segundos.
+        Un intento antiguo no puede
+        cerrar la reserva nueva.
+    end note
+    note right of PUBLISHED
+        El broker confirmó la entrega.
+        La ingesta se comprueba por UUID
+        y contenido en audit_events.
+    end note

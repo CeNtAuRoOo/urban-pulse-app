@@ -1,0 +1,26 @@
+---
+title: C4 nivel 3 · Audit Service
+config:
+  theme: neutral
+---
+flowchart TB
+    rabbit["RabbitMQ · v1 y v2"] -->|Entrega| consumer
+    web["Cliente Expo"] -->|Bearer| filter
+    subgraph audit["Audit Service · Spring Boot"]
+        subgraph ingest["Ingesta"]
+            consumer["AuditConsumer"] --> contract["EventContract y EventRulesV2"]
+            consumer -->|Mensaje validado| repo["EventRepository"]
+        end
+        subgraph read["Lectura protegida"]
+            filter["DelegatedAuthenticationFilter"] --> api["AuditController"]
+            api --> query["QueryService"]
+            query --> auth["AuthorizationService"]
+            query -->|Historial por reporte| history["HistoryProjection"]
+            filter -->|Contexto inicial| client["BackendIdentityClient"]
+            auth -->|Revalidación| client
+        end
+        query -->|Consulta| repo
+    end
+    client -->|REST interno| domain["Backend municipal"]
+    repo -->|JDBC| db[("PostgreSQL · audit_events")]
+    consumer -->|ACK tras commit| rabbit

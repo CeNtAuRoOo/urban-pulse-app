@@ -1,0 +1,34 @@
+---
+title: Auditoría · Escritura, publicación e ingesta
+config:
+  theme: neutral
+---
+sequenceDiagram
+    participant B as Backend municipal
+    participant P as PostgreSQL municipal
+    participant W as Publicador del backend
+    participant Q as RabbitMQ
+    participant A as Consumidor de auditoría
+    participant D as PostgreSQL de auditoría
+
+    B->>P: Orden y hechos de Outbox en una transacción
+    P-->>B: Commit
+    W->>P: Reservar una fila disponible con token y vencimiento
+    P-->>W: UUID, versión y contenido
+    W->>Q: Envío persistente con mandatory y confirmación
+    alt ACK del broker sin retorno
+        Q-->>W: Enrutado
+        W->>P: Marcar PUBLISHED si conserva la reserva
+    else Retorno, NACK o incertidumbre
+        W->>P: Programar reintento con la misma identidad
+    end
+
+    Note over W,D: La confirmación del broker y la ingesta son independientes.
+    Q->>A: Entrega a la cola de su versión
+    alt Mensaje válido
+        A->>D: Insertar o verificar duplicado íntegro
+        D-->>A: Commit
+        A-->>Q: ACK del consumidor
+    else Mensaje inválido, colisión o reintentos agotados
+        A-->>Q: Rechazo para cuarentena
+    end

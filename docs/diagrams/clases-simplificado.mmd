@@ -1,0 +1,542 @@
+---
+title: UrbanPulse · Catálogo simplificado de clases y tipos
+config:
+  theme: neutral
+---
+classDiagram
+    %% Catálogo sin relaciones UML. Consultar ER01–ER06 para las claves y cardinalidades.
+    %% El signo ? indica que el dato puede faltar. Los DTO y las proyecciones no crean tablas.
+    namespace Identidad {
+        class User {
+            UUID id
+            String displayName
+            String email
+            String passwordHash
+            boolean active
+            boolean emailVerified
+            long tokenVersion
+            NotificationPreferences preferences
+            Instant createdAt
+            Instant updatedAt
+            globalRoles() Set~RoleCode~
+        }
+        class NotificationPreferences {
+            <<Embeddable>>
+            boolean inApp
+            boolean email
+            boolean push
+        }
+        class EmailVerification {
+            UUID userId
+            User user
+            byte[] codeHash
+            Instant createdAt
+            Instant expiresAt
+        }
+        class Role {
+            RoleCode code
+            String description
+        }
+        class UserRole {
+            UserRoleId id
+            User user
+            Role role
+        }
+        class RoleCode {
+            <<enumeration>>
+            CITIZEN
+            OPERATOR
+            ADMIN
+            AUDITOR
+            DEPARTMENT_COORDINATOR
+            TECHNICIAN
+            isGlobal() boolean
+            isDepartmental() boolean
+        }
+        class StaffInvitation {
+            UUID id
+            byte[] codeHash
+            Role role
+            Department department?
+            String email
+            User createdBy
+            User redeemedBy?
+            User revokedBy?
+            Instant createdAt
+            Instant expiresAt
+            Instant redeemedAt?
+            Instant revokedAt?
+            statusAt(Instant now) InvitationStatus
+            usableAt(Instant now) boolean
+            redeem(User user, Instant now) void
+            revoke(User admin, Instant now) void
+        }
+        class InvitationStatus {
+            <<Derivado>>
+            ACTIVE
+            REDEEMED
+            REVOKED
+            EXPIRED
+        }
+    }
+
+    namespace Organizacion {
+        class Department {
+            UUID id
+            String name
+            String code
+            String description?
+            boolean active
+            Instant createdAt
+            Instant updatedAt
+        }
+        class DepartmentMembership {
+            UUID id
+            User user
+            Department department
+            Role role
+            Instant joinedAt
+            Instant leftAt?
+            isActive() boolean
+        }
+        class Team {
+            <<Proyeccion>>
+            UUID id
+            UUID departmentId
+            String name
+            String code
+            String description?
+            boolean active
+            Instant createdAt
+            Instant updatedAt
+            long version
+            boolean eligible
+        }
+        class TeamMembership {
+            <<Proyeccion>>
+            UUID id
+            UUID departmentId
+            UUID teamId
+            UUID departmentMembershipId
+            UUID userId
+            String displayName
+            String roleCode
+            Instant joinedAt
+            Instant leftAt?
+            boolean active
+            boolean eligible
+        }
+        class Category {
+            UUID id
+            String name
+            String description?
+            boolean active
+        }
+    }
+
+    namespace Expediente {
+        class Report {
+            UUID id
+            User reporter
+            Incident incident
+            Instant associatedAt
+            String title
+            String description
+            Location location
+            ReportStatus status
+            Instant createdAt
+            Instant updatedAt
+            long version
+        }
+        class Incident {
+            UUID id
+            Category category?
+            Incident mergedInto?
+            Department assignedDepartment?
+            Location location
+            IncidentStatus status
+            IncidentPriority priority?
+            Instant createdAt
+            Instant updatedAt
+            Instant resolvedAt?
+            Instant closedAt?
+            long version
+        }
+        class ReportStatus {
+            <<enumeration>>
+            REPORTED
+            AWAITING_INFORMATION
+            VALIDATED
+            REJECTED
+        }
+        class IncidentStatus {
+            <<enumeration>>
+            PENDING
+            ASSIGNED_TO_DEPARTMENT
+            WORK_ASSIGNED
+            IN_PROGRESS
+            RESOLVED
+            CLOSED
+        }
+        class Location {
+            <<Embeddable>>
+            Coordinates coordinates
+        }
+        class Coordinates {
+            <<Embeddable>>
+            double latitude
+            double longitude
+            Double accuracyMeters?
+        }
+        class DuplicateCandidateDTO {
+            <<DTO>>
+            UUID candidateIncidentId
+            double score
+            double distanceMeters
+            double differenceHours
+            long nonRejectedCount
+            List~String~ reasons
+        }
+    }
+
+    namespace Tramitacion {
+        class ReportReview {
+            UUID id
+            Report report
+            User reviewedBy
+            ReviewDecision decision
+            ReportStatus resultingStatus
+            String reason?
+            Instant reviewedAt
+        }
+        class ReviewDecision {
+            <<enumeration>>
+            VALIDATE
+            REJECT
+            REQUEST_INFORMATION
+        }
+        class ReportInformationResponse {
+            UUID id
+            Report report
+            ReportReview review
+            String requestDecision
+            User respondedBy
+            String message
+            Instant respondedAt
+        }
+        class ReportStatusChange {
+            UUID id
+            Report report
+            User changedBy?
+            ReportStatus fromStatus
+            ReportStatus toStatus
+            String reason?
+            String resolutionNotes?
+            Instant changedAt
+        }
+        class PriorityDecision {
+            UUID id
+            Incident incident
+            User decidedBy
+            IncidentPriority priority
+            PrioritySource source
+            String justification
+            Department department?
+            Instant decidedAt
+        }
+        class IncidentPriority {
+            <<enumeration>>
+            LOW
+            MEDIUM
+            HIGH
+            CRITICAL
+        }
+        class PrioritySource {
+            <<enumeration>>
+            MANUAL
+            ASSISTED
+        }
+        class DepartmentReferral {
+            UUID id
+            Incident incident
+            Department fromDepartment?
+            Department toDepartment
+            User referredBy
+            String reason
+            Instant referredAt
+            Category previousCategory?
+            Category category
+        }
+    }
+
+    namespace Trabajo {
+        class Assignment {
+            UUID id
+            UUID incidentId
+            UUID departmentId
+            UUID teamId?
+            UUID departmentMembershipId?
+            UUID assignedBy
+            String reason
+            Instant assignedAt
+            UUID acceptedBy?
+            Instant acceptedAt?
+            UUID endedBy?
+            Instant endedAt?
+            String outcome?
+            String endReason?
+        }
+        class IncidentStatusChange {
+            UUID id
+            UUID incidentId
+            UUID assignmentId?
+            UUID changedByUserId
+            String fromStatus
+            String toStatus
+            Instant changedAt
+            String reason?
+            String resolutionNotes?
+        }
+        class Comment {
+            UUID id
+            UUID incidentId
+            UUID authorId
+            String body
+            Visibility visibility
+            Instant createdAt
+        }
+        class Visibility {
+            <<enumeration>>
+            PUBLIC
+            INTERNAL
+        }
+        class Attachment {
+            UUID id
+            Report report
+            User user
+            String storageKey
+            String originalFilename
+            ContentType contentType
+            long sizeBytes
+            String description?
+            Instant createdAt
+            Instant deletedAt?
+        }
+        class ContentType {
+            <<enumeration>>
+            IMAGE_JPEG
+            IMAGE_PNG
+        }
+        class WorkEvidence {
+            <<Proyeccion>>
+            UUID id
+            UUID assignmentId
+            UUID uploadedBy
+            String fileName
+            String contentType
+            long sizeBytes
+            String description?
+            Instant createdAt
+        }
+    }
+
+    namespace Mapa {
+        class MapQuery {
+            double minLat
+            double minLon
+            double maxLat
+            double maxLon
+            int zoom
+            IncidentStatus status?
+            UUID categoryId?
+        }
+        class MapIncidentsDTO {
+            <<DTO>>
+            List~MapFeatureDTO~ items
+            int count
+            long totalIncidents
+        }
+        class MapFeatureDTO {
+            <<interface>>
+            %% Variantes IncidentFeature y ClusterFeature
+        }
+        class UrbanAsset {
+            Long id
+            String sourceTable
+            String name?
+            String category?
+            String description?
+            Geometry geom
+        }
+    }
+
+    namespace Auditoria {
+        class AuditMessage {
+            <<ContratoAMQP>>
+            UUID id
+            int schemaVersion
+            String source
+            String action
+            String resourceType
+            String resourceId
+            UUID actorUserId?
+            UUID reportId?
+            UUID incidentId?
+            Instant occurredAt
+            String requestId?
+            String summary?
+            Map details
+        }
+    }
+
+    %% Propuestas del modelo. No suponen la existencia de clases o tablas desplegadas.
+    namespace FuturoNotificaciones {
+        class Notification {
+            UUID id
+            User recipient
+            Incident incident?
+            String type
+            String title
+            String message
+            NotificationChannel channel
+            DeliveryStatus deliveryStatus
+            Instant createdAt
+            Instant deliveredAt?
+            Instant readAt?
+        }
+        class NotificationChannel {
+            <<enumeration>>
+            IN_APP
+            EMAIL
+            PUSH
+        }
+        class DeliveryStatus {
+            <<enumeration>>
+            PENDING
+            SENT
+            FAILED
+        }
+    }
+
+    namespace FuturoTerritorio {
+        class District {
+            UUID id
+            String sourceCode?
+            String name
+        }
+        class Neighborhood {
+            UUID id
+            District district
+            String sourceCode?
+            String name
+        }
+        class GeocodingStatus {
+            <<enumeration>>
+            PENDING
+            AVAILABLE
+            UNAVAILABLE
+        }
+        class ExternalSource {
+            UUID id
+            String name
+            ExternalSourceType type
+            boolean enabled
+            ExternalSourceStatus status
+            Instant lastSuccessfulSyncAt?
+        }
+        class ExternalSourceType {
+            <<enumeration>>
+            WEATHER
+            TRAFFIC
+            MOBILITY
+            EVENTS
+            ENVIRONMENT
+            TERRITORY
+            OTHER
+        }
+        class ExternalSourceStatus {
+            <<enumeration>>
+            AVAILABLE
+            DEGRADED
+            UNAVAILABLE
+            UNKNOWN
+        }
+        class AssetAssociationMethod {
+            <<enumeration>>
+            INFERRED
+            EXPLICIT
+            OPERATOR_CONFIRMED
+        }
+        class UrbanAssetPropuesto {
+            UUID id
+            ExternalSource source?
+            String externalId
+            String type
+            String name?
+            Coordinates coordinates
+            Map metadata?
+            Instant updatedAt?
+        }
+        class UrbanAssetAssociation {
+            UUID id
+            Incident incident
+            UrbanAssetPropuesto asset
+            AssetAssociationMethod associationMethod
+            Double distanceMeters?
+            Double confidence?
+            User confirmedBy?
+            Instant associatedAt
+        }
+    }
+
+    namespace FuturoContexto {
+        class ExternalObservation {
+            UUID id
+            ExternalSource source
+            String metric
+            JsonNode value
+            String unit?
+            ObservationQuality quality
+            Instant observedAt
+            Instant ingestedAt
+            Instant expiresAt?
+        }
+        class ObservationQuality {
+            <<enumeration>>
+            GOOD
+            ESTIMATED
+            UNKNOWN
+            POOR
+        }
+        class ContextStatus {
+            <<enumeration>>
+            PENDING
+            AVAILABLE
+            PARTIAL
+            UNAVAILABLE
+        }
+        class UrbanContextViewDTO {
+            <<DTO>>
+            UUID incidentId
+            ContextStatus status
+            Instant generatedAt
+            List~ExternalObservationDTO~ observations
+            List~UrbanAssetCandidateDTO~ nearbyAssets
+            List~String~ warnings
+        }
+        class ExternalObservationDTO {
+            <<DTO>>
+            UUID id
+            String metric
+            JSON value
+            String unit?
+            ObservationQuality quality
+            Instant observedAt
+        }
+        class UrbanAssetCandidateDTO {
+            <<DTO>>
+            UUID assetId
+            Double distanceMeters?
+            Double confidence?
+        }
+    }

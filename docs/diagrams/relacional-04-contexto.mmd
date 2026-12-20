@@ -1,0 +1,95 @@
+---
+title: ER04 · Catálogo espacial vigente y propuesta de contexto urbano
+config:
+  theme: neutral
+---
+erDiagram
+    %% Única tabla de esta vista en cartografia. Sin FK con las propuestas.
+    contexto_urbano {
+        bigint id PK "Identidad en cartografia.contexto_urbano"
+        varchar(64) source_table "Índice con id"
+        varchar(255) name
+        varchar(64) category
+        varchar(500) description
+        varchar(255) address "Privado"
+        varchar(32) phone "Privado"
+        varchar(128) email "Privado"
+        varchar(512) url "Privado"
+        geometry geom "EPSG 25830, índice GiST"
+    }
+
+    %% Diseño provisional. Las relaciones siguientes son conceptuales.
+    %% El catálogo vigente conserva su clave bigint aunque el diseño futuro use UUID.
+    Distrito |o..o{ Incidencia : "distrito futuro"
+    Distrito ||..o{ Barrio : contiene
+    Barrio |o..o{ Incidencia : "barrio futuro"
+    Incidencia ||..o| AsociacionPropuesta : "activo afectado"
+    ActivoPropuesto ||..o{ AsociacionPropuesta : referencia
+    Usuario |o..o{ AsociacionPropuesta : confirma
+    FuenteExterna |o..o{ ActivoPropuesto : suministra
+    FuenteExterna ||..o{ Observacion : publica
+
+    Incidencia {
+        uuid id PK "incidents de ER01"
+        double latitude "WGS84"
+        double longitude "WGS84"
+        double accuracy_meters
+        text formatted_address "Futuro"
+        text geocoding_status "Futuro"
+        uuid district_id "Futuro"
+        uuid neighborhood_id "Futuro"
+    }
+    Usuario {
+        uuid id PK "users de ER03"
+    }
+    Distrito {
+        uuid id PK
+        text source_code UK
+        text name
+    }
+    Barrio {
+        uuid id PK
+        uuid district_id FK
+        text source_code
+        text name
+    }
+    FuenteExterna {
+        uuid id PK
+        text name
+        text type
+        boolean enabled
+        text status
+        timestamptz last_successful_sync_at
+    }
+    ActivoPropuesto {
+        uuid id PK
+        uuid source_id FK
+        text external_id
+        text type
+        text name
+        double latitude
+        double longitude
+        jsonb metadata_json
+        timestamptz updated_at
+    }
+    AsociacionPropuesta {
+        uuid id PK
+        uuid incident_id FK, UK
+        uuid urban_asset_id FK
+        text association_method
+        double distance_meters
+        double confidence
+        uuid confirmed_by_user_id FK "Opcional"
+        timestamptz associated_at
+    }
+    Observacion {
+        uuid id PK
+        uuid source_id FK
+        text metric
+        jsonb value_json
+        text unit
+        text quality
+        timestamptz observed_at
+        timestamptz ingested_at
+        timestamptz expires_at
+    }

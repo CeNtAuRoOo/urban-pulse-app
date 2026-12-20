@@ -1,0 +1,28 @@
+---
+title: Evidencias · Almacenamiento y consistencia
+config:
+  theme: neutral
+---
+sequenceDiagram
+    actor U as Usuario
+    participant B as Backend
+    participant S as Almacén privado
+    participant P as PostgreSQL
+    U->>B: Enviar fotografía y versión observada
+    B->>B: Comprobar permisos, formato y tamaño
+    B->>B: Sanear imagen y generar clave privada
+    B->>S: Guardar objeto
+    S-->>B: Escritura aceptada
+    B->>P: Bloquear y revalidar el recurso padre
+    B->>P: Guardar metadatos y evento de Outbox
+    alt Commit confirmado
+        P-->>B: Datos persistidos
+        B-->>U: Evidencia sin clave de almacenamiento
+    else Rollback confirmado
+        B->>S: Intentar compensar el objeto
+        B-->>U: Operación rechazada
+    else Resultado del commit desconocido
+        B->>P: Consultar la referencia en otra transacción
+        Note over B,S: Conservar el objeto hasta conciliar
+        B-->>U: Error sin confirmar el resultado
+    end
