@@ -1,18 +1,8 @@
 // Explicitly mutates only the isolated local demo API using real HTTP and SMTP.
-require("./load-source.cjs");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-process.env.EXPO_PUBLIC_AUDIT_API_URL = "http://127.0.0.1:8081";
-process.env.EXPO_PUBLIC_API_URL = "http://127.0.0.1:8080";
+const { DEMO_TEST_PASSWORD: secret, MAILPIT_URL } = require("./load-source.cjs");
 const { request, ApiError } = require("../src/services/http.ts");
 const { incidentBody, incidentFields } = require("../src/features/incident-form.ts");
-const secret =
-  process.env.DEMO_TEST_PASSWORD ||
-  fs
-    .readFileSync(path.join(__dirname, "../.env.demo-test"), "utf8")
-    .match(/^DEMO_TEST_PASSWORD=(.+)$/m)?.[1]
-    .trim();
 if (!secret) throw new Error("Falta DEMO_TEST_PASSWORD para las cuentas del SQL local.");
 const stamp = Date.now();
 let checks = 0;
@@ -28,10 +18,10 @@ const fails = async (work, status) => {
 };
 async function emailCode(email, pattern) {
   for (let attempt = 0; attempt < 20; attempt++) {
-    const inbox = await (await fetch("http://127.0.0.1:9999/api/v1/messages")).json();
+    const inbox = await (await fetch(`${MAILPIT_URL}/api/v1/messages`)).json();
     for (const entry of inbox.messages || []) {
       if (!entry.To?.some((to) => to.Address === email)) continue;
-      const message = await (await fetch(`http://127.0.0.1:9999/api/v1/message/${entry.ID}`)).json();
+      const message = await (await fetch(`${MAILPIT_URL}/api/v1/message/${entry.ID}`)).json();
       const match = message.Text?.match(pattern);
       if (match) return match[0];
     }
@@ -59,7 +49,7 @@ async function main() {
   assert.equal((await o("/reports")).status, 200);
   ok("Login y permisos globales frente a adscripciones departamentales");
   const preflight = await fetch(
-    "http://127.0.0.1:8080/api/v1/incidents/019a0000-0000-7000-8000-000000000001",
+    `${process.env.EXPO_PUBLIC_API_URL}/api/v1/incidents/019a0000-0000-7000-8000-000000000001`,
     {
       method: "OPTIONS",
       headers: {

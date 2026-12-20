@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.categories.dto;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import jakarta.validation.constraints.NotBlank;
 
 import org.hibernate.validator.constraints.CodePointLength;
@@ -22,6 +23,6 @@ public record CreateCategoryRequest(@NotBlank @CodePointLength(min = 2, max = 10
      * @param active      estado opcional, interpretado por el servicio
      */
     public CreateCategoryRequest {
-        name = name == null ? null : name.trim();
+        name = BusinessText.trim(name);
     }
 }

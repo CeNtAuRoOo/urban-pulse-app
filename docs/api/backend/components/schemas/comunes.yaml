@@ -1,0 +1,137 @@
+ProblemDetail:
+  type: object
+  properties:
+    type:
+      type: string
+      format: uri
+      description: Identificador URI del tipo de problema.
+      example: about:blank
+    title:
+      type: string
+      description: Resumen legible del problema.
+    status:
+      type: integer
+      description: Código HTTP asociado.
+    code:
+      type: string
+      description: Código estable para tratamiento programático.
+      example: INVALID_PARAMETER
+    detail:
+      type: string
+      description: Explicación sin datos sensibles.
+    instance:
+      type: string
+      description: Ruta de la petición que originó el error.
+    requestId:
+      type: string
+      format: uuid
+      description: UUID de esta petición en los registros del servidor. Se genera de nuevo aunque el cliente envíe uno.
+    errors:
+      type: array
+      items:
+        $ref: "./comunes.yaml#/FieldError"
+      description: Errores de campos, cuando corresponda.
+  required:
+    - title
+    - status
+    - code
+    - detail
+    - requestId
+  description: Formato de error uniforme inspirado en Problem Details (RFC 9457).
+
+FieldError:
+  type: object
+  properties:
+    field:
+      type: string
+      description: Nombre del campo.
+    code:
+      type: string
+      description: Código de validación.
+    message:
+      type: string
+      description: Motivo legible.
+  required:
+    - field
+    - code
+    - message
+
+PageMetadata:
+  type: object
+  additionalProperties: false
+  description: Total exacto del mismo filtro autorizado, sin garantía de instantánea entre solicitudes.
+  properties:
+    page:
+      type: integer
+      minimum: 1
+      example: 1
+    pageSize:
+      type: integer
+      minimum: 1
+      maximum: 100
+      example: 20
+    totalItems:
+      type: integer
+      format: int64
+      description: Número total de resultados.
+      minimum: 0
+    totalPages:
+      type: integer
+      minimum: 0
+  required:
+    - page
+    - pageSize
+    - totalItems
+    - totalPages
+
+CursorMetadata:
+  type: object
+  additionalProperties: false
+  required: [pageSize, nextCursor]
+  properties:
+    pageSize: { type: integer, minimum: 1, maximum: 100 }
+    nextCursor:
+      $ref: "#/NextCursor"
+
+AssetCursorMetadata:
+  type: object
+  additionalProperties: false
+  required: [pageSize, nextCursor]
+  properties:
+    pageSize: { type: integer, minimum: 1, maximum: 500 }
+    nextCursor:
+      $ref: "#/NextCursor"
+
+NextCursor:
+  type: string
+  nullable: true
+  minLength: 1
+  maxLength: 384
+  description: Continuación opaca durante 15 minutos. El valor null indica el fin del recorrido.
+
+CoordinatesDTO:
+  type: object
+  additionalProperties: false
+  properties:
+    latitude:
+      type: number
+      description: Latitud WGS84, grados.
+      minimum: -90
+      maximum: 90
+      example: 36.7213
+    longitude:
+      type: number
+      description: Longitud WGS84, grados.
+      minimum: -180
+      maximum: 180
+      example: -4.4214
+    accuracyMeters:
+      type: number
+      nullable: true
+      description: Precisión estimada de la posición en metros.
+      minimum: 0
+      example: 8
+  required:
+    - latitude
+    - longitude
+  description: Coordenadas WGS84 finitas; precisión opcional, finita y no negativa. En entrada accuracyMeters admite null; en salida se omite si no se conoce.

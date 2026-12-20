@@ -1,0 +1,23 @@
+---
+title: Duplicados · Selección y reasociación
+config:
+  theme: neutral
+---
+flowchart TD
+    source["Reporte y expediente de origen"] --> pre["PostGIS · preselección a 251 m"]
+    pre --> distance["Haversine · distancia máxima de 250 m"]
+    distance --> score["Puntuar distancia, tiempo, categoría y respaldo"]
+    score --> top["Mejor pareja por incidencia · hasta 20 sugerencias"]
+    top --> choice["El operador elige un destino elegible"]
+    choice --> lock["Bloquear y comprobar reporte, origen y destino"]
+    lock --> valid{"¿Siguen vigentes las tres versiones y la asociación?"}
+    valid -->|No| refresh["Releer antes de decidir"]
+    valid -->|Sí| change["Actualizar la asociación y su fecha efectiva"]
+    change --> empty{"¿Quedan reportes en el origen?"}
+    empty -->|Sí| keep["Conservar el expediente"]
+    empty -->|No| history{"¿Existe actividad o referencia histórica?"}
+    history -->|Sí| merge["Archivar el origen con su destino"]
+    history -->|No| remove["Eliminar el origen provisional"]
+    keep --> commit["Confirmar cambios y evento en la misma transacción"]
+    merge --> commit
+    remove --> commit

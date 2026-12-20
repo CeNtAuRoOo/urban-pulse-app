@@ -32,6 +32,18 @@ class AuditConsumerTest {
         assertThatThrownBy(() -> consumer.receive(message())).isInstanceOf(AmqpRejectAndDontRequeueException.class);
         verify(events).insert(any());
     }
+    @Test void crossedVersionsAndUnrepresentableTextArePermanentBeforeSql() {
+        var current = new Message(EventContractTest.V2.getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> consumer.receive(current))
+                .isInstanceOf(AmqpRejectAndDontRequeueException.class).hasMessage("WRONG_QUEUE");
+        assertThatThrownBy(() -> consumer.receiveV2(message()))
+                .isInstanceOf(AmqpRejectAndDontRequeueException.class).hasMessage("WRONG_QUEUE");
+        var invalid = EventContractTest.VALID.replace("\"details\"", "\"summary\":\"A\\u0000B\",\"details\"");
+        assertThatThrownBy(() -> consumer.receive(new Message(invalid.getBytes(StandardCharsets.UTF_8))))
+                .isInstanceOf(AmqpRejectAndDontRequeueException.class).hasMessage("INVALID_EVENT");
+        verifyNoInteractions(events);
+    }
+
     @Test void invalidMessageNeverTouchesPersistence() {
         assertThatThrownBy(() -> consumer.receive(new Message("{}".getBytes(StandardCharsets.UTF_8)))).isInstanceOf(AmqpRejectAndDontRequeueException.class);
         verifyNoInteractions(events);

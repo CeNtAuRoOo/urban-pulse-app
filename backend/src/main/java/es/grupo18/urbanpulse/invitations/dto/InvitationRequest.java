@@ -16,12 +16,12 @@ import es.grupo18.urbanpulse.identity.model.RoleCode;
                 "DEPARTMENT_COORDINATOR" }) })
 public sealed interface InvitationRequest permits GlobalInvitationRequest, DepartmentInvitationRequest {
 
-    /** @return correo normalizado del destinatario */
+    /** {@return correo normalizado del destinatario} */
     String email();
 
-    /** @return rol municipal solicitado */
+    /** {@return rol municipal solicitado} */
     RoleCode role();
 
-    /** @return departamento exclusivamente en la variante departamental */
+    /** {@return departamento exclusivamente en la variante departamental} */
     UUID departmentId();
 }

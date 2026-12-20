@@ -1,0 +1,183 @@
+UserSummaryDTO:
+  type: object
+  properties:
+    id:
+      type: string
+      format: uuid
+    displayName:
+      type: string
+      example: Ana Pérez
+  required:
+    - id
+    - displayName
+  additionalProperties: false
+  description: Vista mínima de usuario. No revela roles ni pertenencias departamentales en respuestas de incidencias.
+
+SessionUser:
+  type: object
+  additionalProperties: false
+  description: Identidad y roles globales al emitir el token. Cada operación vuelve a comprobar los permisos.
+  required: [id, displayName, emailVerified, roles]
+  properties:
+    id: { type: string, format: uuid }
+    displayName: { type: string }
+    emailVerified: { type: boolean }
+    roles:
+      type: array
+      uniqueItems: true
+      items:
+        $ref: "#/GlobalRoleCode"
+
+AccountSummaryDTO:
+  type: object
+  additionalProperties: false
+  description: Resumen del directorio administrativo, sin dirección de correo ni episodios departamentales.
+  required: [id, displayName, emailVerified, active, roles]
+  properties:
+    id: { type: string, format: uuid }
+    displayName: { type: string }
+    emailVerified: { type: boolean }
+    active: { type: boolean }
+    roles:
+      type: array
+      uniqueItems: true
+      items:
+        $ref: "#/GlobalRoleCode"
+
+UserDTO:
+  type: object
+  additionalProperties: false
+  description: >-
+    Detalle de cuenta para el titular y administración. No incluye credenciales, versión de seguridad
+    ni episodios departamentales. Las pertenencias se consultan en su colección independiente.
+  properties:
+    id: { type: string, format: uuid }
+    displayName: { type: string }
+    email: { type: string, format: email }
+    emailVerified:
+      type: boolean
+      description: Al confirmar el correo se habilita el acceso de negocio en la siguiente petición.
+    active: { type: boolean }
+    createdAt: { type: string, format: date-time }
+    roles:
+      type: array
+      description: Roles globales de la cuenta. Toda cuenta tiene CITIZEN.
+      items:
+        $ref: "#/GlobalRoleCode"
+      uniqueItems: true
+  required: [id, displayName, email, emailVerified, active, createdAt, roles]
+
+UpdateMyProfileRequest:
+  type: object
+  properties:
+    displayName:
+      type: string
+      minLength: 2
+      x-normalized-minLength: 2
+      x-normalized-maxLength: 120
+      description: >-
+        Se recortan espacios Unicode y controles ASCII de borde antes de validar.
+        El resultado debe contener 2–120 puntos de código Unicode y no incluir controles
+        interiores ni sustitutos aislados. Los límites se aplican al texto normalizado;
+        el texto recibido puede incluir espacios de borde adicionales. Error 422 VALIDATION_ERROR.
+  required:
+    - displayName
+  description: Solo admite el nombre público; no permite modificar roles, correo ni pertenencias departamentales.
+  additionalProperties: false
+
+AdminUpdateUserRequest:
+  type: object
+  properties:
+    active:
+      type: boolean
+  description: >-
+    Permite activar/desactivar cuentas; la concesión de roles privilegiados utiliza
+    invitaciones (ADR-007). Finalizar una pertenencia es una operación departamental independiente que conserva el historial.
+    No permite desactivar al último ADMIN activo y verificado (409 LAST_ACTIVE_ADMIN).
+    La autodesactivación se permite si permanece otro administrador disponible.
+  required:
+    - active
+  additionalProperties: false
+
+UsersPageDTO:
+  type: object
+  additionalProperties: false
+  required: [data, pagination]
+  properties:
+    data:
+      type: array
+      maxItems: 100
+      items:
+        $ref: "#/AccountSummaryDTO"
+    pagination:
+      $ref: "./comunes.yaml#/PageMetadata"
+
+MembershipPage:
+  type: object
+  additionalProperties: false
+  required: [data, pagination]
+  properties:
+    data:
+      type: array
+      maxItems: 100
+      items:
+        $ref: "#/DepartmentMembershipDTO"
+    pagination:
+      $ref: "./comunes.yaml#/CursorMetadata"
+
+RoleCode:
+  type: string
+  enum:
+    - CITIZEN
+    - OPERATOR
+    - ADMIN
+    - AUDITOR
+    - DEPARTMENT_COORDINATOR
+    - TECHNICIAN
+  description: Catálogo completo de códigos; el ámbito se deduce del código (sin RoleScope persistido). Para DTO por ámbito se emplean GlobalRoleCode y DepartmentRoleCode.
+DepartmentMembershipDTO:
+  type: object
+  additionalProperties: false
+  description: >-
+    Episodio departamental. leftAt nulo indica que sigue abierto. Un reingreso crea un episodio
+    con id propio. Los episodios finalizados no conceden permisos.
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: >-
+        UUID del episodio que se utiliza como membershipId al finalizarlo en el departamento.
+        Para un técnico coincide con TechnicianDTO.id. Difiere de userId y del id de la adscripción a equipo.
+    department:
+      $ref: ./catalogos.yaml#/DepartmentDTO
+    role:
+      $ref: ./usuarios.yaml#/DepartmentRoleCode
+    joinedAt:
+      type: string
+      format: date-time
+    leftAt:
+      type: string
+      format: date-time
+      nullable: true
+  required:
+    - id
+    - department
+    - role
+    - joinedAt
+    - leftAt
+GlobalRoleCode:
+  type: string
+  enum:
+    - CITIZEN
+    - OPERATOR
+    - ADMIN
+    - AUDITOR
+  description: >-
+    Roles globales definidos en ADR-009. CITIZEN es inherente a toda cuenta;
+    AUDITOR permite consultar auditoría sin otorgar las capacidades municipales de OPERATOR o ADMIN.
+DepartmentRoleCode:
+  type: string
+  enum:
+    - DEPARTMENT_COORDINATOR
+    - TECHNICIAN
+  description: Roles departamentales; requieren DepartmentMembership activa para actuar.

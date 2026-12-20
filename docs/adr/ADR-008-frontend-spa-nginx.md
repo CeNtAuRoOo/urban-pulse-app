@@ -29,7 +29,7 @@ UrbanPulse comparte una base de código Expo/React Native para navegadores y dis
 
 Configurar `frontend/app.json` con `web.output="single"`. Utilizar Metro/Expo para exportar `dist/` mediante `npx expo export --platform web`. Servirlo mediante un **contenedor Nginx independiente** utilizando `frontend/Dockerfile` multietapa y `frontend/nginx.conf` con fallback a `index.html` para las rutas de Expo Router. Mantener `frontend/Dockerfile.dev` con Expo Dev Server para el desarrollo y `compose.yaml` solo en local.
 
-El frontend incluirá la URL pública de la API a través de `EXPO_PUBLIC_API_URL` **en tiempo de compilación**, sin secretos. Un cambio de URL exigirá reconstruir la imagen salvo que se adopte otra estrategia explícita.
+La compilación de Expo incorpora los dos orígenes públicos, `EXPO_PUBLIC_API_URL` para el dominio municipal y `EXPO_PUBLIC_AUDIT_API_URL` para las consultas de auditoría. Estas variables son visibles en el navegador. Si cambia un origen hay que reconstruir la imagen.
 
 ## Consecuencias
 

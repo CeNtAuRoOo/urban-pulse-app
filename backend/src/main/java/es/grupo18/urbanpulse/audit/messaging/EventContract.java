@@ -12,9 +12,16 @@ import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.type.LogicalType;
 
-/** Lista cerrada de acciones y campos; el contrato no acepta mapas arbitrarios de negocio. */
+/** Lista cerrada de acciones y campos por versión del contrato de transporte. */
 @Component
 public class EventContract {
+    /**
+     * Define las únicas claves válidas para una acción y el tipo de su recurso.
+     *
+     * @param resource tipo de recurso de la acción
+     * @param required propiedades obligatorias de details
+     * @param optional otras propiedades admitidas
+     */
     public record Rule(String resource, Set<String> required, Set<String> optional) {
         Set<String> allowed() {
             var result = new HashSet<>(required); result.addAll(optional); return result;
@@ -26,6 +33,7 @@ public class EventContract {
     private static Set<String> words(String value) {
         return value.isEmpty() ? Set.of() : Set.of(value.split(" "));
     }
+    /** Catálogo histórico cerrado de v1. */
     public static final Map<String, Rule> RULES = Map.ofEntries(
         Map.entry("REPORT_CREATED", rule("REPORT", "version", "")),
         Map.entry("REPORT_UPDATED", rule("REPORT", "version", "")),
@@ -64,12 +72,26 @@ public class EventContract {
             .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
         .build();
 
+    /**
+     * Combina las restricciones del sobre con las reglas específicas de cada versión.
+     *
+     * @param validator restricciones comunes del sobre
+     */
     public EventContract(Validator validator) { this.validator = validator; }
 
+    /**
+     * Comprueba UTF-8 estricto, unicidad de claves, versión y coherencia de las referencias antes de acceder a SQL.
+     * Conserva la semántica v1 y aplica el catálogo ampliado solo en v2. Corresponde al consumidor
+     * contrastar la versión con la cola de procedencia.
+     * @param body mensaje original UTF-8 de hasta 32 KiB
+     * @return hecho validado, sin normalizar el texto histórico
+     * @throws InvalidEventException error permanente de contrato
+     */
     public AuditMessage decode(byte[] body) {
-        if (body.length > 32768) throw invalid();
+        if (body == null || body.length > 32768) throw invalid();
         try {
-            var tree = mapper.readTree(body);
+            var text = java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(body));
+            var tree = mapper.readTree(text.toString());
             if (!tree.isObject() || !tree.path("schemaVersion").isIntegralNumber()) throw invalid();
             // Contrato UTC explícito, sin pérdida silenciosa de precisión PostgreSQL.
             if (!tree.path("occurredAt").isString() || !tree.path("occurredAt").asString()
@@ -80,11 +102,31 @@ public class EventContract {
             var event = mapper.treeToValue(tree, AuditMessage.class);
             validate(event);
             return event;
-        } catch (RuntimeException ex) { throw invalid(); }
+        } catch (java.nio.charset.CharacterCodingException | RuntimeException ex) { throw invalid(); }
     }
 
+    /**
+     * Comprueba el texto antes de insertarlo y aplica el mismo criterio a los filtros.
+     *
+     * @param value texto obligatorio, sin recorte ni sustitución
+     * @param maximum límite de puntos de código de la columna o del contrato
+     * @return si PostgreSQL puede representar el valor no vacío dentro del límite
+     */
+    public static boolean validText(String value, int maximum) {
+        return value != null && !value.isEmpty() && value.codePointCount(0, value.length()) <= maximum
+                && value.codePoints().noneMatch(c -> c == 0 || Character.getType(c) == Character.SURROGATE);
+    }
+
+    /**
+     * Valida el hecho en memoria según su propio contrato, sin reproducir transiciones de negocio.
+     *
+     * @param e hecho deserializado, sin presuponer orden de entrega ni consultar el dominio actual
+     * @throws InvalidEventException si incumple una regla de su versión
+     */
     public void validate(AuditMessage e) {
         if (e == null || !validator.validate(e).isEmpty()) throw invalid();
+        if (e.requestId() != null && !validText(e.requestId(), 128)
+                || e.summary() != null && !validText(e.summary(), 500)) throw invalid();
         if (e.id().version() != 7 || e.id().variant() != 2
                 || !e.occurredAt().equals(e.occurredAt().truncatedTo(ChronoUnit.MICROS))) throw invalid();
         Rule rule = (e.schemaVersion() == 1 ? RULES : EventRulesV2.RULES).get(e.action());
@@ -92,7 +134,7 @@ public class EventContract {
         canonicalUuid(e.resourceId());
         if (!e.details().keySet().containsAll(rule.required()) || !rule.allowed().containsAll(e.details().keySet())) throw invalid();
         e.details().forEach((key, value) -> {
-            if (value == null || value.isBlank() || value.codePointCount(0, value.length()) > 2000) throw invalid();
+            if (!validText(value, 2000) || value.isBlank()) throw invalid();
             if (key.endsWith("Id") && !key.equals("assetId")) canonicalUuid(value);
             if (Set.of("version", "assetId").contains(key) && !value.matches("[0-9]{1,19}")) throw invalid();
             if (Set.of("priority", "previousPriority").contains(key)
@@ -146,10 +188,24 @@ public class EventContract {
                 .contains(e.details().get("outcome"))) throw invalid();
         if (e.action().equals("COMMENT_CREATED") && !Set.of("INTERNAL", "PUBLIC")
                 .contains(e.details().get("visibility"))) throw invalid();
-        if (e.action().equals("INCIDENT_STATUS_CHANGED") && e.details().get("fromStatus").equals(e.details().get("toStatus"))) throw invalid();
+        if (e.action().equals("INCIDENT_STATUS_CHANGED")) {
+            String from = e.details().get("fromStatus");
+            if (!EventRulesV2.TRANSITIONS.getOrDefault(from, Set.of()).contains(e.details().get("toStatus")))
+                throw invalid();
+            if (Set.of("PENDING", "RESOLVED").contains(from) && e.details().containsKey("assignmentId"))
+                throw invalid();
+        }
         if (e.action().equals("DEPARTMENT_TRANSFERRED") && e.details().get("fromDepartmentId").equals(e.details().get("toDepartmentId"))) throw invalid();
     }
 
+    /**
+     * Exige la representación UUID de los mensajes, incluidas las referencias de los detalles.
+     *
+     * @param value referencia textual sin abreviar
+     * @return UUID con la misma representación canónica minúscula
+     * @throws IllegalArgumentException si no se puede interpretar el UUID
+     * @throws InvalidEventException si la representación no es canónica
+     */
     public static UUID canonicalUuid(String value) {
         UUID id = UUID.fromString(value);
         if (!id.toString().equals(value)) throw invalid();

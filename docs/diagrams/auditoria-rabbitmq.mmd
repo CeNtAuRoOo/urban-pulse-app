@@ -1,0 +1,17 @@
+---
+title: RabbitMQ · Enrutamiento y cuarentena
+config:
+  theme: neutral
+---
+flowchart LR
+    producer["Productor municipal"] -->|audit.v2| exchange["urbanpulse.audit"]
+    legacy["Emisor compatible v1"] -->|audit.v1| exchange
+    exchange -->|audit.v1| q1[["urbanpulse.audit.v1"]]
+    exchange -->|audit.v2| q2[["urbanpulse.audit.v2"]]
+    q1 --> consumer["Validación de versión y contenido"]
+    q2 --> consumer
+    consumer -->|Inserción o repetición idéntica| db[("audit_events")]
+    consumer -->|Rechazo definitivo| dead["urbanpulse.audit.dlx"]
+    dead -->|audit.failed| dlq[["urbanpulse.audit.dlq"]]
+    dlq -->|Inspección y corrección de la causa| op["Operador autorizado"]
+    op -.->|Reenvío de los bytes originales| exchange

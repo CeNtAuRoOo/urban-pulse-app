@@ -13,7 +13,8 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 
 import es.grupo18.urbanpulse.auth.dto.TokenDTO;
-import es.grupo18.urbanpulse.identity.dto.UserDTO;
+import es.grupo18.urbanpulse.identity.model.RoleCode;
+import java.util.Set;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.shared.security.JwtProperties;
 
@@ -34,10 +35,10 @@ public class JwtTokenService {
      * utilizada para su invalidación.
      *
      * @param user entidad del usuario autenticado
-     * @param dto  datos públicos del usuario que se incluirán en la respuesta
+     * @param roles roles globales comprobados antes de emitir la sesión
      * @return respuesta con el JWT, su duración y los datos del usuario
      */
-    public TokenDTO issue(User user, UserDTO dto) {
+    public TokenDTO issue(User user, Set<RoleCode> roles) {
         Instant now = clock.instant();
 
         JwtClaimsSet claims = JwtClaimsSet.builder().issuer(properties.issuer()).subject(user.getId().toString())
@@ -47,6 +48,7 @@ public class JwtTokenService {
         String token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();
 
-        return new TokenDTO(token, "Bearer", properties.ttlSeconds(), dto);
+        return new TokenDTO(token, "Bearer", properties.ttlSeconds(),
+                new TokenDTO.SessionUser(user.getId(), user.getDisplayName(), user.isEmailVerified(), roles));
     }
 }

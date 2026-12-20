@@ -22,6 +22,11 @@ await put(`vhosts/${vhost}`, {});
 for (const name of ['urbanpulse.audit', 'urbanpulse.audit.dlx']) {
   await put(`exchanges/${vhost}/${name}`, {type: 'direct', durable: true, auto_delete: false, internal: false, arguments: {}});
 }
+// Solo la cuarentena conserva entregas repetidas sin límite. La política no requiere recrear la cola.
+await put('policies/' + vhost + '/audit-quarantine', {
+  pattern: '^urbanpulse\\.audit\\.dlq$', 'apply-to': 'quorum_queues', priority: 10,
+  definition: {'delivery-limit': -1},
+});
 for (const name of ['urbanpulse.audit.v1', 'urbanpulse.audit.v2', 'urbanpulse.audit.dlq']) {
   await put(`queues/${vhost}/${name}`, {durable: true, auto_delete: false, arguments: {'x-queue-type': 'quorum'}});
 }

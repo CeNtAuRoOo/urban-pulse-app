@@ -10,6 +10,15 @@ public final class EventRulesV2 {
         return new EventContract.Rule(resource, words(required), words(optional));
     }
     private static Set<String> words(String s) { return s.isEmpty() ? Set.of() : Set.of(s.split(" ")); }
+    /** Transiciones con hecho propio. Aceptar y sustituir sin cambiar de estado no producen una transición. */
+    static final Map<String, Set<String>> TRANSITIONS = Map.of(
+            "PENDING", Set.of("ASSIGNED_TO_DEPARTMENT"),
+            "ASSIGNED_TO_DEPARTMENT", Set.of("WORK_ASSIGNED"),
+            "WORK_ASSIGNED", Set.of("IN_PROGRESS", "ASSIGNED_TO_DEPARTMENT"),
+            "IN_PROGRESS", Set.of("WORK_ASSIGNED", "ASSIGNED_TO_DEPARTMENT", "RESOLVED"),
+            "RESOLVED", Set.of("ASSIGNED_TO_DEPARTMENT", "CLOSED"));
+
+    /** Campos admitidos por acción v2, incluidos los opcionales ausentes en las primeras publicaciones. */
     public static final Map<String, EventContract.Rule> RULES = Map.ofEntries(
         Map.entry("REPORT_CREATED", rule("REPORT", "version", "")),
         Map.entry("REPORT_UPDATED", rule("REPORT", "version", "")),

@@ -24,7 +24,7 @@ Se valoraron SQL nativo y PostGIS, cálculo por consulta y caché persistente, c
 
 ## Decisión
 
-Mantener las siete funciones y sus índices con geografía provincial fija en V1. Cada expediente operativo aporta un punto. El personal global, el coordinador vigente de su departamento activo, el técnico elegible de una asignación activa y el titular de algún reporte validado ven la ubicación operativa exacta. Para otros usuarios, al menos un reporte validado habilita la posición aproximada. Los expedientes absorbidos quedan excluidos. El acceso al detalle se autoriza por separado. La posición pública se obtiene una vez por celda, se filtra por viewport y solo entonces se agrupa.
+Mantener las siete funciones con geografía provincial fija de V1. La etiqueta pública se deriva del identificador. Se mantiene únicamente el índice espacial exacto compartido por ambas ramas tras [comparar los planes y las escrituras](../design-docs/DD-004-territorio.md#comprobación-del-índice-espacial). Cada expediente operativo aporta un punto. El personal global, el coordinador vigente de su departamento activo, el técnico elegible de una asignación activa y el titular de algún reporte validado ven la ubicación operativa exacta. Para otros usuarios, al menos un reporte validado habilita la posición aproximada. Los expedientes absorbidos quedan excluidos. El acceso al detalle se autoriza por separado. La posición pública se obtiene una vez por celda, se filtra por viewport y solo entonces se agrupa.
 
 ## Consecuencias
 

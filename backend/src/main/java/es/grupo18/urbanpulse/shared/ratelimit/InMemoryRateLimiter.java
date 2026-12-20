@@ -1,7 +1,7 @@
 package es.grupo18.urbanpulse.shared.ratelimit;
 
 import java.util.Comparator;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.NavigableSet;
 import java.util.TreeSet;
@@ -25,7 +25,7 @@ public class InMemoryRateLimiter {
 
     private final RateLimitProperties properties;
     private final LongSupplier ticker;
-    private final Map<String, Bucket> buckets = new LinkedHashMap<>(16, 0.75f, true);
+    private final Map<String, Bucket> buckets = new HashMap<>();
 
     private final NavigableSet<Bucket> expirations = new TreeSet<>(
             Comparator.comparingLong((Bucket bucket) -> bucket.expiresAt).thenComparing(bucket -> bucket.key));

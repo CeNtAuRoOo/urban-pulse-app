@@ -25,6 +25,25 @@ import es.grupo18.urbanpulse.identity.model.User;
 public interface UserRepository extends JpaRepository<User, UUID> {
 
     /**
+     * Proyección mínima para comparar la contraseña fuera de la transacción.
+     *
+     * @param id identidad vigente al iniciar la comparación
+     * @param passwordHash hash que se contrasta fuera de la transacción
+     * @param tokenVersion versión que debe seguir vigente al emitir
+     */
+    record Credential(UUID id, String passwordHash, long tokenVersion) {
+        @Override public String toString() { return "Credential[REDACTED]"; }
+    }
+
+    /**
+     * Busca la credencial sin cargar pertenencias. La emisión exige una segunda comprobación.
+     *
+     * @param email dirección normalizada
+     * @return datos mínimos para comparar la contraseña sin mantener la conexión durante BCrypt
+     */
+    Optional<Credential> findCredentialByEmail(String email);
+
+    /**
      * Busca un usuario por su correo electrónico, cargando también sus asignaciones de roles globales.
      *
      * @param email correo electrónico normalizado del usuario
@@ -34,26 +53,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByEmail(String email);
 
     /**
-     * Busca un usuario aplicando un bloqueo pesimista de escritura para evitar modificaciones concurrentes durante el
-     * cambio de contraseña.
+     * Busca un usuario aplicando un bloqueo pesimista de escritura sin cargar colecciones. Los permisos se
+     * consultan después de adquirir la fila y se mantienen protegidos hasta finalizar la transacción.
      *
      * @param id identificador del usuario
      * @return usuario bloqueado, o un Optional vacío si no existe
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
-    Optional<User> findForPasswordChange(@Param("id") UUID id);
-
-    /**
-     * Busca un usuario aplicando un bloqueo pesimista de escritura para coordinar las operaciones concurrentes de
-     * confirmación, reenvío y eliminación de cuentas pendientes de verificación.
-     *
-     * @param id identificador del usuario que se desea bloquear
-     * @return usuario bloqueado, o un Optional vacío si no existe
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select u from User u where u.id = :id")
-    Optional<User> findForEmailVerification(@Param("id") UUID id);
+    Optional<User> findForUpdate(@Param("id") UUID id);
 
     /**
      * Consulta el estado de seguridad de un usuario y sus roles globales actuales. Devuelve una fila por asignación de
@@ -161,10 +169,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findAllWithRolesByIdIn(@Param("ids") List<UUID> ids);
 
     /**
-     * Serializa las escrituras de organización y de actividad antes de bloquear usuarios. El bloqueo transaccional
-     * PostgreSQL se libera tanto al confirmar como al abortar.
+     * Reserva en modo exclusivo la misma clave que las decisiones de trabajo toman en modo compartido.
+     * Se adquiere antes de bloquear cuentas y PostgreSQL la libera tanto al confirmar como al abortar.
      *
-     * @return true al adquirir el bloqueo compartido por la administración de cuentas
+     * @return true al adquirir la reserva exclusiva de esta transacción
      */
     @Query(value = "select true from pg_advisory_xact_lock(182011, 1)", nativeQuery = true)
     boolean lockAccountAdministration();

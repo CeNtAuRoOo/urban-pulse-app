@@ -1,27 +1,5 @@
 package es.grupo18.urbanpulse.urban_context.service;
 
-import java.util.List;
-
-import org.springframework.data.domain.PageRequest;
-import org.springframework.http.HttpStatus;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.locationtech.jts.geom.Coordinate;
-import org.locationtech.jts.geom.GeometryFactory;
-import org.locationtech.jts.geom.PrecisionModel;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import es.grupo18.urbanpulse.shared.error.ApiException;
-import es.grupo18.urbanpulse.urban_context.dto.UrbanAssetDTO;
-import es.grupo18.urbanpulse.urban_context.mappers.UrbanAssetMapper;
-import es.grupo18.urbanpulse.urban_context.model.UrbanAsset;
-import es.grupo18.urbanpulse.urban_context.repository.UrbanAssetRepository;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyDouble;
@@ -31,6 +9,32 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
+
+import org.geolatte.geom.jts.JTS;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.PrecisionModel;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import tools.jackson.databind.json.JsonMapper;
+
+import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.pagination.CursorCodec;
+import es.grupo18.urbanpulse.urban_context.dto.UrbanAssetDTO;
+import es.grupo18.urbanpulse.urban_context.mappers.UrbanAssetMapper;
+import es.grupo18.urbanpulse.urban_context.repository.UrbanAssetRepository;
+import es.grupo18.urbanpulse.urban_context.repository.UrbanAssetRow;
 
 @ExtendWith(MockitoExtension.class)
 class UrbanAssetServiceTest {
@@ -43,12 +47,18 @@ class UrbanAssetServiceTest {
     @Mock
     private UrbanAssetMapper mapper;
 
-    @InjectMocks
+    private final UUID subject = UUID.randomUUID();
     private UrbanAssetService service;
 
-    // geom obligatorio por invariante de UrbanAsset.create
-    private static final UrbanAsset ENTITY = UrbanAsset.create("Ferrocarriles", "Estación", null, null, null, null,
-            null, null, GF.createPoint(new Coordinate(439000.0, 4473000.0)));
+    @BeforeEach
+    void configureCursors() {
+        var cursors = new CursorCodec(Base64.getEncoder().encodeToString(new byte[32]), Clock.systemUTC(),
+                JsonMapper.builder().build(), IllegalArgumentException::new);
+        service = new UrbanAssetService(assets, mapper, cursors);
+    }
+
+    private static final UrbanAssetRow ENTITY = new UrbanAssetRow(1L, "Ferrocarriles", "Estación", null, null,
+            JTS.from(GF.createPoint(new Coordinate(439000.0, 4473000.0))));
 
     private static final UrbanAssetDTO DTO = new UrbanAssetDTO(1L, "Ferrocarriles", "Estación", null, null, null, null,
             null, null, "POINT (439000 4473000)");
@@ -57,35 +67,35 @@ class UrbanAssetServiceTest {
 
     @Test
     void nullTypeDelegatesWithoutFilter() {
-        when(assets.searchBySourceTable(null, PageRequest.of(0, 500))).thenReturn(List.of(ENTITY));
+        when(assets.searchBySourceTable(null, 0, 21)).thenReturn(List.of(ENTITY));
         when(mapper.toDTO(ENTITY)).thenReturn(DTO);
 
-        assertThat(service.search(null, null, null, null)).containsExactly(DTO);
+        assertThat(service.catalog(subject, null, null, 20).data()).containsExactly(DTO);
     }
 
     @Test
     void blankTypeIsTreatedAsAbsent() {
-        when(assets.searchBySourceTable(null, PageRequest.of(0, 500))).thenReturn(List.of());
+        when(assets.searchBySourceTable(null, 0, 21)).thenReturn(List.of());
 
-        service.search("   ", null, null, null);
+        service.catalog(subject, "   ", null, 20).data();
 
-        verify(assets).searchBySourceTable(null, PageRequest.of(0, 500));
+        verify(assets).searchBySourceTable(null, 0, 21);
     }
 
     @Test
     void typeIsTrimmedBeforeFiltering() {
-        when(assets.searchBySourceTable("Ferrocarriles", PageRequest.of(0, 500))).thenReturn(List.of());
+        when(assets.searchBySourceTable("Ferrocarriles", 0, 21)).thenReturn(List.of());
 
-        service.search("  Ferrocarriles  ", null, null, null);
+        service.catalog(subject, "  Ferrocarriles  ", null, 20).data();
 
-        verify(assets).searchBySourceTable("Ferrocarriles", PageRequest.of(0, 500));
+        verify(assets).searchBySourceTable("Ferrocarriles", 0, 21);
     }
 
     @Test
     void emptyResultMapsToEmptyList() {
-        when(assets.searchBySourceTable("Nada", PageRequest.of(0, 500))).thenReturn(List.of());
+        when(assets.searchBySourceTable("Nada", 0, 21)).thenReturn(List.of());
 
-        assertThat(service.search("Nada", null, null, null)).isEmpty();
+        assertThat(service.catalog(subject, "Nada", null, 20).data()).isEmpty();
     }
 
     // --- Con proximidad ---------------------------------------------------
@@ -96,40 +106,40 @@ class UrbanAssetServiceTest {
                 .thenReturn(List.of(ENTITY));
         when(mapper.toDTO(ENTITY)).thenReturn(DTO);
 
-        List<UrbanAssetDTO> result = service.search("Ferrocarriles", 37.3891, -5.9845, 1500.0);
+        List<UrbanAssetDTO> result = service.nearby("Ferrocarriles", 37.3891, -5.9845, 1500.0).data();
 
         assertThat(result).containsExactly(DTO);
         // Verifica el orden (sourceTable, lon, lat, radius): fácil de invertir
-        verify(assets).searchByProximity("Ferrocarriles", -5.9845, 37.3891, 1500.0, UrbanAssetRepository.MAX_RESULTS);
+        verify(assets).searchByProximity("Ferrocarriles", -5.9845, 37.3891, 1500.0, UrbanAssetRepository.MAX_RESULTS + 1);
     }
 
     @Test
     void proximityWithoutTypeForwardsNullSourceTable() {
         when(assets.searchByProximity(isNull(), eq(-5.9845), eq(37.3891), eq(500.0), anyInt())).thenReturn(List.of());
 
-        service.search(null, 37.3891, -5.9845, 500.0);
+        service.nearby(null, 37.3891, -5.9845, 500.0);
 
-        verify(assets).searchByProximity(null, -5.9845, 37.3891, 500.0, UrbanAssetRepository.MAX_RESULTS);
+        verify(assets).searchByProximity(null, -5.9845, 37.3891, 500.0, UrbanAssetRepository.MAX_RESULTS + 1);
     }
 
     @ParameterizedTest(name = "lat={0}, lon={1}, radius={2} -> {3}")
-    @CsvSource({ "NaN, -5.98, 1000, INVALID_LATITUDE", "Infinity, -5.98, 1000, INVALID_LATITUDE",
-            "36.7, NaN, 1000, INVALID_LONGITUDE", "36.7, -Infinity, 1000, INVALID_LONGITUDE",
-            "36.7, -4.4, NaN, INVALID_RADIUS", "36.7, -4.4, Infinity, INVALID_RADIUS",
-            "91.0,     -5.98,  1000, INVALID_LATITUDE", "-90.1,    -5.98,  1000, INVALID_LATITUDE",
-            "37.3891,  181.0,  1000, INVALID_LONGITUDE", "37.3891, -180.1,  1000, INVALID_LONGITUDE",
-            "37.3891, -5.9845,  0.5, INVALID_RADIUS", "37.3891, -5.9845, 5001, INVALID_RADIUS", })
+    @CsvSource({ "NaN, -5.98, 1000, INVALID_PARAMETER", "Infinity, -5.98, 1000, INVALID_PARAMETER",
+            "36.7, NaN, 1000, INVALID_PARAMETER", "36.7, -Infinity, 1000, INVALID_PARAMETER",
+            "36.7, -4.4, NaN, INVALID_PARAMETER", "36.7, -4.4, Infinity, INVALID_PARAMETER",
+            "91.0,     -5.98,  1000, INVALID_PARAMETER", "-90.1,    -5.98,  1000, INVALID_PARAMETER",
+            "37.3891,  181.0,  1000, INVALID_PARAMETER", "37.3891, -180.1,  1000, INVALID_PARAMETER",
+            "37.3891, -5.9845,  0.5, INVALID_PARAMETER", "37.3891, -5.9845, 5001, INVALID_PARAMETER", })
     void outOfRangeProximityIsRejectedBeforeHittingTheRepository(double lat, double lon, double radius, String code) {
-        assertThatThrownBy(() -> service.search(null, lat, lon, radius)).isInstanceOf(ApiException.class)
+        assertThatThrownBy(() -> service.nearby(null, lat, lon, radius)).isInstanceOf(ApiException.class)
                 .extracting("status", "code").containsExactly(HttpStatus.BAD_REQUEST, code);
         verifyNoInteractions(assets, mapper);
     }
 
-    @ParameterizedTest(name = "only {0} -> INCOMPLETE_PROXIMITY_PARAMETERS")
+    @ParameterizedTest(name = "only {0} -> INVALID_PARAMETER")
     @CsvSource({ "37.3891, ,        ,", "        , -5.9845, ,", "        ,        , 1000", })
     void partiallySuppliedProximityIsRejected(Double lat, Double lon, Double radius) {
-        assertThatThrownBy(() -> service.search(null, lat, lon, radius)).isInstanceOf(ApiException.class)
-                .extracting("code").isEqualTo("INCOMPLETE_PROXIMITY_PARAMETERS");
+        assertThatThrownBy(() -> service.nearby(null, lat, lon, radius)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("INVALID_PARAMETER");
         verifyNoInteractions(assets, mapper);
     }
 
@@ -137,33 +147,41 @@ class UrbanAssetServiceTest {
     void radiusExactlyAtBoundsIsAccepted() {
         when(assets.searchByProximity(eq(null), anyDouble(), anyDouble(), eq(5000.0), anyInt())).thenReturn(List.of());
 
-        service.search(null, 37.3891, -5.9845, 5000.0);
+        service.nearby(null, 37.3891, -5.9845, 5000.0);
 
         verify(assets).searchByProximity(eq(null), eq(-5.9845), eq(37.3891), eq(5000.0),
-                eq(UrbanAssetRepository.MAX_RESULTS));
+                eq(UrbanAssetRepository.MAX_RESULTS + 1));
     }
 
     @Test
     void latitudeExactlyAtBoundsIsAccepted() {
         when(assets.searchByProximity(eq(null), anyDouble(), eq(90.0), anyDouble(), anyInt())).thenReturn(List.of());
 
-        service.search(null, 90.0, 0.0, 100.0);
+        service.nearby(null, 90.0, 0.0, 100.0);
 
-        verify(assets).searchByProximity(eq(null), eq(0.0), eq(90.0), eq(100.0), eq(UrbanAssetRepository.MAX_RESULTS));
+        verify(assets).searchByProximity(eq(null), eq(0.0), eq(90.0), eq(100.0), eq(UrbanAssetRepository.MAX_RESULTS + 1));
     }
 
     @Test
     void rechazaTipoExcesivoControlesYSustitutosAntesDeConsultar() {
         for (String type : List.of("x".repeat(65), "origen\u0000privado", "\ud800")) {
-            assertThatThrownBy(() -> service.search(type, null, null, null)).isInstanceOf(ApiException.class)
-                    .extracting("code").isEqualTo("INVALID_TYPE");
+            assertThatThrownBy(() -> service.catalog(subject, type, null, 20).data()).isInstanceOf(ApiException.class)
+                    .extracting("code").isEqualTo("INVALID_PARAMETER");
         }
         verifyNoInteractions(assets, mapper);
     }
 
     @Test
     void admiteOrigenUnicodeYRadioMinimo() {
-        service.search("  Árboles 🌳  ", 36.72, -4.42, 1.0);
-        verify(assets).searchByProximity("Árboles 🌳", -4.42, 36.72, 1.0, 500);
+        service.nearby("  Árboles 🌳  ", 36.72, -4.42, 1.0);
+        verify(assets).searchByProximity("Árboles 🌳", -4.42, 36.72, 1.0, 501);
+    }
+
+    @Test
+    void unexpectedProjectionErrorsAreNotEmptySelections() {
+        var failure = new org.springframework.dao.DataAccessResourceFailureException("test",
+                new org.postgresql.util.PSQLException("Projection failure", org.postgresql.util.PSQLState.UNEXPECTED_ERROR));
+        when(assets.searchByProximity(null, -4.42, 36.72, 1.0, 501)).thenThrow(failure);
+        assertThatThrownBy(() -> service.nearby(null, 36.72, -4.42, 1.0)).isSameAs(failure);
     }
 }

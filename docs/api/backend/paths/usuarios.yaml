@@ -1,0 +1,329 @@
+/users/me:
+  get:
+    x-implementation: implemented
+    tags:
+      - Usuarios
+    summary: Consultar mi perfil
+    description: >-
+      Consulta el detalle del titular y sus roles globales. Requiere correo verificado.
+    x-email-verified: true
+    operationId: getUsersMe
+    x-roles:
+      - AUTHENTICATED
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/usuarios.yaml#/UserDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+  patch:
+    x-implementation: implemented
+    tags:
+      - Usuarios
+    summary: Modificar mi perfil
+    description: >-
+      Actualiza únicamente el nombre público. Se vuelve a comprobar la cuenta y versión de seguridad bajo bloqueo.
+    x-email-verified: true
+    x-max-body-bytes: 65536
+    operationId: patchUsersMe
+    x-roles:
+      - AUTHENTICATED
+    requestBody:
+      description: Cuerpo JSON en UTF-8 de hasta 65536 bytes.
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/usuarios.yaml#/UpdateMyProfileRequest"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/usuarios.yaml#/UserDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/users:
+  get:
+    x-implementation: implemented
+    tags:
+      - Usuarios
+    summary: Listar usuarios
+    description: >-
+      ADMIN con correo verificado. La lista se ordena por createdAt DESC, id ASC.
+      Se filtra por actividad de cuenta y por rol antes del recuento. El filtro por rol
+      departamental considera solo episodios abiertos. El resumen devuelve los roles globales.
+      Las filas y el total pertenecen a la misma instantánea local.
+    x-email-verified: true
+    operationId: getUsers
+    x-roles:
+      - ADMIN
+    parameters:
+      - $ref: "../components/parameters.yaml#/Page"
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - name: role
+        in: query
+        required: false
+        schema:
+          $ref: ../components/schemas/usuarios.yaml#/RoleCode
+        description: Filtrar por rol global asignado o pertenencia departamental activa.
+      - name: active
+        in: query
+        required: false
+        schema:
+          type: boolean
+        description: Filtrar por actividad.
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/usuarios.yaml#/UsersPageDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/users/{userId}:
+  get:
+    x-implementation: implemented
+    tags:
+      - Usuarios
+    summary: Consultar usuario
+    description: >-
+      Consulta administrativa del detalle de una cuenta, incluso si está inactiva.
+    x-email-verified: true
+    operationId: getUsersUserId
+    x-roles:
+      - ADMIN
+    parameters:
+      - $ref: "../components/parameters.yaml#/UserId"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/usuarios.yaml#/UserDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+  patch:
+    x-implementation: implemented
+    tags:
+      - Usuarios
+    summary: Administrar usuario
+    description:
+      Permite activar/desactivar la cuenta. Los roles se conceden mediante invitaciones; las
+      adscripciones departamentales tienen reglas propias. La baja invalida los tokens anteriores y retira en la misma
+      transacción los trabajos individuales y los colectivos que pierdan su último técnico elegible. La reactivación
+      conserva los episodios abiertos y no restaura trabajos retirados ni tokens revocados.
+    x-email-verified: true
+    x-max-body-bytes: 65536
+    operationId: patchUsersUserId
+    x-roles:
+      - ADMIN
+    parameters:
+      - $ref: "../components/parameters.yaml#/UserId"
+    requestBody:
+      description: Cuerpo JSON en UTF-8 de hasta 65536 bytes.
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/usuarios.yaml#/AdminUpdateUserRequest"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/usuarios.yaml#/UserDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "409":
+        description: LAST_ACTIVE_ADMIN; la baja dejaría sin ADMIN activo y verificado. La autodesactivación se permite si queda otro.
+        content:
+          application/problem+json:
+            schema:
+              $ref: "../components/schemas/comunes.yaml#/ProblemDetail"
+      "413":
+        $ref: "../components/responses.yaml#/PayloadTooLarge"
+      "415":
+        $ref: "../components/responses.yaml#/UnsupportedMediaType"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/users/me/department-memberships:
+  get:
+    x-implementation: implemented
+    tags: [Usuarios]
+    summary: Consultar mis pertenencias departamentales
+    description: >-
+      Acceso del titular activo con correo verificado.
+      Orden joinedAt DESC, id ASC. Cada ingreso conserva su UUID de episodio, también al finalizar.
+      El servidor autoriza con datos vigentes, independientemente de las páginas que haya leído el cliente.
+    operationId: getMyDepartmentMemberships
+    x-email-verified: true
+    x-roles: [AUTHENTICATED]
+    parameters:
+      - name: active
+        in: query
+        description: true para episodios abiertos, false para finalizados. Si se omite se incluyen ambos.
+        schema: { type: boolean }
+      - $ref: "../components/parameters.yaml#/Cursor"
+      - $ref: "../components/parameters.yaml#/PageSize"
+    responses:
+      "200":
+        description: Episodios visibles de la cuenta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/usuarios.yaml#/MembershipPage"
+            example:
+              data:
+                - id: 019a0000-0000-7000-8000-000000000311
+                  department:
+                    id: 019a0000-0000-7000-8000-000000000201
+                    name: Mantenimiento
+                    code: MANT
+                    description: null
+                    active: true
+                  role: DEPARTMENT_COORDINATOR
+                  joinedAt: "2026-09-10T12:00:00Z"
+                  leftAt: null
+              pagination: { pageSize: 20, nextCursor: null }
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/users/{userId}/department-memberships:
+  get:
+    x-implementation: implemented
+    tags: [Usuarios]
+    summary: Consultar pertenencias departamentales de una cuenta
+    description: >-
+      ADMIN puede recuperar también el historial de cuentas inactivas.
+      Orden joinedAt DESC, id ASC. Cada ingreso conserva su UUID de episodio, también al finalizar.
+      El servidor autoriza con datos vigentes, independientemente de las páginas que haya leído el cliente.
+    operationId: getUserDepartmentMemberships
+    x-email-verified: true
+    x-roles: [ADMIN]
+    parameters:
+      - $ref: "../components/parameters.yaml#/UserId"
+      - name: active
+        in: query
+        description: true para episodios abiertos, false para finalizados. Si se omite se incluyen ambos.
+        schema: { type: boolean }
+      - $ref: "../components/parameters.yaml#/Cursor"
+      - $ref: "../components/parameters.yaml#/PageSize"
+    responses:
+      "200":
+        description: Episodios visibles de la cuenta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/usuarios.yaml#/MembershipPage"
+            example:
+              data:
+                - id: 019a0000-0000-7000-8000-000000000311
+                  department:
+                    id: 019a0000-0000-7000-8000-000000000201
+                    name: Mantenimiento
+                    code: MANT
+                    description: null
+                    active: true
+                  role: DEPARTMENT_COORDINATOR
+                  joinedAt: "2026-09-10T12:00:00Z"
+                  leftAt: null
+              pagination: { pageSize: 20, nextCursor: null }
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"

@@ -1,10 +1,15 @@
 package es.grupo18.urbanpulse.audit.outbox;
 
+import java.nio.charset.StandardCharsets;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,32 +19,70 @@ import tools.jackson.databind.json.JsonMapper;
 import es.grupo18.urbanpulse.audit.messaging.AuditMessage;
 import es.grupo18.urbanpulse.audit.messaging.EventContract;
 
-/** JDBC participa en la conexión de JpaTransactionManager: nunca confirma por separado. */
+/**
+ * Escribe en la conexión de JpaTransactionManager. Cada transacción mantiene su propia
+ * correlación, que se suspende y recupera con ella. Identifica el conjunto de efectos,
+ * incluso cuando varios mensajes vuelven a enviarse en intentos AMQP distintos.
+ */
 @Service
 public class OutboxRecorder implements AuditRecorder {
     private static final Object CORRELATION = new Object();
-    private final JdbcClient jdbc;
+    private static final int BLOCK_SIZE = 100;
+    private static final String INSERT = """
+            insert into audit_outbox(id,schema_version,payload,occurred_at) values(?,2,?,?)
+            """;
+    private final JdbcTemplate jdbc;
     private final EventContract contract;
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    public OutboxRecorder(JdbcClient jdbc, EventContract contract) {
-        this.jdbc = jdbc; this.contract = contract;
+    /**
+     * Prepara la inserción de hechos validados en la transacción de dominio.
+     *
+     * @param jdbc conexión transaccional del dominio
+     * @param contract misma validación que aplica el consumidor
+     */
+    public OutboxRecorder(JdbcTemplate jdbc, EventContract contract) {
+        this.jdbc = jdbc;
+        this.contract = contract;
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID record(String action, String resource, UUID resourceId, UUID actor,
             UUID reportId, UUID incidentId, Instant occurredAt, Map<String, String> details) {
-        occurredAt = occurredAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        UUID id = jdbc.sql("select uuidv7()").query(UUID.class).single();
-        var event = new AuditMessage(id, 2, "urbanpulse-backend", action, resource,
-                resourceId.toString(), actor, reportId, incidentId, occurredAt, correlation(), null, details);
-        byte[] body = mapper.writeValueAsBytes(event);
-        contract.decode(body); // Incluye el límite de bytes y las reglas por acción antes de escribir.
-        jdbc.sql("""
-                insert into audit_outbox(id,schema_version,payload,occurred_at) values(?,2,?,?)
-                """).params(id, new String(body, java.nio.charset.StandardCharsets.UTF_8), Timestamp.from(occurredAt)).update();
+        UUID id = jdbc.queryForObject("select uuidv7()", UUID.class);
+        var fact = new Fact(action, resource, resourceId, reportId, incidentId, details);
+        if (jdbc.update(INSERT, row(id, actor, occurredAt, fact)) != 1) {
+            throw new IllegalStateException("Outbox insert failed");
+        }
         return id;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordAll(UUID actor, Instant occurredAt, List<Fact> facts) {
+        for (int first = 0; first < facts.size(); first += BLOCK_SIZE) {
+            int size = Math.min(BLOCK_SIZE, facts.size() - first);
+            var ids = jdbc.queryForList("select uuidv7() from generate_series(1, ?)", UUID.class, size);
+            var batch = new ArrayList<Object[]>(size);
+            for (int n = 0; n < size; n++) {
+                batch.add(row(ids.get(n), actor, occurredAt, facts.get(first + n)));
+            }
+            int[] written = jdbc.batchUpdate(INSERT, batch);
+            if (written.length != size || java.util.Arrays.stream(written)
+                    .anyMatch(count -> count != 1 && count != Statement.SUCCESS_NO_INFO)) {
+                throw new IllegalStateException("Incomplete outbox batch");
+            }
+        }
+    }
+
+    private Object[] row(UUID id, UUID actor, Instant time, Fact fact) {
+        Instant at = time.truncatedTo(ChronoUnit.MICROS);
+        var event = new AuditMessage(id, 2, "urbanpulse-backend", fact.action(), fact.resource(),
+                fact.resourceId().toString(), actor, fact.reportId(), fact.incidentId(), at, correlation(), null, fact.details());
+        byte[] body = mapper.writeValueAsBytes(event);
+        contract.decode(body);
+        return new Object[] {id, new String(body, StandardCharsets.UTF_8), Timestamp.from(at)};
     }
 
     private static String correlation() {

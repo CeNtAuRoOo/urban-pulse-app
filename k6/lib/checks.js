@@ -1,4 +1,4 @@
-import { decisions, has, isUuid, priorities, shape, states, text, timestamp } from "./contracts.js";
+import { decisions, has, isUuid, priorities, shape, reportStates, incidentStates, text, timestamp } from "./contracts.js";
 import { header } from "./headers.js";
 
 export const strongEtag = (response) => /^"sha256-[0-9a-f]{64}"$/.test(header(response, "ETag"));
@@ -17,21 +17,27 @@ export function coordinates(value, allowAccuracy = true) {
 }
 
 const location = (value) => shape(value, ["coordinates"]) && coordinates(value.coordinates);
-const category = (value) =>
+export const category = (value) =>
   shape(value, ["id", "name", "description", "active"]) &&
   isUuid(value.id) &&
   text(value.name) &&
   (value.description === null || text(value.description)) &&
   typeof value.active === "boolean";
-const department = (value) =>
+export const department = (value) =>
   shape(value, ["id", "name", "code", "description", "active"]) &&
   isUuid(value.id) &&
   text(value.name) &&
   text(value.code) &&
   (value.description === null || text(value.description)) &&
   typeof value.active === "boolean";
-export const catalog = (data, kind = "category") =>
-  Array.isArray(data) && data.every(kind === "department" ? department : category);
+const departmentSummary = (value) =>
+  shape(value, ["id", "name", "code"]) && isUuid(value.id) && text(value.name) && text(value.code);
+
+export const membership = (item) =>
+  shape(item, ["id", "department", "role", "joinedAt", "leftAt"]) &&
+  isUuid(item.id) && department(item.department) &&
+  ["DEPARTMENT_COORDINATOR", "TECHNICIAN"].includes(item.role) &&
+  timestamp(item.joinedAt) && (item.leftAt === null || timestamp(item.leftAt));
 
 export function userProfile(data, actor) {
   return (
@@ -43,7 +49,6 @@ export function userProfile(data, actor) {
       "active",
       "createdAt",
       "roles",
-      "departmentMemberships",
     ]) &&
     isUuid(data.id) &&
     data.id === actor.subject &&
@@ -57,36 +62,20 @@ export function userProfile(data, actor) {
     new Set(data.roles).size === data.roles.length &&
     data.roles.includes("CITIZEN") &&
     data.roles.includes(actor.role) &&
-    (actor.role !== "CITIZEN" || !data.roles.some((role) => ["ADMIN", "OPERATOR", "AUDITOR"].includes(role))) &&
-    Array.isArray(data.departmentMemberships) &&
-    data.departmentMemberships.every(
-      (membership) =>
-        shape(membership, ["department", "role", "joinedAt", "leftAt"]) &&
-        department(membership.department) &&
-        ["DEPARTMENT_COORDINATOR", "TECHNICIAN"].includes(membership.role) &&
-        timestamp(membership.joinedAt) &&
-        (membership.leftAt === null || timestamp(membership.leftAt))
-    )
+    (actor.role !== "CITIZEN" || !data.roles.some((role) => ["ADMIN", "OPERATOR", "AUDITOR"].includes(role)))
   );
 }
 
-const summaryRequired = ["id", "title", "status", "location", "createdAt", "updatedAt", "version"];
-const summaryOptional = ["category", "priority"];
-function summaryValues(item) {
-  return (
-    isUuid(item.id) &&
-    text(item.title) &&
-    states.includes(item.status) &&
-    Number.isSafeInteger(item.version) &&
-    item.version >= 0 &&
-    timestamp(item.createdAt) &&
-    timestamp(item.updatedAt) &&
-    location(item.location) &&
-    (!has(item, "category") || category(item.category)) &&
-    (!has(item, "priority") || priorities.includes(item.priority))
-  );
+export function cursorPage(data, pageSize, itemCheck) {
+  if (!shape(data, ["data", "pagination"]) || !Array.isArray(data.data) ||
+      !shape(data.pagination, ["pageSize", "nextCursor"])) return false;
+  const { nextCursor } = data.pagination;
+  return Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= 100 &&
+    data.pagination.pageSize === pageSize && data.data.length <= pageSize &&
+    (nextCursor === null || (text(nextCursor) && nextCursor.length > 0 &&
+      nextCursor.length <= 384 && data.data.length === pageSize)) &&
+    data.data.every(itemCheck);
 }
-export const summary = (item) => shape(item, summaryRequired, summaryOptional) && summaryValues(item);
 
 export function pageOf(data, page, pageSize, itemCheck) {
   if (
@@ -109,23 +98,6 @@ export function pageOf(data, page, pageSize, itemCheck) {
     p.totalPages === Math.ceil(p.totalItems / pageSize) &&
     data.data.length === Math.min(pageSize, Math.max(0, p.totalItems - (page - 1) * pageSize)) &&
     data.data.every(itemCheck)
-  );
-}
-
-export function incident(data, id, owner) {
-  return (
-    shape(
-      data,
-      [...summaryRequired, "description", "reporter"],
-      [...summaryOptional, "assignedDepartment", "resolvedAt", "closedAt"]
-    ) &&
-    summaryValues(data) &&
-    data.id === id &&
-    text(data.description) &&
-    userSummary(data.reporter) &&
-    (!owner || data.reporter.id === owner) &&
-    (!has(data, "assignedDepartment") || department(data.assignedDepartment)) &&
-    ["resolvedAt", "closedAt"].every((key) => !has(data, key) || timestamp(data[key]))
   );
 }
 
@@ -160,20 +132,27 @@ function historyDetails(type, details) {
 }
 
 export function reportSummary(item) {
-  return shape(item, ["reportId", "incidentId", ...summaryRequired.slice(1)], summaryOptional) &&
-    isUuid(item.incidentId) && item.reportId !== item.incidentId &&
-    ["REPORTED", "AWAITING_INFORMATION", "VALIDATED", "REJECTED"].includes(item.status) &&
-    summaryValues({ ...item, id: item.reportId });
+  return (
+    shape(item, ["reportId", "incidentId", "title", "status", "location", "createdAt", "updatedAt", "version"],
+      ["category", "priority"]) &&
+    isUuid(item.reportId) && isUuid(item.incidentId) && item.reportId !== item.incidentId &&
+    text(item.title) && reportStates.includes(item.status) && Number.isSafeInteger(item.version) && item.version >= 0 &&
+    timestamp(item.createdAt) && timestamp(item.updatedAt) && location(item.location) &&
+    (!has(item, "category") || category(item.category)) &&
+    (!has(item, "priority") || priorities.includes(item.priority))
+  );
 }
 
+// Los escenarios de detalle se ejecutan como titular o personal global, con informante visible.
 export function reportDetail(data, id, owner) {
+  if (!data) return false;
   const { description, reporter, associatedAt, incidentVersion, incidentStatus, validatedReportCount, assignedDepartment,
     resolvedAt, closedAt, ...item } = data;
   return timestamp(associatedAt) && reportSummary(item) && item.reportId === id && text(description) && userSummary(reporter) &&
     (!owner || reporter.id === owner) && [incidentVersion, validatedReportCount].every(value =>
       value === undefined || (Number.isSafeInteger(value) && value >= 0)) &&
-    (incidentStatus === undefined || states.includes(incidentStatus) || incidentStatus === "PENDING") &&
-    (assignedDepartment === undefined || department(assignedDepartment)) &&
+    (incidentStatus === undefined || incidentStates.includes(incidentStatus)) &&
+    (assignedDepartment === undefined || departmentSummary(assignedDepartment)) &&
     [resolvedAt, closedAt].every(value => value === undefined || timestamp(value));
 }
 
@@ -201,7 +180,7 @@ export function outcome(data, id) {
     !shape(data, ["reportId", "status", "informationPending", "latestReview"]) ||
     !isUuid(data.reportId) ||
     data.reportId !== id ||
-    !states.includes(data.status) ||
+    !reportStates.includes(data.status) ||
     data.informationPending !== (data.status === "AWAITING_INFORMATION")
   )
     return false;
@@ -243,8 +222,8 @@ export function processingItem(resource, item) {
   }
   if (resource === "priority-decisions") {
     return (
-      shape(item, ["id", "incidentId", "priority", "source", "justification", "decidedBy", "decidedAt"], ["departmentId"]) &&
-      (item.departmentId == null || isUuid(item.departmentId)) &&
+      shape(item, ["id", "incidentId", "priority", "source", "justification", "decidedBy", "decidedAt", "departmentId"]) &&
+      (item.departmentId === null || isUuid(item.departmentId)) &&
       parent(item) &&
       priorities.includes(item.priority) &&
       ["MANUAL", "ASSISTED"].includes(item.source) &&
@@ -317,17 +296,18 @@ function mapFeature(item) {
     ) &&
     isUuid(item.incidentId) &&
     item.title === `Incidencia ${item.incidentId}` &&
-    states.includes(item.status) &&
+    incidentStates.includes(item.status) &&
     timestamp(item.createdAt) &&
     typeof item.canAccessPrivateDetail === "boolean" &&
-    item.coordinatePrecision === (item.canAccessPrivateDetail ? "EXACT" : "APPROXIMATE") &&
+    ["EXACT", "APPROXIMATE"].includes(item.coordinatePrecision) &&
+    (!item.canAccessPrivateDetail || item.coordinatePrecision === "EXACT") &&
     (!has(item, "category") ||
       (shape(item.category, ["id", "name"]) && isUuid(item.category.id) && text(item.category.name))) &&
     (!has(item, "priority") || priorities.includes(item.priority))
   );
 }
 
-export function map(data, expectedId) {
+export function map(data, expectedId, access) {
   if (
     !shape(data, ["items", "count", "totalIncidents"]) ||
     !Array.isArray(data.items) ||
@@ -342,7 +322,9 @@ export function map(data, expectedId) {
   return (
     Number.isSafeInteger(total) &&
     data.totalIncidents === total &&
+    new Set(data.items.map(item => item.incidentId ?? item.clusterId)).size === data.items.length &&
     (expectedId === undefined ||
-      (isUuid(expectedId) && data.items.some((item) => item.incidentId === expectedId)))
+      (isUuid(expectedId) && data.items.some(item => item.incidentId === expectedId &&
+        (!access || (item.coordinatePrecision === access.precision && item.canAccessPrivateDetail === access.detail)))))
   );
 }

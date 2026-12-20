@@ -7,7 +7,7 @@ const id = n => `019b0000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const initial = () => ({ admin: true, auditor: true, coordinator: true, incidentId: id(20), status: 'VALIDATED', version: 0, mode: 'normal' });
 let state = initial();
 const users = { citizen: 1, admin: 2, auditor: 3, operator: 4, coordinator: 5, other: 6, technician: 7 };
-http.createServer(async (req, res) => {
+const server = http.createServer(async (req, res) => {
   const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(body === undefined ? undefined : JSON.stringify(body)); };
   const supplied = Buffer.from(req.headers['x-urbanpulse-service-key'] ?? '');
   if (supplied.length !== Buffer.byteLength(key) || !timingSafeEqual(supplied, Buffer.from(key))) return send(403, { code: 'SERVICE_FORBIDDEN' });
@@ -38,3 +38,6 @@ http.createServer(async (req, res) => {
     reportVersion: state.version, incidentVersion: 0, departmentNames: { [id(10)]: 'Vías públicas' } };
   send(200, context);
 }).listen(8082, '0.0.0.0', () => console.log('Doble HTTP de desarrollo en 8082; no es un proveedor de identidad.'));
+
+// Node es PID 1 en este contenedor. Completar las solicitudes abiertas antes de salir.
+process.once('SIGTERM', () => server.close());

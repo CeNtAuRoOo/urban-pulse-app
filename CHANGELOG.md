@@ -4,25 +4,40 @@ Registro de cambios relevantes de UrbanPulse, inspirado en [Keep a Changelog](ht
 
 ## Sin publicar
 
-- Audit Service consume mensajes sintéticos mediante RabbitMQ, conserva los eventos en PostgreSQL y delega la autorización por REST. El historial delegado aplica los permisos de trabajo técnico vigentes. La publicación desde el backend y la sustitución del historial local quedan pendientes. [Alcance](audit-service/README.md).
+### Desarrollo y documentación
 
+- La V1 municipal reúne el esquema completo para bases vacías. Auditoría conserva sus cuatro migraciones.
+- Ambos servicios usan Actuator y separan la configuración de desarrollo de la de pruebas. Los metadatos de Spring describen las propiedades personalizadas.
+- Los [scripts de PowerShell](scripts/README.md) reúnen ejecución, pruebas y generación de documentación. Compose selecciona los servicios por perfil y renueva los tres volúmenes de datos de desarrollo. Las pruebas Java se pueden ejecutar en Docker.
+- Las [fuentes OpenAPI](docs/api/README.md) se agrupan en `backend`, `audit-service` e `internal`. La validación genera el YAML público. El generador produce también el HTML y conserva los argumentos de npm en Windows.
+- Los [contratos de eventos](docs/events/README.md), la [operación](docs/operations.md) y las [pruebas](docs/testing.md) se documentan junto al resto del sistema. Los [diagramas](docs/diagrams/README.md) tienen una fuente Mermaid por vista. Los SVG y los dos derivados de OpenAPI quedan fuera de Git.
+
+### Dominio, API y auditoría
+
+- Expo usa cursores en «Mis reportes», el historial y el registro de auditoría. El panel de auditoría aplica el mismo intervalo de hasta 31 fechas UTC al registro y a las estadísticas.
+
+- El backend escribe hechos de negocio en la Outbox municipal. Auditoría consume mensajes v1 y v2 desde RabbitMQ, verifica duplicados y conserva el registro en su propia base. El historial por reporte se consulta allí con autorización delegada y consistencia eventual. ADMIN y AUDITOR acceden al registro general. [Integración](docs/operations.md).
+- Las cuentas, los catálogos y las bandejas aplican límites y órdenes estables. El historial de pertenencias y las colecciones cronológicas usan cursores vinculados al ámbito de lectura. Las estadísticas de auditoría exigen un intervalo de hasta 31 fechas UTC inclusivas.
+- Se han reforzado las validaciones HTTP, la revalidación de permisos bajo bloqueo y las garantías de fechas, fotografías y compensación. Un commit de resultado desconocido conserva el objeto para conciliación.
+- [Despliegue](docs/deployment.md) describe la instalación de ambas bases y el orden de activación.
+- La CI comprueba ambos artefactos, integra sus contratos y reproduce fallos y recuperación en proyectos aislados. [k6](k6/README.md) dispone de regresiones sin red, smoke y una línea base local con ambos servicios.
 - Los avisos ciudadanos se registran y revisan en `/reports`. Cada alta abre una incidencia operativa con identidad, ubicación y versión propias. La prioridad y la clasificación común corresponden al expediente.
 - Las evidencias y el historial individual utilizan el ID del reporte. El mapa publica un único punto por expediente con la precisión autorizada. La confirmación de un duplicado traslada el reporte y conserva el origen si tiene historial operativo.
 - Las incidencias admiten derivación y transferencia antes de distribuir trabajo. La coordinación vigente permite consultar reportes validados y modificar la prioridad en el departamento responsable.
-- La API 0.10.0 publica 83 operaciones bajo /api/v1. El cambio de contrato requiere adaptar el cliente Expo y los escenarios en línea de k6. [API](docs/api/README.md) · [Modelo](docs/domain-model.md).
+- La API 0.10.0 mantiene `/api/v1`. El cambio de contrato requiere adaptar el cliente Expo. [API](docs/api/README.md) · [Modelo](docs/domain-model.md).
 - Las asignaciones y las bajas respetan las fechas de las pertenencias que habilitan el trabajo. Si el reloj retrocede, la prioridad y la derivación siguen quedando después de los comentarios ya publicados.
 - La migración inicial V1 incluye equipos y adscripciones históricas, asignaciones, comentarios y evidencias de trabajo. El mapa y el seguimiento aplican el ámbito técnico vigente. La revisión de un reporte sigue su propio ciclo.
 - La aceptación colectiva permite que otro miembro vigente complete el trabajo. La supervisión puede retirarlo, reabrir una incidencia resuelta o cerrarla tras revisar los reportes tardíos.
 
 ## 2026-11-17 — Catálogo consultable de Contexto Urbano
 
+> Las entradas fechadas conservan el estado de cada entrega. Para ejecutar la versión actual, consultar [desarrollo](docs/development.md), [API](docs/api/README.md) y [pruebas](backend/README.md).
+
 - V1 instala PostGIS y el catálogo vacío en `cartografia`. Compose y Testcontainers utilizan la misma imagen PostgreSQL 18/PostGIS 3.6.
 - `GET /api/v1/urban-assets` limita ambos modos de consulta a 500 filas. La respuesta conserva el ID numérico y WKT métrico y oculta los contactos de origen. La adquisición de datos municipales queda fuera de esta fase.
 - Integración HTTP con Flyway, Hibernate Spatial y JWT, regresiones del inventario OpenAPI y conservación de las pruebas offline de k6. [Decisión del catálogo](docs/adr/ADR-018-catalogo-espacial.md).
 
-## [Unreleased]
-
-### Desarrollo reproducible y documentación
+### Desarrollo reproducible y documentación de aquella iteración
 
 - La carga inicial de Compose incorporó 10.000 avisos sintéticos en PostgreSQL desechable. Tras la separación de reporte y expediente, esos datos representan 10.000 reportes asociados a 9.999 incidencias operativas. [Desarrollo](docs/development.md).
 - La geografía provincial permanece fija al final de V1. El cambio de checksum requiere recrear las bases locales anteriores. [Procedencia y diseño](docs/design-docs/DD-004-territorio.md).
@@ -230,7 +245,7 @@ Las entregas originales de Autenticación e Invitaciones no incluían administra
 - Completado el subconjunto Department del tag Catálogos: listado/detalle con correo verificado y creación/PATCH con ADMIN global; desactivación sin DELETE.
 - UUIDv7 de Hibernate conforme al ADR-0011, PATCH con omisión diferenciada de null explícito, validación tras trim y bloqueo de fila para conservar cambios concurrentes.
 - ProblemDetail común con códigos de departamentos; solo las violaciones de los índices únicos conocidos se traducen a 409. UUID mal formado devuelve 400.
-- V2 y semillas conservadas; nuevas pruebas PostgreSQL aisladas para persistencia, restricciones, concurrencia y JWT real. Ver [contrato de Departamentos](docs/api/README.md#departamentos-implementados-catálogos) para comandos y resultados exactos.
+- V2 y semillas conservadas; nuevas pruebas PostgreSQL aisladas para persistencia, restricciones, concurrencia y JWT real. Consulta actual de [catálogos municipales](docs/api/README.md#catálogos-municipales).
 - Contrato modular y artefactos Redocly sincronizados; fuentes y exportaciones de Department actualizadas. Revisión visual manual completada posteriormente en diagrams.net: comprobadas las cuatro páginas del diagrama relacional y la página del diagrama de clases, sin textos cortados ni elementos solapados.
 
 Esta entrada describe la rama de Departamentos antes de la consolidación; las semillas y el esquema se sustituyen por la decisión del 02/11/2026.

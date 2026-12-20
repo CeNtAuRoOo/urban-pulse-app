@@ -29,8 +29,6 @@ import es.grupo18.urbanpulse.identity.model.UserRole;
 import es.grupo18.urbanpulse.identity.repository.RoleRepository;
 import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.identity.repository.UserRoleRepository;
-import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
-import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.security.JwtProperties;
 import es.grupo18.urbanpulse.shared.security.SecurityConfig;
@@ -52,7 +50,6 @@ class AuthServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final RoleRepository roles = mock(RoleRepository.class);
     private final UserRoleRepository assignments = mock(UserRoleRepository.class);
-    private final DepartmentMembershipRepository departmentMemberships = mock(DepartmentMembershipRepository.class);
     private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder(4);
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     private final JwtProperties props = new JwtProperties("unit", Base64.getEncoder().encodeToString(new byte[32]),
@@ -64,14 +61,16 @@ class AuthServiceTest {
     @BeforeEach
     void setup() {
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        auth = new AuthService(users, roles, assignments, departmentMemberships, passwords, tokens, manager,
+        auth = new AuthService(users, roles, assignments, Clock.systemUTC(), passwords, tokens, manager,
                 mock(EmailVerificationService.class));
     }
 
     private User account() {
-        User user = new User("Ciudadana", " Test@Example.org ", passwords.encode("password-123"));
+        User user = new User("Ciudadana", " Test@Example.org ", passwords.encode("password-123"), java.time.Instant.now());
         ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
-        ReflectionTestUtils.setField(user, "createdAt", Instant.now());
+        Role citizen = mock(Role.class);
+        when(citizen.getCode()).thenReturn(RoleCode.CITIZEN);
+        ReflectionTestUtils.setField(user, "userRoles", java.util.Set.of(new UserRole(user, citizen)));
         return user;
     }
 
@@ -104,48 +103,37 @@ class AuthServiceTest {
         assertThat(dto.expiresIn()).isEqualTo(7200);
         assertThat(dto.user().roles()).containsExactly(RoleCode.CITIZEN);
         String json = JsonMapper.builder().findAndAddModules().build().writeValueAsString(dto);
-        assertThat(json).contains("\"departmentMemberships\":[]");
+        assertThat(json).doesNotContain("departmentMemberships", "\"email\"", "createdAt");
         assertThat(json).doesNotContain("passwordHash", "tokenVersion", "password-123");
         assertThat(dto.toString()).doesNotContain(dto.accessToken());
     }
 
-    /**
-     * Comprueba que el inicio de sesión incluye las pertenencias departamentales activas e históricas en el DTO
-     * devuelto junto con el JWT.
-     */
     @Test
-    void loginIncludesDepartmentMembershipsInUserDTO() {
-        User user = account();
-        UUID departmentId = UUID.randomUUID();
-        Instant joinedAt = Instant.parse("2026-01-10T09:00:00Z");
-        es.grupo18.urbanpulse.organization.model.Department department = mock(
-                es.grupo18.urbanpulse.organization.model.Department.class);
-        Role role = mock(Role.class);
-        DepartmentMembership membership = mock(DepartmentMembership.class);
-
-        when(users.findByEmail("test@example.org")).thenReturn(Optional.of(user));
-        when(department.getId()).thenReturn(departmentId);
-        when(department.getName()).thenReturn("Mantenimiento Urbano");
-        when(department.getCode()).thenReturn("MANT");
-        when(department.getDescription()).thenReturn("Conservación urbana.");
-        when(department.isActive()).thenReturn(true);
-        when(role.getCode()).thenReturn(RoleCode.TECHNICIAN);
-        when(membership.getDepartment()).thenReturn(department);
-        when(membership.getRole()).thenReturn(role);
-        when(membership.getJoinedAt()).thenReturn(joinedAt);
-        when(membership.getLeftAt()).thenReturn(null);
-        when(departmentMemberships.findAllForUsers(List.of(user.getId()))).thenReturn(List.of(membership));
-
-        TokenDTO response = auth.login(new LoginRequest("test@example.org", "password-123"));
-
-        assertThat(response.user().departmentMemberships()).hasSize(1);
-        assertThat(response.user().departmentMemberships().getFirst().role()).isEqualTo(RoleCode.TECHNICIAN);
-        assertThat(response.user().departmentMemberships().getFirst().department().code()).isEqualTo("MANT");
+    void loginRevalidatesIdentityVersionAndHashBeforeIssuing() {
+        User current = account();
+        String address = current.getEmail();
+        var login = new LoginRequest(address, "password-123");
+        var credential = new UserRepository.Credential(current.getId(), current.getPasswordHash(), current.getTokenVersion());
+        when(users.findCredentialByEmail(address)).thenReturn(Optional.of(credential));
+        when(users.findByEmail(address)).thenReturn(Optional.of(current));
+        var response = auth.login(login);
+        assertThat(response.user().roles()).containsExactly(RoleCode.CITIZEN);
+        assertThat(JsonMapper.builder().build().writeValueAsString(response)).doesNotContain("departmentMemberships");
+        ReflectionTestUtils.setField(current, "tokenVersion", 1L);
+        assertThatThrownBy(() -> auth.login(login)).isInstanceOf(ApiException.class);
+        ReflectionTestUtils.setField(current, "tokenVersion", 0L);
+        ReflectionTestUtils.setField(current, "passwordHash", passwords.encode("changed"));
+        assertThatThrownBy(() -> auth.login(login)).isInstanceOf(ApiException.class);
+        ReflectionTestUtils.setField(current, "passwordHash", credential.passwordHash());
+        ReflectionTestUtils.setField(current, "id", UUID.randomUUID());
+        assertThatThrownBy(() -> auth.login(login)).isInstanceOf(ApiException.class);
     }
 
     @Test
     void loginFailuresAreIndistinguishableAndUnverifiedUserCanLogin() {
         User user = account();
+        when(users.findCredentialByEmail("test@example.org")).thenReturn(Optional.of(
+                new UserRepository.Credential(user.getId(), user.getPasswordHash(), user.getTokenVersion())));
         when(users.findByEmail("test@example.org")).thenReturn(Optional.of(user));
         assertThat(auth.login(new LoginRequest(" TEST@EXAMPLE.ORG ", "password-123")).tokenType()).isEqualTo("Bearer");
         assertThatThrownBy(() -> auth.login(new LoginRequest("test@example.org", "bad")))
@@ -153,7 +141,7 @@ class AuthServiceTest {
         ReflectionTestUtils.setField(user, "active", false);
         assertThatThrownBy(() -> auth.login(new LoginRequest("test@example.org", "password-123")))
                 .isInstanceOf(ApiException.class).hasMessage("Autenticación no válida.");
-        when(users.findByEmail("test@example.org")).thenReturn(Optional.empty());
+        when(users.findCredentialByEmail("test@example.org")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> auth.login(new LoginRequest("test@example.org", "password-123")))
                 .isInstanceOf(ApiException.class).hasMessage("Autenticación no válida.");
     }
@@ -161,7 +149,7 @@ class AuthServiceTest {
     @Test
     void passwordChangeChecksCurrentPasswordAndLockedVersionThenIncrements() {
         User user = account();
-        when(users.findForPasswordChange(user.getId())).thenReturn(Optional.of(user));
+        when(users.findForUpdate(user.getId())).thenReturn(Optional.of(user));
         assertThatThrownBy(() -> auth.changePassword(user.getId(), 0, new ChangePasswordRequest("bad", "password-456")))
                 .isInstanceOf(ApiException.class);
         auth.changePassword(user.getId(), 0, new ChangePasswordRequest("password-123", "password-456"));
@@ -176,7 +164,7 @@ class AuthServiceTest {
     @Test
     void databaseQueryAndTransactionFailuresPropagateWithoutBecomingInvalidCredentials() {
         var unavailable = new DataAccessResourceFailureException("private connection");
-        when(users.findByEmail(anyString())).thenThrow(unavailable);
+        when(users.findCredentialByEmail(anyString())).thenThrow(unavailable);
         assertThatThrownBy(() -> auth.login(new LoginRequest("test@example.org", "password-123")))
                 .isSameAs(unavailable);
         when(users.saveAndFlush(any())).thenThrow(unavailable);

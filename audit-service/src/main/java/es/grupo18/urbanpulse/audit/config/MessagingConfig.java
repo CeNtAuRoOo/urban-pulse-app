@@ -12,6 +12,14 @@ import org.springframework.context.annotation.Configuration;
 /** Topología provisionada por operaciones; el consumidor carece de permisos de declaración/publicación. */
 @Configuration
 public class MessagingConfig {
+    /**
+     * Crea dos consumidores por versión con una entrega por adelantado. El ACK automático
+     * requiere el retorno normal del manejador. Un error final se rechaza sin reencolar.
+     *
+     * @param connection conexión del consumidor sin permisos de configuración
+     * @param startup habilita el arranque automático fuera de pruebas controladas
+     * @return fábrica compartida por los receptores v1 y v2
+     */
     @Bean
     public SimpleRabbitListenerContainerFactory auditListenerFactory(ConnectionFactory connection,
             @Value("${audit.messaging.auto-startup:true}") boolean startup) {

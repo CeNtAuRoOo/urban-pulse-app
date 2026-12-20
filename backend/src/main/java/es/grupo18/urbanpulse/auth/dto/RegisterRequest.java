@@ -21,7 +21,7 @@ import es.grupo18.urbanpulse.identity.model.User;
  */
 public record RegisterRequest(
         @NotBlank @CodePointLength(min = 2, max = 120) @Pattern(regexp = "[^\\p{Cc}\\p{Cs}]*") String displayName,
-        @NotBlank @Email @Size(max = 254) String email, @NotNull @Size(min = 8) String password) {
+        @NotBlank @Email @Size(max = 254) String email, @NotNull @CodePointLength(min = 8) @Pattern(regexp = "[^\\x00\\p{Cs}]*") String password) {
 
     /**
      * Construye el DTO de registro normalizando nombre y correo antes de las restricciones Jakarta; no transforma la

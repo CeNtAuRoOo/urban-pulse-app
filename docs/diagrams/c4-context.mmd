@@ -1,0 +1,29 @@
+---
+title: UrbanPulse · C4 nivel 1 · Contexto
+config:
+  theme: neutral
+---
+flowchart TB
+    subgraph personas["Personas · los permisos se pueden combinar"]
+        ciudadano(["Ciudadanía · CITIZEN"])
+        operador(["Revisión municipal · OPERATOR"])
+        coordinador(["Coordinación · DEPARTMENT_COORDINATOR"])
+        tecnico(["Ejecución técnica · TECHNICIAN"])
+        admin(["Administración · ADMIN"])
+        auditor(["Auditoría · AUDITOR"])
+    end
+
+    sistema["UrbanPulse · sistema de software<br/>Agrupa reportes en incidencias, coordina el trabajo municipal<br/>y permite seguir los avisos y la actividad registrada."]
+    correo["Sistema externo · Correo<br/>Códigos de verificación e invitaciones"]
+    fotos["Sistema externo · Almacén privado<br/>Fotografías de reportes y asignaciones"]
+
+    ciudadano -->|Comunica problemas y sigue sus reportes| sistema
+    operador -->|Revisa, identifica duplicados y deriva| sistema
+    coordinador -->|Gestiona equipos y asigna en su unidad| sistema
+    tecnico -->|Acepta y ejecuta trabajo individual o de equipo| sistema
+    admin -->|Gestiona cuentas, permisos, catálogos y asignaciones| sistema
+    auditor -->|Consulta el registro general y las estadísticas| sistema
+    sistema -->|Solicita envíos| correo
+    sistema -->|Guarda y recupera evidencias| fotos
+
+    %% El catálogo urbano es interno. Analista y fuentes automáticas siguen en diseño.

@@ -24,7 +24,7 @@ Desktop.ini
 
 # Maven / Java
 **/target/
-audit-service/.venv/
+**/.venv/
 **/__pycache__/
 *.class
 dependency-reduced-pom.xml
@@ -51,7 +51,7 @@ pnpm-debug.log*
 **/.env
 **/.env.*
 !**/.env.example
-!/audit-service/.env.integration.example
+/scripts/env/*.local.env
 
 # Herramientas
 repomix-output.xml
@@ -60,3 +60,10 @@ repomix-output.xml
 # k6: informes y manifiestos privados de pruebas
 /k6/results/
 /k6/local/
+
+# Vistas locales generadas a partir de las fuentes Mermaid
+/docs/diagrams/images/
+
+# Contrato de dominio generado con Redocly
+/docs/api/openapi.yaml
+/docs/api/openapi.html

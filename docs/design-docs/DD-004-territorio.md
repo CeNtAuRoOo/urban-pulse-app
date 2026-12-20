@@ -68,7 +68,7 @@ marcadores públicos pueden coincidir y no deben desplazarse usando datos privad
 La consulta materializa candidatos autorizados y filtrados por estado/categoría,
 selecciona un representante por celda de privacidad de 100 m y materializa su punto
 público. Evalúa `map_public_point_v1` una sola vez por celda candidata y reutiliza
-el resultado para todas sus incidencias. La función permanece intacta; no se añaden tablas persistentes ni cachés entre peticiones. La rama exacta aplica el ámbito global, la coordinación vigente o la titularidad de un reporte validado.
+el resultado para todas sus incidencias. La función permanece intacta; no se añaden tablas persistentes ni cachés entre peticiones. La rama exacta aplica el ámbito global, la coordinación vigente, el trabajo técnico elegible o la titularidad de un reporte validado.
 
 Para acotar candidatos se usa el índice GiST de ubicación exacta con el bbox
 ampliado 150 m por eje en la proyección local. Es una preselección conservadora:
@@ -78,7 +78,7 @@ es <= 100√2 m (141,43 m), con margen para tolerancias numéricas. La inclusió
 definitiva se decide **siempre por el punto público y el bbox solicitado**, antes
 de agrupar y contar. La preselección no excluye posiciones públicas visibles aunque
 su original esté fuera del viewport. Los CTE `MATERIALIZED` evitan reevaluaciones
-por incidencia. El índice público, ahora integrado en V1, se conserva, incluido su coste de escritura.
+por incidencia. V1 solo indexa el punto exacto tras contrastar el predicado y el coste.
 
 ## Agrupación y costes
 
@@ -106,33 +106,44 @@ provinciales. La cuadrícula y los límites evitan una respuesta individual ilim
 ## PostgreSQL nativo en Mapas (independiente de PostGIS)
 
 Los tipos nativos point, polygon, lseg y box permiten contención y proyección a la
-frontera, y GiST sobre point permite filtrar tanto ubicaciones exactas como públicas.
+frontera. El GiST sobre la posición exacta sirve a ambas ramas con sus respectivos rectángulos.
 **Este módulo `maps` no depende de PostGIS ni de JTS**: sus funciones e índices se
 implementan con PostgreSQL nativo.
 
 La base de datos del proyecto incorpora PostGIS por una decisión separada del módulo
 `urban_context`, mediante `V1__initial_schema.sql` para el catálogo
 `cartografia.contexto_urbano`. Esa extensión no se usa en el endpoint `/map/incidents`;
-véase el apartado de catálogo espacial de este documento. Los índices parciales
-solo incluyen ubicaciones dentro de Málaga. Los índices de reportes permiten comprobar si el expediente tiene algún miembro validado y si pertenece al solicitante. Las funciones son IMMUTABLE y versionadas porque su contorno
+véase el apartado de catálogo espacial de este documento. El GiST parcial
+solo incluye ubicaciones dentro de Málaga. Los índices de reportes permiten comprobar si el expediente tiene algún miembro validado y si pertenece al solicitante. Las funciones son IMMUTABLE y versionadas porque su contorno
 y proyección son constantes. No acceden a tablas externas ni redes.
 Las funciones compuestas fijan el search_path del esquema de instalación; funcionan
 también al construir índices sobre datos existentes, cuando PostgreSQL restringe
 el search_path del proceso, y cuando se instalan en un esquema distinto de public.
 
-Costes: 12.339 vértices; comprobar contención y aproximar celdas costeras cuesta más
-que un simple bounding box. Los índices trasladan parte del cálculo a la escritura
-de coordenadas, sin cambiar reglas del módulo Incidencias. Para grandes volúmenes
-se debe medir rendimiento y considerar optimizaciones del polígono; PostGIS no se
-introduce como dependencia de este módulo aunque esté habilitado en otra parte del
-proyecto; no se
-promete rendimiento ilimitado. Los timeouts nunca deben convertirse en mapas vacíos.
+El contorno tiene 12.339 vértices. La aproximación de celdas costeras cuesta más que filtrar por rectángulo. La validación y la consulta comparten un plazo transaccional de 5 s. Un timeout devuelve 503 y nunca se interpreta como mapa vacío.
+
+### Comprobación del índice espacial
+
+`MapExperiment` compara el SQL de `MapIncidentRepository` y su respuesta con y sin `maps_public_location_idx` en una base desechable. Para repetir desde la raíz con Docker en ejecución puede usarse el siguiente comando. Los planes y las muestras quedan en `backend/target/map-experiment/`.
+
+```sh
+mvn -B -ntp -f backend/pom.xml verify -Ppostgres-it -Dtest=MapExperimentTest -Dit.test=MapPerformancePostgresIT -Durbanpulse.map.samples=100
+```
+
+En dos series locales con orden inverso, cinco calentamientos y cien muestras por combinación se contrastaron costa y mezcla de ubicaciones, entre 1.000 y 50.000 expedientes, con acceso público y global. Las respuestas fueron iguales. Los planes emplearon `maps_exact_location_idx` y se observaron cero lecturas del índice retirado. Con 50.000 expedientes, la segunda serie leyó 477.153 bloques en la consulta pública y 1.039 en la exacta en ambas variantes. Actualizar cien ubicaciones pasó de 2.882 bloques con el índice a 2.703 sin él. Los percentiles de cola y el coste de insertar variaron según el orden. La retirada evita mantener una expresión sin consumidor acreditado. Estos datos no establecen una mejora universal de latencia.
+
+Si una consulta futura filtra por la expresión del punto público, contrastar antes su plan y el coste de escritura. Para recuperar el índice se utilizaría otra migración con la definición original, sin alterar V1.
+
+```sql
+CREATE INDEX maps_public_location_idx ON incidents USING gist (map_public_point_v1(latitude, longitude))
+  WHERE map_in_malaga_v1(latitude, longitude);
+```
 
 ## Catálogo espacial
 
 La clave primaria es un BIGINT de identidad. La tabla exige origen, geometría válida, finita y bidimensional en SRID 25830. Admite puntos, líneas y polígonos. Un índice GiST cubre la geometría y otro índice ordena por origen e identidad. El SQL espacial califica la tabla con su esquema. Las siete funciones de Mapas y sus índices siguen usando tipos nativos de PostgreSQL.
 
-La búsqueda transforma el centro WGS84 a EPSG:25830, aplica ST_DWithin en metros y ordena por distancia e ID. El límite de 500 filas se aplica antes de hidratar geometrías. Sin centro se usa el orden por ID. El filtro por origen se puede combinar con el radio. Las respuestas en WKT omiten el contenido de los cuatro campos sensibles de contacto y dirección mediante valores nulos.
+La búsqueda transforma el centro WGS84 a EPSG:25830, aplica `ST_DWithin` en metros y ordena por distancia e ID. Selecciona hasta 500 coincidencias y una fila de control para `hasMore`. Rechaza con 400 un punto no proyectable identificado por PostGIS. El catálogo sin centro recorre los ID ascendentes por cursor. Ambos modos admiten filtro `type` y proyectan únicamente los seis campos públicos, con geometría WKT. [Modos y límites](../api/README.md#activos-urbanos).
 
 ## Verificación y evolución
 

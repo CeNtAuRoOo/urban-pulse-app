@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.organization.dto;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -22,7 +23,7 @@ public record CreateDepartmentRequest(@NotBlank @CodePointLength(min = 2, max = 
      * Recorta nombre y código antes de aplicar Bean Validation; conserva null para la validación obligatoria.
      */
     public CreateDepartmentRequest {
-        name = name == null ? null : name.trim();
-        code = code == null ? null : code.trim();
+        name = BusinessText.trim(name);
+        code = BusinessText.trim(code);
     }
 }

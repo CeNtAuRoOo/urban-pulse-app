@@ -1,145 +1,301 @@
+# Solo desarrollo y ensayos locales. Seleccionar perfiles con scripts/run.ps1.
 name: urban-pulse-app
 
-services:
-  # Un único ciclo de vida para los UUID deterministas del seed. Cada proceso
-  # de datos monta exclusivamente su directorio, nunca el de los otros dos.
-  dev-data-init:
-    image: node:24-alpine
-    network_mode: none
-    volumes: [dev-data:/state]
-    command: ['mkdir', '-p', '/state/domain', '/state/audit', '/state/rabbit']
+x-postgis: &postgis postgis/postgis:18-3.6-alpine@sha256:c53a483fc274072dfa02cd491efa79f3c8ae0a10774a0ece6c9c53b6a632cdef
+x-postgres: &postgres
+  image: *postgis
+  command: [postgres, -c, urbanpulse.environment=compose-dev]
+  environment:
+    POSTGRES_DB: ${POSTGRES_DB:?required}
+    POSTGRES_USER: ${SPRING_DATASOURCE_USERNAME:?required}
+    POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?required}
+  healthcheck:
+    test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+    interval: 3s
+    timeout: 5s
+    retries: 20
 
-  postgres:
-    image: &postgis postgis/postgis:18-3.6-alpine@sha256:c53a483fc274072dfa02cd491efa79f3c8ae0a10774a0ece6c9c53b6a632cdef
-    command: ["postgres", "-c", "urbanpulse.environment=compose-dev"]
-    environment:
-      POSTGRES_DB: urban-pulse
-      POSTGRES_USER: urbanpulse
-      POSTGRES_PASSWORD: password
-    ports:
-      - "127.0.0.1:5432:5432"
-    depends_on:
-      dev-data-init: {condition: service_completed_successfully}
+x-audit-db: &audit-db
+  image: postgres:18-alpine
+  environment:
+    POSTGRES_DB: ${AUDIT_POSTGRES_DB:?required}
+    POSTGRES_USER: ${AUDIT_MIGRATOR_USER:?required}
+    POSTGRES_PASSWORD: ${AUDIT_MIGRATOR_PASSWORD:?required}
+    AUDIT_WRITER_PASSWORD: ${AUDIT_DB_PASSWORD:?required}
+  healthcheck:
+    test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
+x-broker: &broker
+  image: rabbitmq:4.2-management
+  hostname: audit-rabbit
+  environment:
+    RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER:?required}
+    RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?required}
+    RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:?required}
+  healthcheck:
+    test: [CMD, rabbitmq-diagnostics, -q, check_running]
+    interval: 5s
+    timeout: 5s
+    retries: 30
+
+x-rabbit-init: &rabbit-init
+  image: node:24-alpine
+  environment:
+    RABBITMQ_MANAGEMENT_URL: ${RABBITMQ_MANAGEMENT_URL:?required}
+    RABBITMQ_VHOST: ${RABBITMQ_VHOST:?required}
+    RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER:?required}
+    RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?required}
+    RABBITMQ_PRODUCER_USER: ${RABBITMQ_PRODUCER_USER:?required}
+    RABBITMQ_PRODUCER_PASSWORD: ${RABBITMQ_PRODUCER_PASSWORD:?required}
+    RABBITMQ_CONSUMER_USER: ${RABBITMQ_CONSUMER_USER:?required}
+    RABBITMQ_CONSUMER_PASSWORD: ${RABBITMQ_CONSUMER_PASSWORD:?required}
+  volumes: ['./audit-service/dev/rabbitmq/provision.mjs:/provision.mjs:ro']
+  command: [node, /provision.mjs]
+
+x-mailpit: &mailpit
+  image: axllent/mailpit:v1.27.4
+  environment:
+    MP_MAX_MESSAGES: ${MP_MAX_MESSAGES:?required}
+
+x-audit-env: &audit-env
+  AUDIT_DB_URL: ${AUDIT_DB_URL:?required}
+  AUDIT_DB_USER: ${AUDIT_DB_USER:?required}
+  AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:?required}
+  AUDIT_MIGRATOR_USER: ${AUDIT_MIGRATOR_USER:?required}
+  AUDIT_MIGRATOR_PASSWORD: ${AUDIT_MIGRATOR_PASSWORD:?required}
+  RABBITMQ_HOST: ${RABBITMQ_HOST:?required}
+  RABBITMQ_CONSUMER_USER: ${RABBITMQ_CONSUMER_USER:?required}
+  RABBITMQ_CONSUMER_PASSWORD: ${RABBITMQ_CONSUMER_PASSWORD:?required}
+  BACKEND_BASE_URL: ${BACKEND_BASE_URL:?required}
+  AUDIT_SERVICE_KEY: ${AUDIT_SERVICE_KEY:?required}
+  AUDIT_CURSOR_SECRET: ${AUDIT_CURSOR_SECRET:?required}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?required}
+
+x-audit: &audit
+  build:
+    context: .
+    dockerfile: audit-service/Dockerfile
+  environment: *audit-env
+  ports: ['127.0.0.1:8081:8081']
+  stop_grace_period: 30s
+
+x-audit-dev: &audit-dev
+  <<: *audit
+  build:
+    context: ./audit-service
+    dockerfile: Dockerfile.dev
+  volumes:
+    - ./audit-service/src:/app/src
+    - ./audit-service/pom.xml:/app/pom.xml:ro
+    - ./docs/events/examples:/docs/events/examples:ro
+    - audit-maven-cache:/root/.m2
+
+x-seed: &seed
+  image: *postgis
+  environment:
+    PGPASSWORD: ${SPRING_DATASOURCE_PASSWORD:?required}
+    PGCONNECT_TIMEOUT: ${PGCONNECT_TIMEOUT:?required}
+  volumes: ['./backend/dev/database/seed.sql:/seed.sql:ro']
+  entrypoint: [psql, -X, -v, ON_ERROR_STOP=1, -h, postgres, -U, '${SPRING_DATASOURCE_USERNAME:?required}', -d, '${POSTGRES_DB:?required}', -f, /seed.sql]
+
+services:
+  # Desarrollo con código montado y tres volúmenes anónimos renovables.
+  postgres-dev:
+    <<: *postgres
+    profiles: [dev, backend]
+    networks: {default: {aliases: [postgres]}}
+    ports: ['127.0.0.1:5432:5432']
+    volumes: [/var/lib/postgresql]
+
+  audit-postgres-dev:
+    <<: *audit-db
+    profiles: [dev, backend]
+    networks: {default: {aliases: [audit-postgres]}}
+    ports: ['127.0.0.1:5433:5432']
     volumes:
-      - type: volume
-        source: dev-data
-        target: /var/lib/postgresql
-        volume: {subpath: domain, nocopy: true}
-    healthcheck:
-      test: ["CMD-SHELL", 'pg_isready -U "urbanpulse" -d "urban-pulse"']
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
+      - /var/lib/postgresql
+      - ./audit-service/dev/database:/docker-entrypoint-initdb.d:ro
+
+  rabbitmq-dev:
+    <<: *broker
+    profiles: [dev, backend]
+    networks: {default: {aliases: [rabbitmq]}}
+    ports: ['127.0.0.1:5673:5672', '127.0.0.1:15673:15672']
+    volumes: [/var/lib/rabbitmq]
+
+  rabbit-init-dev:
+    <<: *rabbit-init
+    profiles: [dev, backend]
+    depends_on:
+      rabbitmq-dev: {condition: service_healthy}
 
   mailpit:
-    image: axllent/mailpit:v1.27.4
-    ports:
-      - "127.0.0.1:1025:1025"
-      - "127.0.0.1:9999:8025"
-    environment:
-      MP_MAX_MESSAGES: 500
+    <<: *mailpit
+    profiles: [dev, backend, integration]
+    ports: ['127.0.0.1:1025:1025', '127.0.0.1:9999:8025']
 
-  backend:
+  backend-dev:
+    profiles: [dev, backend]
+    networks: {default: {aliases: [backend]}}
     build:
       context: ./backend
       dockerfile: Dockerfile.dev
-    env_file:
-      - ./backend/.env.development
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/urban-pulse?ApplicationName=urbanpulse-compose
-      SPRING_DATASOURCE_USERNAME: urbanpulse
-      SPRING_DATASOURCE_PASSWORD: password
-      AUDIT_SERVICE_KEY: ${AUDIT_SERVICE_KEY:?Configura .env en la raíz}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8888}
-      AUDIT_PUBLISHER_ENABLED: 'true'
-      AUDIT_PUBLISHER_POLL_DELAY: '250'
-      AUDIT_PUBLISHER_BATCH_SIZE: '100'
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: '5672'
-      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-urbanpulse}
-      RABBITMQ_PRODUCER_USER: ${RABBITMQ_PRODUCER_USER:?required}
-      RABBITMQ_PRODUCER_PASSWORD: ${RABBITMQ_PRODUCER_PASSWORD:?required}
-    # La Outbox permite arrancar sin esperar al broker ni al consumidor.
-    depends_on:
-      postgres:
-        condition: service_healthy
-      mailpit:
-        condition: service_started
-    ports:
-      - "127.0.0.1:8080:8080"
+    env_file: ./backend/.env.development
+    ports: ['127.0.0.1:8080:8080']
     volumes:
-      - ./backend:/app
+      - ./backend/src:/app/src
+      - ./backend/pom.xml:/app/pom.xml:ro
       - maven-cache:/root/.m2
-
-  audit-postgres:
-    extends: {file: compose.audit.yaml, service: audit-postgres}
     depends_on:
-      dev-data-init: {condition: service_completed_successfully}
-    volumes:
-      - type: volume
-        source: dev-data
-        target: /var/lib/postgresql
-        volume: {subpath: audit, nocopy: true}
+      postgres-dev: {condition: service_healthy}
+      mailpit: {condition: service_started}
 
-  rabbitmq:
-    extends: {file: compose.audit.yaml, service: rabbitmq}
+  audit-service-dev:
+    <<: *audit-dev
+    profiles: [dev, backend]
     depends_on:
-      dev-data-init: {condition: service_completed_successfully}
-    volumes:
-      - type: volume
-        source: dev-data
-        target: /var/lib/rabbitmq
-        volume: {subpath: rabbit, nocopy: true}
+      audit-postgres-dev: {condition: service_healthy}
+      rabbit-init-dev: {condition: service_completed_successfully}
 
-  rabbit-init:
-    extends: {file: compose.audit.yaml, service: rabbit-init}
-
-  audit-service:
-    extends: {file: compose.audit.yaml, service: audit-service}
-    environment:
-      BACKEND_BASE_URL: http://backend:8080
-
-  db-seed:
-    image: *postgis
+  db-seed-dev:
+    <<: *seed
+    profiles: [dev, backend]
     depends_on:
-      backend:
-        condition: service_started
-    environment:
-      PGPASSWORD: password
-      PGCONNECT_TIMEOUT: "3"
-    volumes:
-      - ./backend/dev/database/seed.sql:/seed.sql:ro
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        for attempt in $$(seq 1 180); do
-          if [ "$$(psql -X -h postgres -U urbanpulse -d urban-pulse -Atqc "SELECT success AND to_regclass('public.assignments') IS NOT NULL FROM public.flyway_schema_history WHERE version='4'" 2>/dev/null)" = t ]; then
-            exec psql -X -v ON_ERROR_STOP=1 -h postgres -U urbanpulse -d urban-pulse -f /seed.sql
-          fi
-          sleep 2
-        done
-        echo "Flyway V4 no ha terminado correctamente en el plazo de espera." >&2
-        exit 1
+      backend-dev: {condition: service_healthy}
 
   frontend:
+    profiles: [dev]
     depends_on:
-      db-seed:
-        condition: service_completed_successfully
-    build:
+      db-seed-dev: {condition: service_completed_successfully}
+    build: &web-build
       context: ./frontend
       dockerfile: Dockerfile.dev
-    env_file:
-      # Las instalaciones anteriores pueden tener solo EXPO_PUBLIC_API_URL.
-      - ./frontend/.env.example
-      - ./frontend/.env
-    ports:
-      - "127.0.0.1:8888:8888"
-    volumes:
-      - ./frontend:/app
+    env_file: ./frontend/.env.development
+    environment:
+      EXPO_NO_DOTENV: ${EXPO_NO_DOTENV:?required}
+    ports: ['127.0.0.1:8888:8888']
+    volumes: &web-volumes
+      - ./frontend/src:/app/src
+      - ./frontend/assets:/app/assets
+      - ./frontend/app.json:/app/app.json:ro
+      - ./frontend/tsconfig.json:/app/tsconfig.json:ro
       - node-modules:/app/node_modules
 
+  # Auditoría independiente e integración manual.
+  audit-postgres:
+    <<: *audit-db
+    profiles: [audit, independent, integration]
+    ports: ['127.0.0.1:5433:5432']
+    volumes: &audit-volumes
+      - audit-data:/var/lib/postgresql
+      - ./audit-service/dev/database:/docker-entrypoint-initdb.d:ro
+
+  rabbitmq:
+    <<: *broker
+    profiles: [audit, independent, integration]
+    ports: ['127.0.0.1:5673:5672', '127.0.0.1:15673:15672']
+    volumes: [rabbit-data:/var/lib/rabbitmq]
+
+  rabbit-init:
+    <<: *rabbit-init
+    profiles: [audit, independent, integration]
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+
+  backend-fixture:
+    profiles: [audit, independent]
+    image: node:24-alpine
+    environment:
+      AUDIT_SERVICE_KEY: ${AUDIT_SERVICE_KEY:?required}
+    ports: ['127.0.0.1:8082:8082']
+    volumes: ['./audit-service/dev/backend-fixture/server.mjs:/server.mjs:ro']
+    command: [node, /server.mjs]
+
+  audit-service-fixture:
+    <<: *audit-dev
+    profiles: [audit]
+    depends_on: &audit-dependencies
+      audit-postgres: {condition: service_healthy}
+      rabbit-init: {condition: service_completed_successfully}
+
+  audit-service:
+    <<: *audit
+    profiles: [independent, integration]
+    depends_on: *audit-dependencies
+
+  # Integración y laboratorio usan la misma imagen municipal y datos sintéticos.
+  postgres:
+    <<: *postgres
+    profiles: [integration, lab]
+    volumes: [domain-data:/var/lib/postgresql]
+
+  backend:
+    profiles: [integration, lab]
+    build: ./backend
+    stop_grace_period: 30s
+    ports: ['127.0.0.1:${LAB_DOMAIN_PORT:?required}:8080']
+    depends_on:
+      postgres: {condition: service_healthy}
+    env_file: ./scripts/env/backend.integration.env
+
+  db-seed:
+    <<: *seed
+    profiles: [seed]
+    depends_on:
+      backend: {condition: service_healthy}
+
+  web:
+    profiles: [web]
+    build: *web-build
+    environment:
+      - EXPO_PUBLIC_API_URL
+      - EXPO_PUBLIC_AUDIT_API_URL
+      - EXPO_NO_DOTENV
+    ports: ['127.0.0.1:8888:8888']
+    volumes: *web-volumes
+
+  # Solo los dos puertos HTTP salen del laboratorio.
+  mailpit-lab:
+    <<: *mailpit
+    profiles: [lab]
+    networks: {default: {aliases: [mailpit]}}
+
+  audit-postgres-lab:
+    <<: *audit-db
+    profiles: [lab]
+    networks: {default: {aliases: [audit-postgres]}}
+    volumes: *audit-volumes
+
+  rabbitmq-lab:
+    <<: *broker
+    profiles: [lab]
+    networks: {default: {aliases: [rabbitmq]}}
+    volumes: [rabbit-data:/var/lib/rabbitmq]
+
+  rabbit-init-lab:
+    <<: *rabbit-init
+    profiles: [lab]
+    depends_on:
+      rabbitmq-lab: {condition: service_healthy}
+
+  audit-service-lab:
+    <<: *audit
+    profiles: [lab]
+    environment:
+      <<: *audit-env
+      PORT: ${LAB_AUDIT_INTERNAL_PORT:?required}
+    ports: ['127.0.0.1:${LAB_AUDIT_PORT:?required}:${LAB_AUDIT_INTERNAL_PORT:?required}']
+    depends_on:
+      audit-postgres-lab: {condition: service_healthy}
+      rabbit-init-lab: {condition: service_completed_successfully}
+
 volumes:
-  dev-data:
+  domain-data:
+  audit-data:
+  rabbit-data:
   maven-cache:
   node-modules:
+  audit-maven-cache:

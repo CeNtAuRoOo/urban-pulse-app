@@ -36,6 +36,7 @@ import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -97,8 +98,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc(printOnlyOnFailure = false, print = MockMvcPrint.NONE)
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 @Testcontainers
+@DirtiesContext
 class AttachmentServicePostgresIT {
     @Container
     static final PostgreSQLContainer POSTGRES = PostgisDePruebas.nuevo();
@@ -209,10 +211,11 @@ class AttachmentServicePostgresIT {
         assertThat(objects).hasSize(1);
         verify(storage, never()).delete(anyString());
         assertThat(jdbc.queryForList(
-                "select payload::jsonb->>'action' from audit_outbox where payload::jsonb->>'resourceType'='ATTACHMENT' order by occurred_at", String.class))
-                        .containsExactly("ATTACHMENT_CREATED", "ATTACHMENT_DELETED");
-        assertThat(jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'resourceType'='REPORT'",
-                Integer.class)).isOne();
+                "select payload::jsonb->>'action' from audit_outbox where payload::jsonb->>'resourceType'='ATTACHMENT' order by occurred_at",
+                String.class)).containsExactly("ATTACHMENT_CREATED", "ATTACHMENT_DELETED");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from audit_outbox where payload::jsonb->>'resourceType'='REPORT'", Integer.class))
+                        .isOne();
     }
 
     @Test
@@ -389,7 +392,17 @@ class AttachmentServicePostgresIT {
         var safe = mvc.perform(get(metadata).header("Authorization", bearer(coord))).andExpect(status().isOk())
                 .andReturn();
         assertThat(json.readTree(safe.getResponse().getContentAsString()).get("uploadedBy").isNull()).isTrue();
-        mvc.perform(get(metadata + "/content").header("Authorization", bearer(coord))).andExpect(status().isOk());
+        assertThat(json.readTree(safe.getResponse().getContentAsString()).get("originalFilename").asString())
+                .isEqualTo("evidencia.jpg");
+        mvc.perform(get(path()).header("Authorization", bearer(coord)))
+                .andExpect(jsonPath("$[0].originalFilename").value("evidencia.jpg"));
+        var content = mvc.perform(get(metadata + "/content").header("Authorization", bearer(coord)))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(content.getHeader("Content-Disposition")).contains("evidencia.jpg")
+                .doesNotContain("origen-personal");
+        for (var privileged : List.of(owner, operator))
+            assertThat(service.getAttachment(privileged.user().id(), 0, report, photo).originalFilename())
+                    .isEqualTo("origen-personal.jpg");
         mvc.perform(get("/api/v1/reports/" + destination.reportId() + "/attachments/" + photo).header("Authorization",
                 bearer(coord))).andExpect(status().isNotFound());
         mvc.perform(MockMvcRequestBuilders.delete(metadata).header("Authorization", bearer(coord)))
@@ -425,7 +438,11 @@ class AttachmentServicePostgresIT {
             assertThat(count()).isEqualTo(5);
             assertThat(objects).hasSize(5);
         }
-        verify(storage, times(3)).delete(anyString());
+        verify(storage, times(1)).delete(anyString());
+        verify(storage, times(6)).upload(anyString(), any(), anyString());
+        var invalid = mock(MultipartFile.class);
+        assertStatus(() -> service.attachPhoto(owner.user().id(), 0, report, invalid, null), 409);
+        verifyNoInteractions(invalid);
     }
 
     @Test
@@ -442,7 +459,7 @@ class AttachmentServicePostgresIT {
         assertThatThrownBy(() -> jdbc.update("delete from reports where id=?", report))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4");
+                String.class)).containsExactlyElementsOf(PostgisDePruebas.MIGRACIONES);
         assertThat(jdbc.queryForObject("select report_id from attachments where id=?", UUID.class, dto.id()))
                 .isEqualTo(report);
     }
@@ -461,6 +478,14 @@ class AttachmentServicePostgresIT {
         assertThat(count()).isZero();
         doAnswer(i -> {
             objects.put(i.getArgument(0), i.getArgument(1));
+            throw new IllegalStateException("lost put acknowledgement");
+        }).when(storage).upload(anyString(), any(byte[].class), anyString());
+        assertStatus(() -> upload(owner), 503);
+        verify(storage, never()).delete(anyString());
+        assertThat(count()).isZero();
+        assertThat(objects).hasSize(1);
+        doAnswer(i -> {
+            objects.put(i.getArgument(0), i.getArgument(1));
             return null;
         }).when(storage).upload(anyString(), any(byte[].class), anyString());
         var dto = upload(owner);
@@ -471,7 +496,7 @@ class AttachmentServicePostgresIT {
     }
 
     @Test
-    void commitFailureCompensatesAndCleanupFailurePreservesPrimaryCause() throws Exception {
+    void deferredTriggerRejectsCommitAndCompensationKeepsPrimaryCause() throws Exception {
         jdbc.execute(
                 "create function fail_attachment_commit() returns trigger language plpgsql as $$ begin raise exception 'synthetic commit failure'; end $$");
         jdbc.execute(
@@ -480,11 +505,13 @@ class AttachmentServicePostgresIT {
             assertThatThrownBy(() -> upload(owner)).hasRootCauseMessage(
                     "ERROR: synthetic commit failure\n  Where: PL/pgSQL function fail_attachment_commit() line 1 at RAISE");
             assertThat(objects).isEmpty();
+            verify(storage).delete(anyString());
             assertThat(count()).isZero();
-            assertThat(jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'resourceType'='ATTACHMENT'",
+            assertThat(jdbc.queryForObject(
+                    "select count(*) from audit_outbox where payload::jsonb->>'resourceType'='ATTACHMENT'",
                     Integer.class)).isZero();
             doThrow(new IllegalStateException("synthetic cleanup failure")).when(storage).delete(anyString());
-            assertThatThrownBy(() -> upload(owner)).satisfies(e -> {
+            assertThatThrownBy(() -> upload(owner)).hasStackTraceContaining("synthetic commit failure").satisfies(e -> {
                 assertThat(e.getSuppressed()).hasSize(1);
                 assertThat(e.getSuppressed()[0]).hasMessage("synthetic cleanup failure");
             });
@@ -582,7 +609,8 @@ class AttachmentServicePostgresIT {
     void readFailureAndFalseDeclaredSizeCannotReachStorage() throws Exception {
         var unreadable = mock(MultipartFile.class);
         when(unreadable.getInputStream()).thenThrow(new IOException("synthetic private filename"));
-        assertStatus(() -> service.attachPhoto(owner.user().id(), 0, report, unreadable, null), 400);
+        assertThatThrownBy(() -> service.attachPhoto(owner.user().id(), 0, report, unreadable, null))
+                .isInstanceOf(java.io.UncheckedIOException.class).hasCauseInstanceOf(IOException.class);
         var lying = mock(MultipartFile.class);
         when(lying.getSize()).thenReturn(1L);
         when(lying.getInputStream())
@@ -650,7 +678,8 @@ class AttachmentServicePostgresIT {
             assertThat(jdbc.queryForObject("select uploaded_by from attachments where id=?", UUID.class, attachmentId))
                     .isEqualTo(employee.user().id());
             assertThat(jdbc.queryForObject(
-                    "select (payload::jsonb->>'actorUserId')::uuid from audit_outbox where payload::jsonb->>'resourceId'=? " + "and payload::jsonb->>'action'='ATTACHMENT_CREATED'",
+                    "select (payload::jsonb->>'actorUserId')::uuid from audit_outbox where payload::jsonb->>'resourceId'=? "
+                            + "and payload::jsonb->>'action'='ATTACHMENT_CREATED'",
                     UUID.class, attachmentId.toString())).isEqualTo(employee.user().id());
             jdbc.update("update users set active=false,display_name=? where id=?", "Nombre cambiado",
                     employee.user().id());
@@ -695,7 +724,7 @@ class AttachmentServicePostgresIT {
     }
 
     private AttachmentDTO upload(TokenDTO actor) {
-        return service.attachPhoto(actor.user().id(), 0, report, file("a.jpg", "image/jpeg", jpeg), null);
+        return service.attachPhoto(actor.user().id(), 0, report, file("origen-personal.jpg", "image/jpeg", jpeg), null);
     }
 
     private TokenDTO account(String role) {
@@ -740,5 +769,223 @@ class AttachmentServicePostgresIT {
     private static void assertStatus(Runnable action, int expected) {
         assertThatThrownBy(action::run).isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).status().value()).isEqualTo(expected));
+    }
+
+    private HttpRequest.Builder local(String path) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .timeout(java.time.Duration.ofSeconds(15));
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
+    private byte[] multipartBody(String... parts) throws IOException {
+        var bytes = new java.io.ByteArrayOutputStream();
+        for (String part : parts) {
+            bytes.write(("--upBoundary\r\nContent-Disposition: form-data; name=\"" + part + "\"")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (part.equals("description") || part.equals("unknown")) {
+                bytes.write("\r\n\r\nTexto\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } else {
+                bytes.write("; filename=\"data.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
+                        .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                bytes.write(jpeg);
+                bytes.write('\r');
+                bytes.write('\n');
+            }
+        }
+        bytes.write("--upBoundary--\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        return bytes.toByteArray();
+    }
+
+    private HttpRequest.Builder photo(String destination, String... parts) throws IOException {
+        return local(destination).header("Authorization", bearer(owner))
+                .header("Content-Type", "multipart/form-data; boundary=upBoundary")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(multipartBody(parts)));
+    }
+
+    @Test
+    void tomcatRejectsUnacceptableWritesBeforeChangingAnyState() throws Exception {
+        var before = jdbc.queryForObject("select count(*) from audit_outbox", Integer.class);
+        org.mockito.Mockito.clearInvocations(emailSender, storage);
+        var register = send(local("/api/v1/auth/register").header("Accept", "text/html")
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("""
+                        {"displayName":"Nombre Prueba","email":"reject@example.org","password":"strong-test-123"}
+                        """)));
+        var upload = send(photo(path(), "file").header("Accept", "text/html"));
+        int registrations = jdbc.queryForObject("select count(*) from users where email='reject@example.org'",
+                Integer.class);
+        int delta = jdbc.queryForObject("select count(*) from audit_outbox", Integer.class) - before;
+        assertThat(List.of(register.statusCode(), upload.statusCode(), registrations, count(), objects.size(), delta))
+                .as("HTTP registro/foto, cuentas, adjuntos, objetos y eventos adicionales")
+                .containsExactly(406, 406, 0, 0, 0, 0);
+        org.mockito.Mockito.verifyNoInteractions(emailSender, storage);
+    }
+
+    @Test
+    void tomcatNegotiatesUtf8AndPreservesProtocolHeaders() throws Exception {
+        var before = jdbc.queryForObject("select count(*) from audit_outbox", Integer.class);
+        org.mockito.Mockito.clearInvocations(storage);
+        for (String accept : List.of("text/plain", "application/json;charset=UTF-16", "application/json;q=0",
+                "application/json;q=0, */*;q=1")) {
+            var response = send(photo(path(), "file").header("Accept", accept));
+            assertThat(response.statusCode()).as(accept).isEqualTo(406);
+            assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("application/problem+json");
+        }
+        assertThat(count()).isZero();
+        assertThat(objects).isEmpty();
+        assertThat(jdbc.queryForObject("select count(*) from audit_outbox", Integer.class)).isEqualTo(before);
+        org.mockito.Mockito.verifyNoInteractions(storage);
+        for (String accept : List.of("application/json", "*/*", "application/json;charset=UTF-8")) {
+            assertThat(send(photo(path(), "file").header("Accept", accept)).statusCode()).as(accept).isEqualTo(201);
+        }
+        var method = send(
+                local(path()).header("Authorization", bearer(owner)).PUT(HttpRequest.BodyPublishers.noBody()));
+        assertThat(method.statusCode()).isEqualTo(405);
+        assertThat(method.headers().firstValue("Allow").orElse("")).contains("GET", "POST");
+        var wrong = send(local(path()).header("Authorization", bearer(owner)).header("Content-Type", "text/plain")
+                .POST(HttpRequest.BodyPublishers.ofString("test")));
+        assertThat(wrong.statusCode()).isEqualTo(415);
+        assertThat(wrong.headers().firstValue("Accept").orElse("")).contains("multipart/form-data");
+        var denied = send(local(path()).GET());
+        assertThat(denied.statusCode()).isEqualTo(401);
+        assertThat(denied.headers().firstValue("WWW-Authenticate").orElse("")).contains("Bearer");
+    }
+
+    @Test
+    void tomcatDistinguishesMultipartSyntaxAndStructureBeforeStorage() throws Exception {
+        byte[] valid = multipartBody("file", "description");
+        String multipart = "multipart/form-data";
+        var requests = List.of(
+                local(path()).header("Authorization", bearer(owner)).header("Content-Type", multipart)
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(valid)),
+                local(path()).header("Authorization", bearer(owner))
+                        .header("Content-Type", multipart + "; boundary=other")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(valid)),
+                local(path()).header("Authorization", bearer(owner))
+                        .header("Content-Type", multipart + "; boundary=upBoundary")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(valid, 0, valid.length - 9)),
+                photo(path(), "description"), photo(path(), "file", "file"), photo(path(), "file", "extra"),
+                photo(path(), "other"), photo(path(), "file", "description", "description"),
+                photo(path() + "?description=otra", "file"), photo(path() + "?unknown=otra", "file", "description"),
+                photo(path(), "file", "unknown"));
+        var responses = new java.util.ArrayList<HttpResponse<String>>();
+        for (var request : requests)
+            responses.add(send(request));
+        verifyNoInteractions(storage);
+        assertThat(count()).isZero();
+        assertThat(responses).extracting(response -> response.statusCode()).containsOnly(400);
+        for (var response : responses) {
+            assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("application/problem+json");
+            assertThat(json.readTree(response.body()).get("code").asString()).isEqualTo("INVALID_PARAMETER");
+            assertThat(response.body()).doesNotContain("Exception", "Boundary", "tomcat");
+        }
+        byte[] original = jpeg;
+        jpeg = new byte[0];
+        assertThat(send(photo(path(), "file")).statusCode()).isEqualTo(422);
+        verifyNoInteractions(storage);
+        jpeg = original;
+        var created = send(photo(path(), "file", "description"));
+        assertThat(created.statusCode()).isEqualTo(201);
+        assertThat(created.headers().firstValue("Location").orElseThrow()).startsWith(path() + "/");
+        assertThat(count()).isOne();
+    }
+
+    @Test
+    void tomcatEnforcesLimitsOnAccountAndCatalogWritesWithKnownAndChunkedLength() throws Exception {
+        var admin = account("ADMIN");
+        for (boolean chunked : List.of(false, true)) {
+            var target = account(null);
+            var profile = "🚦".repeat(116) + (chunked ? "Uno" : "Dos");
+            jsonLimits(admin, "PATCH", "/api/v1/users/me", "{\"displayName\":\"" + profile + "\"}", chunked);
+            jsonLimits(admin, "PATCH", "/api/v1/users/" + target.user().id(), "{\"active\":false}", chunked);
+            assertThat(jdbc.queryForObject("select active from users where id=?", Boolean.class, target.user().id()))
+                    .isFalse();
+            String description = "\\ud83d\\udea6".repeat(500);
+            String name = "Prueba " + chunked;
+            String category = jsonLimits(admin, "POST", "/api/v1/categories",
+                    "{\"name\":\"" + name + "\",\"description\":\"" + description + "\"}", chunked);
+            jsonLimits(admin, "PATCH", category, "{\"active\":false}", chunked);
+            String department = jsonLimits(admin, "POST", "/api/v1/departments", "{\"name\":\"" + name
+                    + "\",\"code\":\"UP-" + chunked + "\",\"description\":\"" + description + "\"}", chunked);
+            jsonLimits(admin, "PATCH", department, "{\"active\":false}", chunked);
+        }
+    }
+
+    private String jsonLimits(TokenDTO admin, String verb, String destination, String payload, boolean chunked)
+            throws Exception {
+        String exact = payload + " ".repeat(65_536 - payload.getBytes(StandardCharsets.UTF_8).length);
+        String events = "select count(*) from audit_outbox";
+        var before = jdbc.queryForObject(events, Integer.class);
+        var rejected = send(
+                jsonRequest(verb, destination, exact + " ", chunked).header("Authorization", bearer(admin)));
+        assertThat(rejected.statusCode()).as(destination).isEqualTo(413);
+        assertThat(json.readTree(rejected.body()).get("code").asString()).isEqualTo("PAYLOAD_TOO_LARGE");
+        assertThat(send(jsonRequest(verb, destination, exact + " ", chunked)).statusCode()).isEqualTo(413);
+        assertThat(send(jsonRequest(verb, destination, exact, chunked)).statusCode()).isEqualTo(401);
+        assertThat(
+                send(jsonRequest(verb, destination, "{", chunked).header("Authorization", bearer(admin))).statusCode())
+                        .as(destination).isEqualTo(400);
+        assertThat(
+                send(jsonRequest(verb, destination, "{}", chunked).header("Authorization", bearer(admin))).statusCode())
+                        .as(destination).isEqualTo(422);
+        assertThat(jdbc.queryForObject(events, Integer.class)).isEqualTo(before);
+
+        var valid = send(jsonRequest(verb, destination, exact, chunked).header("Authorization", bearer(admin)));
+        assertThat(valid.statusCode()).as("%s %s", destination, valid.body())
+                .isEqualTo(verb.equals("POST") ? 201 : 200);
+        return verb.equals("POST") ? URI.create(valid.headers().firstValue("Location").orElseThrow()).getPath()
+                : destination;
+    }
+
+    private HttpRequest.Builder jsonRequest(String verb, String destination, String body, boolean chunked) {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        var publisher = chunked
+                ? HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(bytes))
+                : HttpRequest.BodyPublishers.ofByteArray(bytes);
+        assertThat(publisher.contentLength()).isEqualTo(chunked ? -1 : bytes.length);
+        return local(destination).header("Content-Type", "application/json").method(verb, publisher);
+    }
+
+    @Test
+    void tomcatAcceptsTenMiBFileAndElevenMiBMultipartButNotOneByteMore() throws Exception {
+        // Segmentos de comentario JPEG que el saneamiento elimina antes del almacenamiento.
+        var out = new ByteArrayOutputStream();
+        out.write(jpeg, 0, 2);
+        int remaining = ImageSanitizer.MAX_BYTES - jpeg.length;
+        while (remaining > 0) {
+            int segment = Math.min(remaining, 65_000);
+            if (remaining > segment && remaining - segment < 4)
+                segment -= 4;
+            out.write(255);
+            out.write(254);
+            out.write((segment - 2) >>> 8);
+            out.write(segment - 2);
+            out.write(new byte[segment - 4]);
+            remaining -= segment;
+        }
+        out.write(jpeg, 2, jpeg.length - 2);
+        jpeg = out.toByteArray();
+        assertThat(jpeg).hasSize(ImageSanitizer.MAX_BYTES);
+        // El epílogo después del cierre solo cuenta para el límite de petición.
+        int max = 11 * 1024 * 1024;
+        byte[] body = multipartBody("file");
+        var tooMuch = send(photoBytes(Arrays.copyOf(body, max + 1)));
+        assertThat(tooMuch.statusCode()).isEqualTo(413);
+        assertThat(json.readTree(tooMuch.body()).get("code").asString()).isEqualTo("ATTACHMENT_TOO_LARGE");
+        verifyNoInteractions(storage);
+        var accepted = send(photoBytes(Arrays.copyOf(body, max)));
+        assertThat(accepted.statusCode()).as(accepted.body()).isEqualTo(201);
+        assertThat(count()).isOne();
+        assertThat(objects.values()).singleElement().satisfies(bytes -> assertThat(bytes.length).isLessThan(65_536));
+    }
+
+    private HttpRequest.Builder photoBytes(byte[] body) {
+        return local(path()).header("Authorization", bearer(owner))
+                .header("Content-Type", "multipart/form-data; boundary=upBoundary")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
     }
 }

@@ -39,7 +39,6 @@ import es.grupo18.urbanpulse.auth.dto.ChangePasswordRequest;
 import es.grupo18.urbanpulse.auth.dto.TokenDTO;
 import es.grupo18.urbanpulse.auth.service.AuthService;
 import es.grupo18.urbanpulse.auth.service.EmailVerificationService;
-import es.grupo18.urbanpulse.identity.dto.UserDTO;
 import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
@@ -75,7 +74,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(AuthController.class)
 @Import({ SecurityConfig.class, DatabaseJwtAuthenticationConverter.class, RestAuthenticationEntryPoint.class,
         RestAccessDeniedHandler.class, ProblemDetailFactory.class, AuthMvcTest.ProbeController.class })
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 @ExtendWith(OutputCaptureExtension.class)
 class AuthMvcTest {
     @Autowired
@@ -100,8 +99,8 @@ class AuthMvcTest {
     @BeforeEach
     void setup() {
         when(limiter.acquire(anyString(), any())).thenReturn(new InMemoryRateLimiter.Decision(true, 0));
-        var dto = new TokenDTO("test-token", "Bearer", 7200, new UserDTO(id, "Ciudadana", "person@example.org", false,
-                true, Instant.now(), Set.of(RoleCode.CITIZEN), List.of()));
+        var dto = new TokenDTO("test-token", "Bearer", 7200, new TokenDTO.SessionUser(id, "Ciudadana", false,
+                Set.of(RoleCode.CITIZEN)));
         when(auth.register(any())).thenReturn(dto);
         when(auth.login(any())).thenReturn(dto);
         state(RoleCode.CITIZEN, true, 0);
@@ -136,20 +135,32 @@ class AuthMvcTest {
     }
 
     @Test
-    void successResponsesAndNoSessionOrLocation() throws Exception {
+    void registrationIdentifiesTheAccountButLoginHasNoLocationOrSession() throws Exception {
         mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(register))
-                .andExpect(status().isCreated()).andExpect(header().doesNotExist("Location"))
+                .andExpect(status().isCreated()).andExpect(header().string("Location", "/api/v1/users/" + id))
                 .andExpect(header().doesNotExist("Set-Cookie")).andExpect(jsonPath("$.expiresIn").value(7200))
                 .andExpect(jsonPath("$.user.roles[0]").value("CITIZEN"))
                 .andExpect(jsonPath("$.user.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$.user.tokenVersion").doesNotExist())
-                .andExpect(jsonPath("$.user.departmentMemberships").isArray())
-                .andExpect(jsonPath("$.user.departmentMemberships").isEmpty());
+                .andExpect(jsonPath("$.user.departmentMemberships").doesNotExist())
+                .andExpect(jsonPath("$.user.email").doesNotExist());
         mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(login))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.tokenType").value("Bearer"));
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("Location"))
+                .andExpect(jsonPath("$.tokenType").value("Bearer"));
         mvc.perform(post("/api/v1/users/me/password-changes").header("Authorization", bearer())
                 .contentType(MediaType.APPLICATION_JSON).content(change)).andExpect(status().isNoContent())
                 .andExpect(content().string(""));
+    }
+
+    @Test
+    void unsupportedLoginTypeUsesTheSameNegotiationAsRegistration() throws Exception {
+        for (String endpoint : List.of("login", "register")) {
+            mvc.perform(post("/api/v1/auth/" + endpoint).contentType(MediaType.TEXT_PLAIN).content("texto"))
+                    .andExpect(status().isUnsupportedMediaType())
+                    .andExpect(header().string("Accept", "application/json"))
+                    .andExpect(jsonPath("$.code").value("HTTP_ERROR"));
+        }
+        verifyNoInteractions(auth);
     }
 
     @Test
@@ -355,9 +366,9 @@ class AuthMvcTest {
                     }
                     var result = mvc.perform(request);
                     if (size > 16_384) {
-                        result.andExpect(status().isBadRequest())
+                        result.andExpect(status().is(413))
                                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                                .andExpect(jsonPath("$.code").value("INVALID_JSON"));
+                                .andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
                     } else {
                         result.andExpect(
                                 status().is(path.endsWith("register") ? 201 : path.endsWith("login") ? 200 : 204));
@@ -476,8 +487,8 @@ class AuthMvcTest {
                         });
                     var response = mvc.perform(request);
                     if (size > 16_384)
-                        response.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_JSON"))
-                                .andExpect(jsonPath("$.detail").value("Cuerpo JSON demasiado grande."));
+                        response.andExpect(status().is(413)).andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"))
+                                .andExpect(jsonPath("$.detail").value("El cuerpo JSON no puede superar 16384 bytes."));
                     else
                         response.andExpect(status().is(action.equals("confirm") ? 204 : 202));
                 }

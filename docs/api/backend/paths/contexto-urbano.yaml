@@ -1,0 +1,284 @@
+/incidents/{incidentId}/urban-context:
+  get:
+    tags:
+      - Contexto urbano
+    summary: "Diseño futuro: Consultar contexto asociado"
+    description: >-
+      Observaciones cercanas con procedencia y caducidad; puede devolver
+      PARTIAL/UNAVAILABLE sin ocultar la incidencia.
+    operationId: getIncidentsIncidentIdUrbanContext
+    x-implementation: future
+    x-roles:
+      - OPERATOR
+      - TECHNICIAN
+      - ADMIN
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/contexto-urbano.yaml#/UrbanContextDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+/incidents/{incidentId}/asset-candidates:
+  get:
+    tags:
+      - Contexto urbano
+    summary: "Diseño futuro: Candidatos a activo urbano"
+    description: >-
+      Devuelve activos próximos y confianza sin asociar uno automáticamente
+      si existe ambigüedad.
+    operationId: getIncidentsIncidentIdAssetCandidates
+    x-implementation: future
+    x-roles:
+      - OPERATOR
+      - ADMIN
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "../components/schemas/contexto-urbano.yaml#/UrbanAssetCandidateDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+/incidents/{incidentId}/asset-association:
+  put:
+    tags:
+      - Contexto urbano
+    summary: "Diseño futuro: Confirmar activo urbano"
+    description: Crea o reemplaza una única asociación del activo afectado, con trazabilidad.
+    operationId: putIncidentsIncidentIdAssetAssociation
+    x-implementation: future
+    x-roles:
+      - OPERATOR
+      - ADMIN
+    parameters:
+      - $ref: "../components/parameters.yaml#/IncidentId"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/contexto-urbano.yaml#/UrbanAssetAssociationRequest"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/contexto-urbano.yaml#/UrbanAssetAssociationDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "422":
+        $ref: "../components/responses.yaml#/ValidationError"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+/urban-assets:
+  get:
+    tags:
+      - Contexto urbano
+    summary: Buscar activos urbanos
+    description: >-
+      Cuenta activa y correo verificado. Sin coordenadas, recorre el catálogo en orden id ASC con cursor.
+      Con latitude, longitude y radiusMeters, devuelve hasta 500 coincidencias por distancia ASC, id ASC.
+      La proximidad aplica ST_DWithin tras proyectar el punto WGS84 a EPSG:25830. No admite pageSize ni cursor.
+      Si hasMore es true, reducir el radio o afinar type. En ambos modos el filtro de origen se aplica antes
+      del límite, la geometría se devuelve en WKT y los campos de contacto permanecen en null.
+    operationId: getUrbanAssets
+    x-implementation: implemented
+    x-roles:
+      - AUTHENTICATED
+    parameters:
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+          x-normalized-maxLength: 64
+        description: Coincidencia exacta con source_table; se recortan espacios exteriores. Vacío equivale a ausencia; máximo 64 puntos Unicode normalizados sin controles ni sustitutos aislados.
+      - name: latitude
+        in: query
+        required: false
+        schema:
+          type: number
+          minimum: -90
+          maximum: 90
+        description: Latitud WGS84; debe enviarse junto con longitude y radiusMeters.
+      - name: longitude
+        in: query
+        required: false
+        schema:
+          type: number
+          minimum: -180
+          maximum: 180
+        description: Longitud WGS84; debe enviarse junto con latitude y radiusMeters.
+      - name: radiusMeters
+        in: query
+        required: false
+        schema:
+          type: number
+          minimum: 1
+          maximum: 5000
+        description: Radio en metros, entre 1 y 5000; debe enviarse junto con latitude y longitude.
+      - $ref: "../components/parameters.yaml#/Cursor"
+      - name: pageSize
+        in: query
+        description: Solo en el catálogo sin proximidad.
+        schema: { type: integer, minimum: 1, maximum: 500, default: 20 }
+    responses:
+      "200":
+        description: Página del catálogo o coincidencias en el radio, incluso si data está vacía.
+        headers:
+          Cache-Control:
+            $ref: "../components/headers.yaml#/PrivateCache"
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "../components/schemas/contexto-urbano.yaml#/AssetCatalog"
+                - $ref: "../components/schemas/contexto-urbano.yaml#/NearbyAssets"
+            examples:
+              catalog:
+                value:
+                  data: []
+                  pagination: { pageSize: 20, nextCursor: null }
+              nearby:
+                value: { data: [], hasMore: false }
+      "400":
+        description: >-
+          INVALID_PARAMETER por un cursor o filtro inválido, combinación de modos, geografía incompleta,
+          valores no finitos, fuera de rango o un punto que no se puede proyectar a EPSG:25830.
+        content:
+          application/problem+json:
+            schema:
+              $ref: "../components/schemas/comunes.yaml#/ProblemDetail"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "406":
+        $ref: "../components/responses.yaml#/NotAcceptable"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"
+
+/urban-assets/{assetId}:
+  get:
+    tags:
+      - Contexto urbano
+    summary: "Diseño futuro: Consultar activo urbano"
+    description: Devuelve geometría, procedencia y metadatos permitidos.
+    operationId: getUrbanAssetsAssetId
+    x-implementation: future
+    x-roles:
+      - AUTHENTICATED
+    parameters:
+      - $ref: "../components/parameters.yaml#/AssetId"
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/contexto-urbano.yaml#/UrbanAssetDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"
+
+/external-observations:
+  get:
+    tags:
+      - Contexto urbano
+    summary: "Diseño futuro: Consultar observaciones normalizadas"
+    description: Acceso interno a observaciones históricas; filtrado por fuente, métrica y fechas.
+    operationId: getExternalObservations
+    x-implementation: future
+    x-roles:
+      - OPERATOR
+      - ADMIN
+    parameters:
+      - $ref: "../components/parameters.yaml#/FromDate"
+      - $ref: "../components/parameters.yaml#/ToDate"
+      - name: sourceId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Identificador del proveedor.
+      - name: metric
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Variable registrada.
+    responses:
+      "200":
+        description: Operación correcta.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "../components/schemas/contexto-urbano.yaml#/ExternalObservationDTO"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "409":
+        $ref: "../components/responses.yaml#/Conflict"
+      "500":
+        $ref: "../components/responses.yaml#/InternalError"

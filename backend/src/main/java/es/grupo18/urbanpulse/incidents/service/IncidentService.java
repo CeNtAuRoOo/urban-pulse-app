@@ -1,13 +1,10 @@
 package es.grupo18.urbanpulse.incidents.service;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-
-import lombok.RequiredArgsConstructor;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -18,12 +15,10 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import es.grupo18.urbanpulse.categories.dto.CategoryResponse;
-import es.grupo18.urbanpulse.categories.model.Category;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.incidents.dto.CoordinatesDTO;
 import es.grupo18.urbanpulse.incidents.dto.IncidentDTO;
 import es.grupo18.urbanpulse.incidents.dto.IncidentDTO.CurrentAssignment;
-import es.grupo18.urbanpulse.incidents.dto.IncidentPageDTO;
 import es.grupo18.urbanpulse.incidents.dto.LocationDTO;
 import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
@@ -31,7 +26,11 @@ import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.incidents.repository.IncidentRepository;
 import es.grupo18.urbanpulse.organization.dto.DepartmentSummaryDTO;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
+import es.grupo18.urbanpulse.shared.time.BusinessTime;
+
+import lombok.RequiredArgsConstructor;
 
 /**
  * Consulta el detalle y las bandejas de expedientes con los permisos vigentes en la misma instantánea.
@@ -61,92 +60,30 @@ public class IncidentService {
     }
 
     /**
-     * Lista administrativamente mediante filtros tipados y parámetros enlazados.
+     * Consulta la bandeja global o de coordinación sobre la misma instantánea que los permisos y el total.
      *
-     * @param actor        sujeto JWT
-     * @param tokenVersion versión JWT
-     * @param page         página desde 1
-     * @param pageSize     tamaño de 1 a 100
-     * @param status       estado opcional
-     * @param categoryId   categoría opcional, incluidas históricas inactivas
-     * @param createdFrom  inicio inclusivo UTC
-     * @param createdTo    fin inclusivo UTC
-     * @return página SQL ordenada por createdAt DESC, id DESC
-     * @throws ApiException 403 sin rol global OPERATOR/ADMIN; 400 para intervalo invertido
+     * @param actor cuenta autenticada
+     * @param tokenVersion versión de seguridad
+     * @param page número de página desde uno
+     * @param pageSize tamaño de la página
+     * @param query filtros y ámbito definidos por la operación
+     * @return incidencias en orden determinista, con prioridad ausente al final cuando se ordena por prioridad
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public IncidentPageDTO list(UUID actor, long tokenVersion, int page, int pageSize, IncidentStatus status,
-            UUID categoryId, Instant createdFrom, Instant createdTo) {
-        return list(actor, tokenVersion, page, pageSize, status, categoryId, createdFrom, createdTo, null, null);
-    }
-
-    /**
-     * Consulta administrativa con prioridad funcional y nulos siempre al final.
-     *
-     * @param actor        sujeto
-     * @param tokenVersion versión JWT
-     * @param page         página
-     * @param pageSize     tamaño
-     * @param status       estado
-     * @param categoryId   categoría
-     * @param createdFrom  inicio
-     * @param createdTo    fin
-     * @param priority     nivel exacto opcional
-     * @param sort         null, priority,asc o priority,desc
-     * @return página calculada en SQL, con desempate createdAt DESC e id DESC
-     * @throws ApiException 400 por orden no admitido, 403 sin rol global
-     */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public IncidentPageDTO list(UUID actor, long tokenVersion, int page, int pageSize, IncidentStatus status,
-            UUID categoryId, Instant createdFrom, Instant createdTo, IncidentPriority priority, String sort) {
-        return directory(actor, tokenVersion, page, pageSize, status, categoryId, createdFrom, createdTo, priority,
-                sort, false, null, null, false, false);
-    }
-
-    /**
-     * Consulta la bandeja global o departamental filtrando antes de paginar.
-     *
-     * @param actor        cuenta autenticada
-     * @param tokenVersion versión de seguridad del token
-     * @param page         página desde uno
-     * @param pageSize     tamaño de página
-     * @param status       estado operativo opcional
-     * @param categoryId   categoría opcional
-     * @param createdFrom  inicio inclusivo UTC
-     * @param createdTo    fin inclusivo UTC
-     * @param priority     prioridad exacta opcional
-     * @param sort         orden solicitado
-     * @param departmentId departamento objetivo opcional
-     * @param departmental aplica el ámbito de coordinación actual
-     * @param unassigned   true sin departamento, false con departamento y null sin filtro
-     * @param complete     exige revisión completada con algún validado
-     * @param ready        exige preparación para que el actor derive
-     * @return página y total con el mismo predicado de autorización
-     */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public IncidentPageDTO directory(UUID actor, long tokenVersion, int page, int pageSize, IncidentStatus status,
-            UUID categoryId, Instant createdFrom, Instant createdTo, IncidentPriority priority, String sort,
-            boolean departmental, UUID departmentId, Boolean unassigned, boolean complete, boolean ready) {
+    public OffsetPage<IncidentDTO> directory(UUID actor, long tokenVersion, int page, int pageSize, IncidentDirectory query) {
         User user = account(actor, tokenVersion, false);
-        if (!departmental && !isStaff(user)) {
+        if (!query.departmental() && !isStaff(user)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Permisos insuficientes.");
         }
-        if (departmentId != null && unassigned != null) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
-                    "Filtros departamentales incompatibles.");
-        }
-        if (createdFrom != null && createdTo != null && createdFrom.isAfter(createdTo)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
-                    "El intervalo de creación está invertido.");
-        }
-        if (sort != null && !List.of("priority,asc", "priority,desc").contains(sort)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Orden no admitido.");
-        }
+        var f = query.filters();
+        query.validate();
         PageMetadata.validate(page, pageSize);
-        var keys = incidents.directory(actor, departmental, departmentId, unassigned, complete, ready,
-                status == null ? null : status.name(), priority == null ? null : priority.name(), categoryId,
-                createdFrom, createdTo, sort == null ? "" : sort, PageRequest.of(page - 1, pageSize));
-        return page(keys, !departmental);
+        var keys = incidents.directory(actor, query.departmental(), f.departmentId(), query.unassigned(),
+                query.reviewComplete(), query.readyForRouting(),
+                f.status() == null ? null : f.status().name(), f.priority() == null ? null : f.priority().name(), f.categoryId(),
+                BusinessTime.lowerBound(f.createdFrom()), BusinessTime.upperBound(f.createdTo()), f.sort() == null ? "" : f.sort(),
+                PageRequest.of(page - 1, pageSize));
+        return page(keys, !query.departmental());
     }
 
     /**
@@ -164,7 +101,7 @@ public class IncidentService {
      * @return página limitada al ámbito técnico
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public IncidentPageDTO assigned(UUID actor, long version, int page, int size, UUID department,
+    public OffsetPage<IncidentDTO> assigned(UUID actor, long version, int page, int size, UUID department,
             IncidentStatus status, IncidentPriority priority, Boolean accepted, String sort) {
         account(actor, version, false);
         PageMetadata.validate(page, size);
@@ -188,13 +125,12 @@ public class IncidentService {
     }
 
     /** Conserva el orden SQL de las claves al combinar las dos cargas por lote. */
-    private IncidentPageDTO page(Page<UUID> keys, boolean global) {
+    private OffsetPage<IncidentDTO> page(Page<UUID> keys, boolean global) {
         var work = summaries(keys.getContent());
         var rows = new java.util.HashMap<UUID, Incident>();
         if (keys.hasContent())
             incidents.findByIdIn(keys.getContent()).forEach(i -> rows.put(i.getId(), i));
-        return new IncidentPageDTO(keys.map(id -> detail(rows.get(id), global, work.get(id))).getContent(),
-                metadata(keys));
+        return OffsetPage.from(keys.map(id -> detail(rows.get(id), global, work.get(id))));
     }
 
     /**
@@ -230,24 +166,14 @@ public class IncidentService {
     private static IncidentDTO detail(Incident i, boolean global, CurrentAssignment work) {
         var d = i.getAssignedDepartment();
         return new IncidentDTO(i.getId(), "Incidencia " + i.getId(), global ? i.getReportCount() : null,
-                i.getValidatedReportCount(), category(i.getCategory()), location(i), i.getStatus(), i.getPriority(),
+                i.getValidatedReportCount(), CategoryResponse.from(i.getCategory()), location(i), i.getStatus(), i.getPriority(),
                 DepartmentSummaryDTO.from(d), i.getCreatedAt(), i.getUpdatedAt(), i.getResolvedAt(), i.getClosedAt(),
                 i.getVersion(), work);
-    }
-
-    /** @return contrato existente de Category, conservando description:null */
-    private static CategoryResponse category(Category c) {
-        return c == null ? null : new CategoryResponse(c.getId(), c.getName(), c.getDescription(), c.isActive());
     }
 
     /** @return localización sin enriquecimientos ficticios */
     private static LocationDTO location(Incident i) {
         return new LocationDTO(CoordinatesDTO.from(i.getLocation().getCoordinates()));
-    }
-
-    /** @return metadatos compartidos con los totales de la consulta */
-    private static PageMetadata metadata(Page<?> page) {
-        return new PageMetadata(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages());
     }
 
 }

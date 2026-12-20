@@ -48,12 +48,12 @@ public class Category {
         this.active = active;
     }
 
-    /** @return identidad estable UUIDv7, o null antes de persistir */
+    /** {@return identidad estable UUIDv7, o null antes de persistir} */
     public UUID getId() {
         return id;
     }
 
-    /** @return nombre normalizado de la categoría */
+    /** {@return nombre normalizado de la categoría} */
     public String getName() {
         return name;
     }
@@ -67,7 +67,7 @@ public class Category {
         this.name = name;
     }
 
-    /** @return descripción opcional, que puede ser null o vacía */
+    /** {@return descripción opcional, que puede ser null o vacía} */
     public String getDescription() {
         return description;
     }
@@ -81,7 +81,7 @@ public class Category {
         this.description = description;
     }
 
-    /** @return true si la categoría está activa */
+    /** {@return true si la categoría está activa} */
     public boolean isActive() {
         return active;
     }

@@ -1,0 +1,31 @@
+---
+title: Auditoría · Consulta protegida del historial
+config:
+  theme: neutral
+---
+sequenceDiagram
+    participant F as Cliente
+    participant A as Auditoría
+    participant B as Backend y ReportAccess
+    participant D as Base de auditoría
+
+    F->>A: GET historial con Bearer original
+    A->>B: GET history-context con Bearer y clave técnica
+    B-->>A: Contexto autorizado y capacidades
+    A->>D: Página por cursor del ámbito autorizado
+    D-->>A: Hechos locales
+    A->>B: Revalidar contexto
+    alt Contexto estable
+        B-->>A: Contexto equivalente
+        A-->>F: 200 con proyección y no-store
+    else Denegación o fallo
+        B-->>A: 401, 403, 404 o fallo
+        A-->>F: Descartar datos y responder con error
+    else Cambio todavía autorizado
+        B-->>A: Contexto nuevo
+        A->>D: Repetir una vez si el cursor sigue siendo válido
+        D-->>A: Nueva página
+        A->>B: Última revalidación
+        B-->>A: Resultado de autorización
+        A-->>F: Datos si estable o error si vuelve a cambiar
+    end

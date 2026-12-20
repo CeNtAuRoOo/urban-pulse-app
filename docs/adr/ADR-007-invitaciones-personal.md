@@ -24,7 +24,7 @@ Se descartaron las contraseñas provisionales, el registro público con privileg
 
 ## Decisión
 
-Un ADMIN invita por correo a una cuenta existente o por crear. El destinatario canjea el código con cuenta verificada y correo coincidente. La concesión del rol o pertenencia, el consumo y la auditoría son atómicos.
+Un ADMIN invita por correo a una cuenta existente o por crear. El destinatario canjea el código con cuenta verificada y correo coincidente. La concesión del rol global (incluido `AUDITOR`) o pertenencia, el consumo y la escritura en Outbox son atómicos. La entrega se realiza después. Se valida `[createdAt, expiresAt)` bajo bloqueo. Un reingreso respeta las fechas de la cuenta, el departamento y el último fin de episodio.
 
 ## Consecuencias
 

@@ -6,9 +6,21 @@ import org.springframework.stereotype.Component;
 import es.grupo18.urbanpulse.audit.dto.*;
 import es.grupo18.urbanpulse.audit.security.AuthorizedContext;
 
-/** Textos propios y campos cerrados; summary, reason interno y actor municipal nunca pasan directamente. */
+/**
+ * Proyecta textos propios y campos cerrados sin traslado de resúmenes ni actores municipales.
+ */
 @Component
 public class HistoryProjection {
+    /**
+     * Proyecta de nuevo cada hecho al repetir la lectura. Los textos se construyen aquí y
+     * solo se identifica al informante cuando el dominio lo autoriza y coincide con el actor.
+     * Los nombres de destino proceden del contexto, con texto neutro si falta una etiqueta.
+     *
+     * @param event hecho previamente seleccionado como comunicable
+     * @param state autorización actual para el reporte y su tramo de asociación
+     * @return proyección funcional sin identidad de personal ni notas internas
+     * @throws IllegalStateException si se recibe una acción, decisión o transición no comunicable
+     */
     public HistoryEventDTO project(EventDTO event, AuthorizedContext state) {
         String type;
         String summary;

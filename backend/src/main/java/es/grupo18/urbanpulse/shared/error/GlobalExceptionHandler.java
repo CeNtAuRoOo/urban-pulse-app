@@ -5,9 +5,12 @@ import java.util.List;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-
+import org.apache.tomcat.util.http.fileupload.FileUploadException;
+import org.apache.tomcat.util.http.fileupload.InvalidFileNameException;
+import org.apache.tomcat.util.http.fileupload.MultipartStream;
+import org.apache.tomcat.util.http.fileupload.impl.FileCountLimitExceededException;
+import org.apache.tomcat.util.http.fileupload.impl.InvalidContentTypeException;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -18,10 +21,16 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-
+import org.springframework.web.multipart.MultipartException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
+
+import es.grupo18.urbanpulse.shared.security.RequestCorrelation;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Gestiona globalmente las excepciones producidas durante las peticiones REST. Transforma los errores de negocio,
@@ -44,7 +53,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
     public ResponseEntity<ProblemDetail> multipartTooLarge(
             org.springframework.web.multipart.MaxUploadSizeExceededException ex, HttpServletRequest request) {
-        return response(HttpStatus.valueOf(413), "ATTACHMENT_TOO_LARGE", "La fotografía no puede superar 10 MiB.",
+        return response(HttpStatus.valueOf(413), "ATTACHMENT_TOO_LARGE", "Máximo de 10 MiB por fotografía y 11 MiB por petición multipart.",
                 request);
     }
 
@@ -84,6 +93,9 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ProblemDetail> validation(MethodArgumentNotValidException ex, HttpServletRequest request) {
+        if (ex.getParameter().hasParameterAnnotation(ModelAttribute.class)) {
+            return response(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Parámetros de consulta no válidos.", request);
+        }
         var problem = problems.create(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR", "Los datos no son válidos.",
                 request.getRequestURI());
 
@@ -107,6 +119,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ProblemDetail> unreadable(HttpMessageNotReadableException ex, HttpServletRequest request) {
         for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ApiException validation && validation.status() == HttpStatus.UNPROCESSABLE_CONTENT) {
+                return api(validation, request);
+            }
             if (cause instanceof UnrecognizedPropertyException) {
                 var problem = problems.create(HttpStatus.UNPROCESSABLE_CONTENT, "UNKNOWN_PROPERTY",
                         "La petición contiene campos no admitidos.", request.getRequestURI());
@@ -145,18 +160,25 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetail> unexpected(Exception ex, HttpServletRequest request) {
+        if (ex instanceof MultipartException && malformedMultipart(ex, request)) {
+            return response(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Cuerpo multipart no válido.", request);
+        }
         if (ex instanceof ErrorResponse error && error.getStatusCode().is4xxClientError()) {
-            return response(HttpStatus.valueOf(error.getStatusCode().value()), "HTTP_ERROR", "Petición no admitida.",
-                    request);
+            HttpStatus status = HttpStatus.valueOf(error.getStatusCode().value());
+            String code = status == HttpStatus.BAD_REQUEST ? "INVALID_PARAMETER" : "HTTP_ERROR";
+            return ResponseEntity.status(status).headers(error.getHeaders())
+                    .cacheControl(org.springframework.http.CacheControl.noStore())
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                    .body(problems.create(status, code, "Petición no admitida.", request.getRequestURI()));
         }
 
-        if (AuthenticationBackendException.isDatabaseUnavailable(ex)) {
-            log.warn("event=API_DATABASE_UNAVAILABLE exceptionType={}", ex.getClass().getName());
+        if (DatabaseFailure.classify(ex) != DatabaseFailure.OTHER) {
+            log.warn("event=API_DATABASE_UNAVAILABLE requestId={} exceptionType={}", RequestCorrelation.id(), ex.getClass().getName());
             return response(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
                     "Servicio temporalmente no disponible.", request);
         }
 
-        log.error("event=API_INTERNAL_ERROR exceptionType={}", ex.getClass().getName());
+        log.error("event=API_INTERNAL_ERROR requestId={} exceptionType={}", RequestCorrelation.id(), ex.getClass().getName());
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Error interno.", request);
     }
 
@@ -170,6 +192,24 @@ public class GlobalExceptionHandler {
      * @param request petición HTTP que ha provocado el error
      * @return respuesta HTTP con los detalles del problema
      */
+    /** Tomcat distingue un flujo truncado de un fallo de E/S local. El límite ausente no tiene subtipo propio. */
+    private static boolean malformedMultipart(Exception ex, HttpServletRequest request) {
+        Throwable cause = NestedExceptionUtils.getMostSpecificCause(ex);
+        if (cause instanceof MultipartStream.MalformedStreamException
+                || cause instanceof MultipartStream.IllegalBoundaryException
+                || cause instanceof InvalidContentTypeException || cause instanceof InvalidFileNameException
+                || cause instanceof FileCountLimitExceededException) {
+            return true;
+        }
+        if (!(cause instanceof FileUploadException)) return false;
+        try {
+            String boundary = MediaType.parseMediaType(request.getContentType()).getParameter("boundary");
+            return boundary == null || boundary.isBlank() || boundary.equals("\"\"");
+        } catch (IllegalArgumentException invalidType) {
+            return true;
+        }
+    }
+
     private ResponseEntity<ProblemDetail> response(HttpStatus status, String code, String detail,
             HttpServletRequest request) {
 

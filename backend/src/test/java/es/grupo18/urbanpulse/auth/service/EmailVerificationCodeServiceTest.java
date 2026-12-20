@@ -25,13 +25,13 @@ import static org.mockito.Mockito.when;
 
 class EmailVerificationCodeServiceTest {
     private EmailVerificationProperties properties() throws Exception {
-        return new EmailVerificationProperties(PropertiesLoaderUtils.loadAllProperties("auth-test.properties")
+        return new EmailVerificationProperties(PropertiesLoaderUtils.loadAllProperties("application-test.properties")
                 .getProperty("security.email-verification.secret"), 100, 10);
     }
 
     private JwtProperties jwt() throws Exception {
         return new JwtProperties("tests",
-                PropertiesLoaderUtils.loadAllProperties("auth-test.properties").getProperty("security.jwt.secret"),
+                PropertiesLoaderUtils.loadAllProperties("application-test.properties").getProperty("security.jwt.secret"),
                 7200, List.of("http://localhost"));
     }
 

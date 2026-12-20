@@ -1,22 +1,4 @@
-# Git
-.git
-
-# Editores
-.idea
-.vscode
-*.iml
-
-# Maven
-target
-
-# Logs
-*.log
-logs
-
-# Variables de entorno
-.env
-.env.*
-
-# Archivos temporales
-*.tmp
-*.temp
+*
+!pom.xml
+!src/
+# Los archivos privados quedan fuera del contexto.

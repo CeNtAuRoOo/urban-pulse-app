@@ -7,8 +7,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import lombok.RequiredArgsConstructor;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -17,6 +15,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.ratelimit.RateLimitProperties;
+import es.grupo18.urbanpulse.shared.web.JsonBodyLimits;
+
+import lombok.RequiredArgsConstructor;
 
 /**
  * Cuotas de canje tras autenticar y antes de calcular HMAC o bloquear filas.
@@ -36,8 +37,8 @@ public class InvitationRateLimitFilter extends OncePerRequestFilter {
      */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !"POST".equals(request.getMethod()) || !request.getRequestURI()
-                .substring(request.getContextPath().length()).equals("/api/v1/users/me/staff-invitation-redemptions");
+        return !"POST".equals(request.getMethod())
+                || !JsonBodyLimits.path(request).equals("/api/v1/users/me/staff-invitation-redemptions");
     }
 
     /**

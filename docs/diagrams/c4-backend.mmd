@@ -1,0 +1,28 @@
+---
+title: C4 nivel 3 · Backend municipal
+config:
+  theme: neutral
+---
+flowchart TB
+    client["Cliente Expo"] -->|REST y Bearer| api
+    audit["Audit Service"] -->|Autorización delegada| internal
+    subgraph domain["Backend municipal · Spring Boot"]
+        api["API pública · Spring MVC"] --> security["Identidad y permisos vigentes"]
+        internal["API interna · clave de servicio"] --> security
+        security --> org["Cuentas, invitaciones y organización"]
+        security --> cases["Reportes, incidencias y trabajo"]
+        security --> geo["Mapas, contexto y duplicados"]
+        security --> photos["Evidencias privadas"]
+        org --> tx["Transacción municipal"]
+        cases --> tx
+        photos --> tx
+        tx --> recorder["OutboxRecorder"]
+        worker["OutboxPublisher"] --> store["OutboxStore"]
+    end
+    tx -->|Datos de negocio| pg[("PostgreSQL y PostGIS")]
+    recorder -->|Misma transacción| pg
+    geo -->|Consultas espaciales| pg
+    store -->|Reserva y confirmación| pg
+    worker -->|Evento v2| broker["RabbitMQ"]
+    photos --> s3["Almacén S3"]
+    org -->|Tras confirmar| mail["SMTP"]

@@ -9,13 +9,15 @@
 | Revisores               | Miembros de UrbanPulse y el profesor                                                                                                                                                                                                                                                     |
 | Enlaces                 | [DD-006](DD-006-duplicados.md), [DD-007](DD-007-dashboard-municipal.md), [DD-008](DD-008-almacenamiento-imagenes.md), [PR #34](https://github.com/CeNtAuRoOo/urban-pulse-app/pull/34), [arquitectura](../architecture.md), [contrato API](../api/README.md), [pendientes](../pending.md) |
 
-> Revisión técnica del diseño original de 30/11/2026, iniciada el 02/12/2026 y actualizada el 03/12/2026 tras incorporar los DD-005 a DD-008. Conserva la autoría original y el estado de borrador. Sustituye el acceso SQL a identidad y la validación JWT local por autenticación y contexto delegados mediante REST. Las evidencias de implementación, pruebas y limitaciones se recogen en el [documento de verificación](../../audit-service/docs/verification.md).
+> Revisión técnica del diseño original de 30/11/2026, iniciada el 02/12/2026 y actualizada el 03/12/2026 tras incorporar los DD-005 a DD-008. Conserva la autoría original y el estado de borrador. Sustituye el acceso SQL a identidad y la validación JWT local por autenticación y contexto delegados mediante REST. Las evidencias de implementación, pruebas y limitaciones se recogen en el [documento de verificación](../testing.md#primera-entrega-del-03122026).
+
+> **Alcance actual.** El contexto y el plan de las dos entregas describen el punto de partida de este borrador. El productor, los dos servicios y la lectura delegada ya están integrados. Para operación y verificación se aplican [ADR-019](../adr/ADR-019-auditoria-integrada.md), [C4](../diagrams/README.md), la [matriz de hechos](../events/producers.md) y la [guía del ensayo integrado](../operations.md). Se mantiene pendiente la validación del diseño.
 
 ## 1. Resumen ejecutivo
 
 Proponemos extraer el módulo de auditoría del backend de UrbanPulse a un microservicio con base de datos propia. El backend registrará los acontecimientos de negocio y los enviará a través de RabbitMQ; el nuevo servicio los almacenará y ofrecerá las consultas. El frontend accederá directamente a su API para cargar el historial de los reportes y el dashboard de auditores y administradores. Se mantendrá el sistema de identidad actual: el backend autentica y autoriza mediante un contrato REST interno restringido. Auditoría no accede a la base principal ni valida JWT ni comparte la clave HS256. Las consultas dependen síncronamente del backend; la ingesta asíncrona sigue siendo independiente. El principal reto es conservar las garantías de registro y autorización del historial sin hacer depender al backend de auditoría.
 
-## 2. Contexto y problema
+## 2. Contexto y problema en el diseño inicial de 2026
 
 UrbanPulse parte de un monolito modular desarrollado con Java 25 y Spring Boot, un cliente Expo/React Native Web y PostgreSQL 18 con PostGIS. La auditoría se encuentra centralizada en el paquete `audit` del backend. La entidad `AuditEvent` y su repositorio permiten registrar acontecimientos de distintos módulos en la tabla `audit_events` de la base de datos principal.
 
@@ -58,7 +60,7 @@ Documentos relacionados:
 - N5. Precalcular estadísticas, introducir cachés distribuidas o definir un dashboard técnico de observabilidad completo.
 - N6. Migrar datos reales de auditoría, puesto que la aplicación aún no está desplegada y los datos disponibles son de desarrollo.
 
-El alcance incluye el servicio de auditoría, el adaptador de publicación del backend principal, RabbitMQ, la nueva base de datos, la adaptación del historial de reportes, el rol `AUDITOR`, el dashboard y los cambios de contratos y pruebas correspondientes. El servicio se diseña para la auditoría general de UrbanPulse, pero solo registrará los acontecimientos que produzcan las funcionalidades existentes o que se incorporen en las siguientes entregas. No se implementarán anticipadamente las fases de negocio que todavía no existen. La extracción de contexto urbano y el dashboard operativo se tratan en DD-005 y DD-007. Las altas y bajas de evidencias técnicas de DD-008 ya producen hechos locales. Su publicación en auditoría queda pendiente. Los hechos de asociación de activos se incorporarán al implementar DD-006.
+El alcance incluye el servicio de auditoría, el adaptador de publicación del backend principal, RabbitMQ, la nueva base de datos, la adaptación del historial de reportes, el rol `AUDITOR`, el dashboard y los cambios de contratos y pruebas correspondientes. El servicio se diseña para la auditoría general de UrbanPulse, pero solo registrará los acontecimientos que produzcan las funcionalidades existentes o que se incorporen en las siguientes entregas. No se implementarán anticipadamente las fases de negocio que todavía no existen. La extracción de contexto urbano y el dashboard operativo se tratan en DD-005 y DD-007. Las altas y bajas de evidencias técnicas de DD-008 ya se registran en la Outbox y se publican mediante el contrato v2. La [matriz de eventos](../events/producers.md) indica los productores y las pruebas. Los hechos de asociación de activos se incorporarán al implementar DD-006.
 
 ## 4. Requisitos y drivers arquitectónicos
 
@@ -82,13 +84,13 @@ La fiabilidad, la integridad y el control de acceso tienen prioridad sobre la in
 
 ## 5. Arquitectura actual y dependencias
 
-El [C4 vigente](../diagrams/README.md) sitúa al frontend, el backend modular y PostgreSQL como los principales contenedores. El módulo `audit` no es un servicio desplegable. `ReportService`, `ProcessingService`, `AttachmentService` y `StaffInvitationService` dependen de su repositorio JPA. La tabla `audit_events` tiene una clave foránea a `users` y almacena los detalles en JSONB. El historial de reportes consulta esta tabla y `department_referrals` mediante el mismo repositorio.
+El [C4 vigente](../diagrams/README.md) sitúa la Outbox y el publicador dentro del backend modular. Las consultas del registro se realizan sobre el PostgreSQL de auditoría y las referencias cruzan el límite como UUID, sin FK entre bases.
 
 La seguridad está centralizada en el backend. `JwtTokenService` emite JWT firmados con HS256; el token contiene la identidad y la versión de seguridad, pero no los roles. `DatabaseJwtAuthenticationConverter` comprueba en PostgreSQL el estado de la cuenta y sus permisos vigentes. La autorización de lectura de un reporte se completa mediante `ReportAccess`, que distingue titularidad, personal global, coordinación departamental y ejecución técnica vigente. Los roles del frontend no sustituyen estas comprobaciones.
 
-Se deberá revisar también `IncidentRepository.needsArchive()`: su consulta considera, entre otros hechos, la existencia de registros en `audit_events` para conservar una incidencia de origen vacía tras una reasociación. Al retirar esa tabla, el criterio deberá depender de hechos locales de negocio. Se coordinará con DD-006 la conservación del origen cuando tenga una asociación con un activo, sin trasladarla automáticamente a la incidencia de destino. No se introducirá una consulta remota de auditoría durante la reasociación.
+`IncidentRepository.needsArchive()` considera únicamente las referencias operativas locales. Tras mover el único reporte, se elimina un origen provisional con solo el alta y se archiva si hay, por ejemplo, un comentario interno. Ambas alternativas registran origen y destino, sin consulta remota. [Regla vigente](DD-002-expediente.md#escrituras-y-precondiciones). La asociación con activos de DD-006 sigue siendo una propuesta.
 
-La separación de `Report` e `Incident` introducida por la PR #34 está incorporada en el backend. La adaptación del frontend y de los escenarios k6 al nuevo contrato es una dependencia de la integración del historial y del dashboard.
+La separación de `Report` e `Incident` introducida por la PR #34 está incorporada en el backend. Los [escenarios k6](../../k6/README.md) ejercitan los contratos de ambos servicios.
 
 ## 6. Alternativas consideradas
 
@@ -153,7 +155,7 @@ El microservicio tendrá su propio proyecto Maven y se ubicará en `audit-servic
 
 **Escritura.** El backend principal será el único productor de eventos de auditoría en esta versión. Los módulos de negocio registrarán los hechos a través de una interfaz interna común, sin conocer el transporte ni el modelo de persistencia del receptor. El publicador se encargará de transmitirlos a RabbitMQ. No se expondrá una operación REST pública de creación de eventos.
 
-Se adoptará un contrato JSON propio, documentado y versionado. Cada mensaje tendrá un identificador de evento generado en origen, tipo de acción, recurso afectado, actor cuando exista, instante de ocurrencia y detalles específicos. También incluirá las referencias a reporte e incidencia cuando sean aplicables. Se contemplarán la versión del contrato, el origen y un identificador de correlación. El formato definitivo, los campos obligatorios y las reglas por acción se definirán antes de integrar ambos servicios; no se compartirán entidades JPA ni DTO internos.
+El [contrato JSON](../events/README.md) fija las versiones admitidas, campos y límites. Las entregas pendientes conservan su versión e identificador originales.
 
 **Lectura.** El frontend será el único consumidor funcional de la API de auditoría. Utilizará el mismo token de acceso que en el backend principal, pero se dirigirá a la URL del nuevo servicio. Se proponen los siguientes recursos, sujetos a la revisión del contrato OpenAPI:
 
@@ -165,11 +167,11 @@ Se adoptará un contrato JSON propio, documentado y versionado. Cada mensaje ten
 | `GET /api/v1/audit-events?incidentId=...` / `?reportId=...` | `ADMIN`, `AUDITOR`                                      | Consulta del historial completo del recurso, incluidas relaciones históricas. |
 | `GET /api/v1/audit-statistics`                              | `ADMIN`, `AUDITOR`                                      | Indicadores y agrupaciones para el dashboard.                                 |
 
-Aprovecharemos las rutas de historial y consulta administrativa que ya figuran en OpenAPI, aunque cambiará el servicio que las ofrece. Las consultas masivas utilizarán `page` (desde 1) y `pageSize`, con límites y metadatos compatibles con el contrato actual. Se aplicarán los filtros y permisos antes de paginar y calcular totales. El historial se ordenará por `occurredAt` y un identificador de desempate estable. Los filtros iniciales deberán cubrir al menos el rango temporal, el actor, el tipo de acción y las referencias de recurso. Los filtros adicionales dependerán de los datos que recoja cada evento.
+El [OpenAPI de auditoría](../api/audit-service/openapi.yaml) contiene cuatro operaciones. El filtrado por incidencia o reporte utiliza el listado. Historial y registro general emplean cursor y `pageSize`, sin total. El orden compuesto por `occurredAt` y UUID es ascendente para el historial y descendente para el registro. Las estadísticas requieren dos instantes que abarquen como máximo 31 fechas UTC inclusivas. Solo se computan hechos ingeridos.
 
 El frontend cargará el detalle del reporte y su historial de manera independiente. Si falla la segunda petición, mostrará el detalle disponible y permitirá reintentar la consulta del historial. No se confundirá un error de consulta con un historial vacío. El dashboard de auditoría se integrará en la aplicación existente e incluirá una tabla, filtros, indicadores, gráficos y detalle cronológico. No requiere actualización en tiempo real; los datos se cargarán bajo demanda y podrán actualizarse manualmente. Las estadísticas concretas y el diseño de la interfaz se definirán durante la implementación. Una eventual exportación queda como ampliación, no como condición de la primera entrega.
 
-**Contrato interno implementado.** GET /internal/v1/audit-access/me confirma userId, auditRead y securityRevision; GET /internal/v1/audit-access/reports/{reportId}/history-context autentica y autoriza en una sola llamada y devuelve incidencia actual, associatedAt, estado, versiones, includeIncidentEvents, identifyReporter y etiquetas mínimas. visibleReporter solo aparece si se permite identificar al titular. Las etiquetas actuales de destinos históricos se resuelven en lote, máximo 1000; no se consultan por evento. GET /internal/v1/audit-access/health comprueba proceso y base principal. [OpenAPI interno](../api/audit-internal/openapi.yaml).
+**Contrato interno implementado.** GET /internal/v1/audit-access/me confirma userId, auditRead y securityRevision; GET /internal/v1/audit-access/reports/{reportId}/history-context autentica y autoriza en una sola llamada y devuelve incidencia actual, associatedAt, estado, versiones, includeIncidentEvents, identifyReporter y etiquetas mínimas. visibleReporter solo aparece si se permite identificar al titular. Las etiquetas actuales de destinos históricos se resuelven en lote, máximo 1000; no se consultan por evento. GET /internal/v1/audit-access/health comprueba proceso y base principal. [OpenAPI interno](../api/internal/openapi.yaml).
 
 Las rutas funcionales requieren Bearer original y X-UrbanPulse-Service-Key; la sonda solo clave técnica. No se devuelven entidades, emails, contraseñas ni pertenencias completas. El backend resuelve autorización con ReportAccess. Error de clave técnica es 403 SERVICE_FORBIDDEN interno y 503 de dependencia en auditoría; las denegaciones de usuario mantienen 401/403/404.
 
@@ -191,7 +193,7 @@ Los acontecimientos se conservarán indefinidamente durante el proyecto académi
 
 **Integración de tramitación en el productor**
 
-El [inventario de hechos municipales](../pending.md#integración-municipal-de-auditoría) define la cobertura aprobada para el productor. El backend conserva las decisiones y transiciones locales para seguimiento y archivo. La autorización delegada ya funciona. La publicación mediante Outbox y la sustitución del historial local requieren integrar ambos contratos. El cálculo de métricas conserva la fecha del hecho, incluida la primera resolución. Los identificadores de correlación y las referencias a textos sensibles del inventario son requisitos para el productor futuro y quedan sujetos al esquema de mensajes que se acuerde. El seguimiento aplica el instante de asociación y la autorización vigente incluso si el hecho se recibió después de una revocación.
+La [matriz de hechos](../events/producers.md) identifica la cobertura efectiva y las referencias conservadas. El backend guarda las decisiones y transiciones locales para seguimiento y archivo. El historial funcional proyecta las recibidas, con el corte inclusivo de la asociación y la autorización vigente aunque el hecho llegue tarde.
 
 ### 7.4. Fallos, concurrencia y resiliencia
 
@@ -222,7 +224,7 @@ sequenceDiagram
 
 El registro de la Outbox será parte de la misma transacción que la modificación de negocio. Si no puede persistirse, se revertirá la operación. Un publicador periódico (_Polling Publisher_) recuperará los acontecimientos pendientes y los enviará en segundo plano. Los mensajes se enviarán a colas duraderas, con persistencia, comprobación del enrutamiento y confirmaciones de publicación. Un evento no se marcará como publicado si el broker rechaza el mensaje, no se puede enrutar o su confirmación es incierta. La confirmación del broker no acredita todavía su almacenamiento en auditoría.
 
-Se adopta entrega _at-least-once_ y un [consumidor idempotente](https://microservices.io/patterns/communication-style/idempotent-consumer.html). El consumidor confirmará el mensaje después de que se haya completado su transacción de persistencia. Si recibe de nuevo el mismo UUID con el mismo contenido, no se insertará una segunda fila; si el contenido difiere, se tratará como un conflicto de integridad. Los detalles de bloqueo o reserva de lotes, la limpieza de la Outbox y la configuración de los tiempos de publicación se definirán al implementar el publicador. La limpieza nunca retirará eventos pendientes de confirmación.
+Se adopta entrega _at-least-once_ y un [consumidor idempotente](https://microservices.io/patterns/communication-style/idempotent-consumer.html). El consumidor confirmará el mensaje después de que se haya completado su transacción de persistencia. Si recibe de nuevo el mismo UUID con el mismo contenido, no se insertará una segunda fila; si el contenido difiere, se tratará como un conflicto de integridad. La [operación](../operations.md) concreta reserva, reintentos, cuarentena y diagnóstico. No se purga automáticamente la Outbox.
 
 Los fallos temporales se tratarán con reintentos espaciados (backoff exponencial), evitando bucles de reentrega inmediata. Los mensajes incompatibles o que agoten su política de reintentos se aislarán en una Dead Letter Queue (DLQ), con posibilidad de inspección y reenvío controlado. Se comprobará la durabilidad de ese mecanismo; no se descartarán silenciosamente mensajes. No se implementará reconciliación automática entre el productor y el consumidor en esta entrega.
 
@@ -238,11 +240,11 @@ Los fallos temporales se tratarán con reintentos espaciados (backoff exponencia
 
 La garantía de recuperación se limita a fallos recuperables dentro de las condiciones de durabilidad de la base de datos y del broker. La destrucción de almacenamiento, la saturación prolongada de la Outbox o una restauración no coordinada pueden requerir intervención. No se afirma que la mensajería elimine cualquier posibilidad de pérdida de información.
 
-La consulta sensible reutiliza el contexto obtenido por la cadena de seguridad, consulta la base propia y revalida por REST antes de responder. Si cambia un contexto todavía autorizado, descarta el resultado y repite como máximo una vez. Son dos llamadas estables o tres con repetición, sin autenticación inicial redundante. Una denegación o error nunca reutiliza permisos antiguos. RestClient tiene conexión 2s y lectura 3s por defecto, externalizadas entre 1ms y 30s; rechaza redirects y respuestas JSON ambiguas, incompletas o superiores a 64 KiB. No se añaden cachés, circuit breakers ni WebFlux.
+La consulta sensible reutiliza el contexto obtenido por la cadena de seguridad, consulta la base propia y revalida por REST antes de responder. Si cambia un contexto todavía autorizado, descarta el resultado y repite como máximo una vez. Son dos llamadas estables o tres con repetición, sin autenticación inicial redundante. Una denegación o error nunca reutiliza permisos antiguos. RestClient tiene conexión 2s y lectura 3s por defecto, externalizadas entre 1ms y 30s; rechaza redirects y respuestas JSON ambiguas, incompletas o superiores a 1.572.864 bytes. No se añaden cachés, circuit breakers ni WebFlux.
 
 ### 7.5. Seguridad
 
-El rol `AUDITOR` será global, incorporado al modelo de identidad existente y concedido mediante los mecanismos de gestión de permisos del backend. Por sí solo no concederá permisos de tramitación, acceso al dashboard municipal ni administración de usuarios. `ADMIN` y `AUDITOR` podrán consultar el registro general y sus estadísticas; la lectura ordinaria del historial se regirá por los permisos funcionales del reporte.
+El rol `AUDITOR` es global y se concede mediante invitación. Por sí solo no concederá permisos de tramitación, acceso al dashboard municipal ni administración de usuarios. `ADMIN` y `AUDITOR` podrán consultar el registro general y sus estadísticas; la lectura ordinaria del historial se regirá por los permisos funcionales del reporte.
 
 El microservicio conserva Spring Security y una autenticación delegada dentro de su cadena. El token es opaco: se reenvía exclusivamente en Authorization, sin validar firma, emitir tokens ni conservar clave JWT. El backend reutiliza su decodificador y DatabaseJwtAuthenticationConverter. La identidad técnica se comprueba por separado mediante AUDIT_SERVICE_KEY (mínimo 32 caracteres), no mediante el token del usuario. La interfaz interna queda deshabilitada con 503 si no se configura esa clave, sin alterar los contratos públicos.
 
@@ -283,6 +285,8 @@ La primera entrega incorporará mecanismos básicos para detectar fallos: logs d
 Los ADR se redactarán una vez validado el diseño, sin dar por aceptadas las modificaciones a los ADR vigentes. La revisión elimina la excepción de acceso directo a datos ajenos. El acoplamiento se limita al contrato REST; no se comparte el esquema SQL ni se replican usuarios o permisos.
 
 ## 9. Plan de implementación y migración
+
+El plan original se conserva como antecedente. La [instalación vigente](../deployment.md) parte de dos bases independientes y un esquema municipal consolidado.
 
 La aplicación no dispone de datos reales que deban conservarse. Se realizarán dos entregas principales, sin mantener ambos sistemas de auditoría en paralelo de forma permanente ni diseñar una migración de producción.
 
@@ -338,8 +342,8 @@ Se definirán posteriormente los experimentos de carga con k6 para comparar la l
 
 Hemos optado por trasladar las consultas de historial al microservicio y centralizar la autenticación y autorización en el backend mediante REST restringido. El diseño reserva al backend la publicación de eventos de negocio. La primera entrega usa un publicador de pruebas. Se aplazan el precálculo de estadísticas, la caché, la reconciliación automática y la configuración avanzada de observabilidad y despliegue.
 
-La propuesta queda pendiente de revisión por el equipo y validación por el cliente. Los ADR afectados se actualizarán al aprobar el diseño y las diferencias respecto a la propuesta se documentarán durante el desarrollo. Las comprobaciones ejecutadas, sus resultados y límites se documentan en [verificación](../../audit-service/docs/verification.md). No acreditan la publicación real de negocio ni integración frontend, todavía pendientes.
+La propuesta queda pendiente de revisión por el equipo y validación por el cliente. La siguiente referencia describe la primera entrega independiente. Las comprobaciones ejecutadas, sus resultados y límites se documentan en [verificación](../testing.md#primera-entrega-del-03122026). La integración de negocio se verificó en la segunda entrega indicada a continuación.
 
 ## Nota de implementación de auditoría · 15/12/2026
 
-Se han implementado productor v2, Outbox, consumo, autorización delegada, AUDITOR, historial por reporte y panel. Tras comparar seis historiales se retiraron los escritores y la consulta locales. V4 retira la tabla antigua y exige confirmación de archivo si contiene filas. Los apartados de contexto y planificación conservan la situación de partida. Esta nota no cambia la autoría ni el estado de validación del diseño. [Decisiones de integración](../../audit-service/docs/integration.md) · [Pruebas](../../audit-service/docs/verification-integration.md).
+Se han implementado productor v2, Outbox, consumo, autorización delegada, AUDITOR, historial por reporte y panel. Tras comparar seis historiales se retiraron los escritores y la consulta locales. La V1 consolidada crea solo la Outbox en el dominio. Los apartados de contexto y planificación conservan la situación de partida. Esta nota no cambia la autoría ni el estado de validación del diseño. [Decisiones de integración](../operations.md) · [Pruebas](../testing.md#integración-del-15122026).

@@ -7,7 +7,7 @@
 | Fecha / última revisión | 2026-11-30                                                                                                                                                                                                            |
 | Iteración               | Iteración 2 — Asociación de incidencias con activos urbanos                                                                                                                                                           |
 | Revisores               | Miembros de UrbanPulse y el profesor                                                                                                                                                                                  |
-| Enlaces                 | RF16, [DD-002](DD-002-expediente.md), [DD-004](DD-004-territorio.md), [ADR-018](../adr/ADR-018-catalogo-espacial.md), [PR #34](https://github.com/CeNtAuRoOo/urban-pulse-app/pull/34), [OpenAPI](../api/openapi.yaml) |
+| Enlaces                 | RF16, [DD-002](DD-002-expediente.md), [DD-004](DD-004-territorio.md), [ADR-018](../adr/ADR-018-catalogo-espacial.md), [PR #34](https://github.com/CeNtAuRoOo/urban-pulse-app/pull/34), [OpenAPI](../api/backend/base-openapi.yaml) |
 
 ## 1. Resumen ejecutivo
 
@@ -27,7 +27,7 @@ El módulo `duplicates` ya no registra parejas de incidencias en `duplicate_link
 
 ### Catálogo de activos urbanos
 
-El módulo `urban_context` consulta `cartografia.contexto_urbano` en PostgreSQL/PostGIS. El catálogo utiliza identificadores numéricos locales, origen (`sourceTable`), categoría, descripción y geometrías EPSG:25830. `GET /api/v1/urban-assets` permite filtrar por origen o por proximidad, con un máximo de 500 filas. La búsqueda espacial recibe coordenadas WGS84 y un radio entre 1 y 5000 metros; devuelve geometrías WKT en EPSG:25830. El esquema se instala con Flyway, pero el catálogo comienza vacío y todavía no hay una ingesta periódica acreditada. El modelo futuro de OpenAPI contempla identificadores UUID y externos que no deben confundirse con los IDs numéricos actuales.
+El módulo `urban_context` consulta `cartografia.contexto_urbano` en PostgreSQL/PostGIS. El catálogo utiliza identificadores numéricos locales, origen (`sourceTable`), categoría, descripción y geometrías EPSG:25830. `GET /api/v1/urban-assets` permite recorrer el catálogo por cursor o buscar las 500 coincidencias más próximas, con filtro de origen opcional en ambos casos. La búsqueda espacial recibe coordenadas WGS84 y un radio entre 1 y 5000 metros; devuelve geometrías WKT en EPSG:25830. El esquema se instala con Flyway, pero el catálogo comienza vacío y todavía no hay una ingesta periódica acreditada. El modelo futuro de OpenAPI contempla identificadores UUID y externos que no deben confundirse con los IDs numéricos actuales.
 
 El problema que queda por resolver es distinto de los duplicados. Por ejemplo, varios ciudadanos pueden comunicar una avería en la misma farola y sus reportes terminar agrupados en una incidencia. El expediente podría asociarse además con la farola del inventario municipal. Esta última relación identifica el elemento físico, no otro reporte ni otra incidencia.
 
@@ -78,7 +78,7 @@ El alcance incluye la asociación persistente, sus consultas, la selección en e
 
 El [C4 vigente](../diagrams/README.md) sitúa `reports`, `incidents`, `duplicates`, `maps` y `urban_context` dentro del backend modular. `DuplicateController` ofrece la consulta de candidatos y la confirmación; `DuplicateService` aplica las precondiciones y coordina las escrituras; `DuplicateCandidateRepository` calcula el ranking mediante SQL y PostGIS. El modelo de referencia se describe en [DD-002](DD-002-expediente.md).
 
-La búsqueda de duplicados usa exclusivamente los datos de reportes e incidencias de la base principal. No depende del catálogo urbano ni de fuentes externas. El mapa proyecta un marcador por incidencia y excluye las absorbidas. La asociación con activos aún no está implementada; existe un diseño futuro en [OpenAPI de contexto urbano](../api/openapi/paths/contexto-urbano.yaml).
+La búsqueda de duplicados usa exclusivamente los datos de reportes e incidencias de la base principal. No depende del catálogo urbano ni de fuentes externas. El mapa proyecta un marcador por incidencia y excluye las absorbidas. La asociación con activos aún no está implementada; existe un diseño futuro en [OpenAPI de contexto urbano](../api/backend/paths/contexto-urbano.yaml).
 
 La separación de contexto urbano cambiará el acceso al catálogo, no la detección de duplicados. Aunque el catálogo se traslade a otra base, PostgreSQL/PostGIS seguirá siendo necesario en el backend para las consultas de candidatos de duplicados.
 
@@ -119,7 +119,7 @@ La consulta de candidatos de activos toma las coordenadas y categoría del exped
 | Operación                                      | Finalidad                                                                                       |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `GET /reports/{reportId}/duplicate-candidates` | Hasta 20 incidencias candidatas únicas, ordenadas por puntuación descendente y UUID ascendente. |
-| `PUT /reports/{reportId}/incident`             | Reasociar el reporte al destino elegido y devolver su detalle actualizado con ETag.             |
+| `PUT /reports/{reportId}/incident`             | Reasociar el reporte y devolver su detalle. La ETag se obtiene en el GET del reporte.             |
 
 El candidato contiene `candidateIncidentId`, `score`, `distanceMeters`, `differenceHours`, `nonRejectedCount` y `reasons`. La confirmación exige `sourceIncidentId`, `incidentId`, `expectedReportVersion`, `expectedSourceIncidentVersion` y `expectedTargetIncidentVersion`. `categoryId` solo se admite y es obligatorio al incorporar el primer reporte validado a un destino pendiente sin categoría activa. Las antiguas rutas de duplicados bajo `/incidents` y el registro en `duplicate_links` no forman parte del contrato vigente.
 
@@ -133,7 +133,7 @@ El candidato contiene `candidateIncidentId`, `score`, `distanceMeters`, `differe
 
 Se propone añadir una operación de retirada de la asociación si se confirma el modelo de un único activo. El contrato futuro de `PUT` contempla una única asociación activa; la posibilidad de varios activos debe validarse con el cliente antes de ampliar ese contrato. Las rutas alternativas `urban-asset-candidates` y `urban-asset` del planteamiento inicial no son necesarias mientras podamos aprovechar las ya previstas.
 
-Los candidatos incluirán el identificador, origen, nombre y categoría disponibles, geometría apta para el mapa, distancia y, cuando proceda, información sobre el método de selección. Se acordará la referencia estable con DD-005 antes de cerrar OpenAPI. Los nuevos listados masivos serán paginados; las sugerencias de duplicados conservan su top 20 acotado y el catálogo actual su límite vigente hasta adaptar su contrato. Se mantendrá el formato de errores del proyecto.
+Los candidatos incluirán el identificador, origen, nombre y categoría disponibles, geometría apta para el mapa, distancia y, cuando proceda, información sobre el método de selección. Se acordará la referencia estable con DD-005 antes de cerrar OpenAPI. Los nuevos listados masivos serán paginados; las sugerencias de duplicados conservan su top 20 acotado y el catálogo, los dos modos de [consulta vigentes](../api/README.md#activos-urbanos). Se mantendrá el formato de errores del proyecto.
 
 ### 7.3. Modelo y gestión de datos
 
@@ -166,7 +166,7 @@ La puntuación de una pareja se calcula con:
 
 Con ambas categorías conocidas, `score = 0.54*d + 0.27*t + 0.09*c + 0.10*r`. Si falta alguna, `score = 0.60*d + 0.30*t + 0.10*r`. El respaldo satura a diez reportes. Cada incidencia aporta su mejor pareja (desempate por distancia, tiempo e identificador de observación); el ranking final devuelve hasta 20 destinos. Las razones `NEARBY_LOCATION`, `CLOSE_IN_TIME`, `SAME_CATEGORY` y `REPORT_SUPPORT` explican la pareja elegida. La puntuación es una heurística, no una probabilidad.
 
-La confirmación puede elegir cualquier destino elegible aunque no aparezca en el ranking. El origen debe estar `PENDING`, sin archivar y contener un único reporte no rechazado. El destino debe ser distinto, no absorbido y no estar `RESOLVED` o `CLOSED`. La operación bloquea la cuenta, ambas incidencias en orden UUID, el reporte y, si corresponde, las categorías. Revalida el padre y las tres versiones, aplica la clasificación condicional y modifica la FK y `associatedAt` con el instante de negocio. El reporte conserva su UUID, titular, estado, contenido y evidencias; el destino conserva su ubicación y fecha de creación. El origen vacío se archiva mediante `mergedInto` si tiene historial operativo, referencias u otros hechos que deban conservarse; de lo contrario se elimina. La implementación vigente incluye aún auditoría local en ese criterio, que se adaptará con DD-009. No se implementa todavía la fusión de dos grupos multirreporte ni la separación correctiva.
+La confirmación puede elegir cualquier destino elegible aunque no aparezca en el ranking. El origen debe estar `PENDING`, sin archivar y contener un único reporte no rechazado. El destino debe ser distinto, no absorbido y no estar `RESOLVED` o `CLOSED`. La operación bloquea la cuenta, ambas incidencias en orden UUID, el reporte y, si corresponde, las categorías. Revalida el padre y las tres versiones, aplica la clasificación condicional y modifica la FK y `associatedAt` con el instante de negocio. El reporte conserva su UUID, titular, estado, contenido y evidencias; el destino conserva su ubicación y fecha de creación. El origen vacío se archiva mediante `mergedInto` si tiene historial operativo, referencias u otros hechos que deban conservarse; de lo contrario se elimina. La [regla vigente](DD-002-expediente.md#escrituras-y-precondiciones) se basa en historial operativo local. La orden registra el traslado en la Outbox sin consultar el registro de auditoría. No se implementa todavía la fusión de dos grupos multirreporte ni la separación correctiva.
 
 **Sugerencias de activos.** Utilizarán la posición operativa de la incidencia, consultas espaciales del catálogo, el mapeo acordado de categorías y distancia al activo. Se mostrará información suficiente para distinguir activos cercanos y se permitirá seleccionarlos directamente en el mapa. No se trasladarán automáticamente las 72 horas ni los pesos de duplicados a elementos físicos estáticos. La selección explícita prevalece sobre la sugerencia; el radio y el mapeo se acordarán con el cliente.
 
@@ -174,13 +174,13 @@ La confirmación puede elegir cualquier destino elegible aunque no aparezca en e
 
 Si contexto urbano no está disponible, se mantendrá la creación, consulta y reasociación ordinaria de reportes e incidencias. Las sugerencias y la confirmación de activos fallarán de forma explícita cuando no se pueda validar su identidad; no se inventará una asociación ni se eliminará una existente. Se aplicarán tiempos de espera y reintentos acotados, sin mantener bloqueos de negocio durante una llamada remota. La verificación del activo y la escritura local no son una transacción distribuida; una retirada concurrente del catálogo se tratará mediante la política de referencias históricas acordada con DD-005.
 
-En la escritura se revalidarán el permiso y la versión del expediente, se evitarán duplicidades y se respetará el orden de bloqueos del dominio. La asociación y su evento pendiente se guardarán juntos al incorporar la Outbox de DD-009; no se bloqueará la gestión de incidencias por una caída de auditoría o RabbitMQ mientras pueda persistirse localmente el evento. La consulta de duplicados conserva su timeout JDBC de 5 segundos.
+En la escritura se revalidarán el permiso y la versión del expediente, se evitarán duplicidades y se respetará el orden de bloqueos del dominio. La asociación y su evento pendiente se guardarán juntos en la Outbox existente; no se bloqueará la gestión de incidencias por una caída de auditoría o RabbitMQ mientras pueda persistirse localmente el evento. La consulta de duplicados conserva su timeout JDBC de 5 segundos.
 
 ### 7.6. Seguridad
 
 Las operaciones de asociación se reservan inicialmente a `OPERATOR` y `ADMIN`, de acuerdo con el contrato futuro; cualquier extensión departamental requiere definir su competencia. Se revalidará la cuenta activa, verificación de correo y autorización sobre el expediente, sin confiar en el rol mostrado por el frontend. Se comprobará la referencia de activo en el backend. Los marcadores públicos no conceden acceso a datos privados ni a la asociación operativa.
 
-Se auditarán las altas, cambios y retiradas de asociaciones, con actor, instante, UUID de incidencia y referencias anterior/nueva cuando proceda. El registro de reasociaciones conservará también los UUID de reporte, origen y destino, incluso si se elimina el origen. La PR #34 deja pendiente esa auditoría: no debe presentarse como implementada. DD-009 define el transporte y los permisos de consulta. No se expondrán credenciales del catálogo ni de servicios externos al frontend.
+Se auditarán las altas, cambios y retiradas de asociaciones, con actor, instante, UUID de incidencia y referencias anterior/nueva cuando proceda. La reasociación de reportes ya genera `REPORT_REASSOCIATED` con los UUID de reporte, origen y destino, incluso si se elimina el origen. La [matriz de eventos](../events/producers.md) distingue este hecho de la futura asociación a activos. El [ADR-019](../adr/ADR-019-auditoria-integrada.md) recoge el transporte y los permisos de consulta. No se expondrán credenciales del catálogo ni de servicios externos al frontend.
 
 ### 7.7. Operación y despliegue
 

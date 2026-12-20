@@ -1,0 +1,66 @@
+AttachmentDTO:
+  type: object
+  additionalProperties: false
+  required: [id, reportId, originalFilename, contentType, sizeBytes, uploadedBy, createdAt, description]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Identificador UUIDv7 público; independiente de la clave privada S3.
+    reportId:
+      type: string
+      format: uuid
+    originalFilename:
+      type: string
+      minLength: 1
+      maxLength: 128
+      description: >-
+        Para el titular y ADMIN u OPERATOR, nombre saneado sin rutas ni controles. Para la lectura
+        departamental de un reporte ajeno, evidencia.jpg o evidencia.png según el MIME comprobado.
+    contentType:
+      type: string
+      enum: [image/jpeg, image/png]
+      description: MIME real detectado y decodificado; .jpg y .jpeg son JPEG.
+    sizeBytes:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 10485760
+      description: Tamaño de la imagen saneada almacenada.
+    uploadedBy:
+      type: string
+      format: uuid
+      nullable: true
+      description: UUID del informante original si subió la fotografía; null en la lectura departamental ajena y para cualquier otro autor,
+        con independencia de sus roles actuales. La autoría real se conserva internamente.
+    createdAt:
+      type: string
+      format: date-time
+    description:
+      type: string
+      maxLength: 300
+      nullable: true
+      description: Hasta 300 puntos Unicode; siempre se incluye, con null si no se aportó.
+  example:
+    id: 019a6fb0-1234-7000-8000-000000000002
+    reportId: 019a6fb0-1234-7000-8000-000000000001
+    originalFilename: bache.jpg
+    contentType: image/jpeg
+    sizeBytes: 24576
+    uploadedBy: 019a6fb0-1234-7000-8000-000000000003
+    createdAt: '2026-11-11T10:00:00Z'
+    description: null
+
+WorkEvidence:
+  type: object
+  additionalProperties: false
+  required: [id, assignmentId, uploadedBy, fileName, contentType, sizeBytes, description, createdAt]
+  properties:
+    id: { type: string, format: uuid }
+    assignmentId: { type: string, format: uuid }
+    uploadedBy: { type: string, format: uuid }
+    fileName: { type: string, maxLength: 128 }
+    contentType: { type: string, enum: [image/jpeg, image/png] }
+    sizeBytes: { type: integer, format: int64, minimum: 1, maximum: 10485760 }
+    description: { type: string, nullable: true, maxLength: 300 }
+    createdAt: { type: string, format: date-time }

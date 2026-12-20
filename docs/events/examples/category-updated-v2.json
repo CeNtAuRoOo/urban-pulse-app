@@ -1,0 +1,15 @@
+{
+  "id": "019b0000-0000-7000-8000-000000000200",
+  "schemaVersion": 2,
+  "source": "urbanpulse-backend",
+  "action": "CATEGORY_UPDATED",
+  "resourceType": "CATEGORY",
+  "resourceId": "019b0000-0000-7000-8000-000000000030",
+  "actorUserId": "019b0000-0000-7000-8000-000000000001",
+  "occurredAt": "2026-11-30T10:00:00Z",
+  "details": {
+    "active": "true",
+    "previousActive": "false"
+  },
+  "requestId": "019b0000-0000-7000-8000-000000000201"
+}

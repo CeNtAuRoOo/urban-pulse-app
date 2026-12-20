@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.reports.model;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -103,8 +104,8 @@ public class Report {
      */
     public Report(User reporter, String title, String description, Incident incident, Location location, Instant now) {
         this.reporter = Objects.requireNonNull(reporter);
-        this.title = normalizeText(title, 5, 150);
-        this.description = normalizeText(description, 10, 5000);
+        this.title = BusinessText.required(title, 5, 150);
+        this.description = BusinessText.required(description, 10, 5000);
         this.incident = Objects.requireNonNull(incident);
         this.location = Objects.requireNonNull(location);
         this.status = ReportStatus.REPORTED;
@@ -128,8 +129,8 @@ public class Report {
             throw new ApiException(HttpStatus.CONFLICT, "REPORT_NOT_REPORTED",
                     "Solo se pueden corregir reportes iniciales.");
         }
-        String nextTitle = normalizeText(title, 5, 150);
-        String nextDescription = normalizeText(description, 10, 5000);
+        String nextTitle = BusinessText.required(title, 5, 150);
+        String nextDescription = BusinessText.required(description, 10, 5000);
         Objects.requireNonNull(location);
         if (this.title.equals(nextTitle) && this.description.equals(nextDescription)
                 && this.location.equals(location)) {
@@ -164,27 +165,6 @@ public class Report {
      */
     private void touch(Instant now) {
         updatedAt = BusinessTime.after(now, updatedAt, associatedAt);
-    }
-
-    /**
-     * Aplica trim de Java y cuenta puntos Unicode; conserva formato interior y acentos. Rechaza NUL y sustitutos
-     * aislados, que PostgreSQL UTF-8 no puede representar.
-     *
-     * @param value texto recibido
-     * @param min   mínimo normalizado
-     * @param max   máximo normalizado
-     * @return texto normalizado
-     * @throws ApiException ante texto nulo, blanco o fuera de límites (422)
-     */
-    public static String normalizeText(String value, int min, int max) {
-        String text = value == null ? "" : value.trim();
-        int length = text.codePointCount(0, text.length());
-        if (text.isBlank() || length < min || length > max
-                || text.codePoints().anyMatch(c -> c == 0 || (c >= 0xD800 && c <= 0xDFFF))) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR",
-                    "Texto fuera de los límites admitidos.");
-        }
-        return text;
     }
 
     /**

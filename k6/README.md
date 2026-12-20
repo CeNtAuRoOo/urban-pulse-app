@@ -1,19 +1,67 @@
-# Batería local de Grafana k6
+# Pruebas locales con Grafana k6
 
-Prepara una BD desechable siguiendo la [guía de desarrollo](../docs/development.md). Desde la raíz, con Docker local, Node 24 y PowerShell 7, ejecuta `./k6/run-all-k6.ps1`. Si falta k6 en Windows, el lanzador ofrece instalarlo con winget. Los seis escenarios generales y sus cuatro perfiles se encuentran en [scenarios](scenarios) y [lib](lib).
+Usa PowerShell 7 desde la raíz. Para medir la API necesitas Node 24, Git, Docker local para Linux, Compose v2 y k6 1.4.2 o 2.4.0 en el PATH. El [lanzador](run.mjs) prepara ambas imágenes y datos sintéticos sin arrancar desarrollo.
 
-El lanzador ejecuta primero las [pruebas offline](tests/offline.test.mjs). Comprueba el puerto publicado en loopback, el almacenamiento efímero de PostgreSQL, el resultado del seed y la conexión del backend con la BD del mismo Compose. Inicia sesión con las [cuentas y UUID de referencia](fixtures/README.md) y verifica el perfil. Los JWT se mantienen en el proceso. La configuración de los escenarios comprueba la vigencia para su duración máxima.
+| Comando | Alcance |
+| --- | --- |
+| `./scripts/k6.ps1` | `acceptance` por defecto. Smoke, series de lectura, llegadas y una escritura |
+| `./scripts/k6.ps1 -Suite smoke` | Contrato y una escritura |
+| `./scripts/k6.ps1 -Scenario citizen,audit,map` | Solo las lecturas seleccionadas |
+| `./scripts/k6.ps1 -Suite explore` | Las cuatro series exploratorias. Se pueden elegir por separado con `load`, `stress`, `spike` o `soak` |
+| `./scripts/k6.ps1 -Suite offline` | Sintaxis y pruebas en memoria con Node |
+| `./scripts/k6.ps1 -Suite binary` | Binario k6 en Docker con respuestas sintéticas y sin red |
 
-Con el entorno por defecto, soak dura 900 s. Las variables de escenario `DURATION_SECONDS` y `STAGE_SECONDS` permiten acortar una comprobación funcional sin cambiar el orden de la batería. Una sesión abreviada no mide capacidad sostenida.
+Usa `-Scenario` para elegir entre `citizen`, `operator`, `audit`, `map`, `processing`, `duplicates`, `base-1`, `base-2`, `management`, `arrival` y `write`. El informe identifica estas sesiones como parciales. La escritura solo se ejecuta si incluyes `write`. Las selecciones respetan el orden del plan y omiten duplicados.
 
-La secuencia es smoke ciudadano, lectura load, tasa de llegada, mapas, stress, spike, soak, smoke operador, tramitación, duplicados y smoke de escritura. La última etapa crea y corrige un reporte identificada por un RUN_ID nuevo. Recrear la BD permite comparar sesiones con la misma población inicial.
+## Aislamiento y datos
 
-En `k6/results/<sesión>/` abre `index.html` o consulta `index.csv`. Cada escenario conserva el registro de consola, las muestras JSON y el dashboard de k6. Si la ejecución es demasiado corta para que k6 exporte el dashboard, el HTML del escenario muestra el resumen de consola y enlaza las muestras disponibles. La mediana y los percentiles p95/p99 describen latencias, las peticiones por segundo miden caudal y las tasas de error y checks identifican fallos de contrato o servicio. Interpreta cada umbral con su escenario y volumen. El código 99 señala incumplimiento de umbrales. Un fallo de preflight requiere corregir el entorno antes de interpretar rendimiento. Los resultados se excluyen de Git.
+El [laboratorio](../tools/integration/lab.mjs) usa los perfiles `lab` y `seed` de [Compose](../compose.yaml). Reserva un nombre aleatorio `up-audit-check-…`, dos puertos libres en `127.0.0.1` y volúmenes propios de dominio, RabbitMQ y auditoría. El origen de los datos es [seed.sql](../backend/dev/database/seed.sql). Consulta las [referencias de prueba](fixtures/README.md).
 
-CI valida la sintaxis y ejecuta Node offline. Para repetir solo las regresiones desde la raíz: `node --experimental-vm-modules --test k6/tests/offline.test.mjs`.
+1. El lanzador descarta las variables de aplicación y de carga heredadas. Verifica motor local, configuración, contenedores, imágenes, red, montajes y los dos puertos efectivos. Coteja la base de cada servicio, las migraciones, el publicador, el consumidor y la delegación antes de usar cuentas o sembrar.
+2. Ejecuta dos cargas sobre el mismo proyecto y exige que se conserve el marcador y el conjunto de hechos. Espera al vaciado de Outbox y [compara el contenido](../tools/integration/reconcile.mjs) por UUID entre los dos almacenes. Este tiempo de preparación queda fuera de las latencias.
+3. Revalida el laboratorio y la población de referencia en cada escenario. Contrasta los perfiles y el detalle del reporte derivado. Los JWT se proporcionan al proceso de k6 y se excluyen del resumen. No apuntes los escenarios directamente a instalaciones existentes.
+4. Al terminar o ante una excepción, el lanzador comprueba otra vez las etiquetas de propiedad antes de retirar sus contenedores, volúmenes, red e imágenes. Una interrupción del proceso por el sistema puede impedir esa limpieza. En ese caso revisa el nombre registrado, los identificadores y las etiquetas de cada recurso. Conserva cualquier recurso de propiedad dudosa.
 
-## Auditoría y modelo de reportes
+## Qué se exige
 
-El [ensayo integrado](../audit-service/docs/integration.md) ejecuta smoke-audit.js dentro de la red Compose con cuentas sintéticas. No forma parte de la batería de carga. Para lecturas de historial, indicar tanto CITIZEN_REPORT_ID como CITIZEN_INCIDENT_ID (o el prefijo del rol correspondiente). Se comprueba la asociación en el detalle. El listado de personal usa REPORT_STATUS. AUDIT_BASE_URL apunta por defecto a 127.0.0.1:8081 en local; en remoto solo se admite el mismo proxy autorizado. El smoke de escritura espera la proyección sin repetir mutaciones.
+El **smoke** comprueba lecturas de titular y operador, pertenencias, catálogos, mis reportes, detalle, historial, revisión y mapa. La prueba de auditoría inicia sesiones sintéticas, exige denegaciones para roles sin permiso y contrasta lista, estadísticas, detalle y autoría. Los escenarios breves de mapa, tramitación y duplicados verifican los marcadores, la respuesta vinculada a su solicitud, la decisión de prioridad y el candidato esperado. La visibilidad exacta de una coordenada y el permiso para abrir el expediente privado se comprueban por separado.
 
-La batería completa requiere que el servicio de auditoría y el publicador estén conectados a los mismos datos aislados. El lanzador conserva las comprobaciones de aislamiento y almacenamiento efímero; el Compose integrado con volúmenes persistentes no se destina a esa batería. No confundir la prueba de humo con una medición de carga.
+Al final de smoke y aceptación, un único usuario virtual y una sola iteración crean un reporte, leen su ETag, lo corrigen mediante PATCH y comprueban su historial. Solo se puede repetir la lectura de la proyección eventual. El lanzador exige un reporte adicional con versión 1 y tres hechos nuevos conciliados entre ambas bases. Un fallo detiene la secuencia.
+
+La **aceptación** añade tres series cerradas y una abierta antes de la escritura. Cada serie cerrada usa 10 usuarios virtuales, 200 iteraciones por usuario, pausa de 0,5 s y un máximo de 300 s más 15 s de finalización. La mezcla, repetida cada 100 iteraciones, garantiza al menos 100 muestras por operación. Se mide la primera página de 20 elementos.
+
+| Operación nominal | Ciudadanía, por cada una de dos series | Operador, una serie |
+| --- | ---: | ---: |
+| Mis reportes | 800 | 500 |
+| Detalle | 600 | 500 |
+| Historial en auditoría | 300 | 300 |
+| Categorías | 200 | 200 |
+| Departamentos | 100 | 100 |
+| Directorio administrativo de reportes en estado `REPORTED` | 0 | 400 |
+
+La serie abierta solicita mis reportes a 4 llegadas/s durante 30 s, con 2 usuarios preasignados y hasta 5. Exige al menos 120 peticiones y cero iteraciones descartadas. Cada iteración nominal hace una petición sin reintentar. El modelo abierto permite detectar retrasos que la pausa del modelo cerrado podría ocultar.
+
+El plazo HTTP es de 10 s. En los perfiles de lectura, k6 exige por operación una tasa de checks `>= 1` y tasas de fallo HTTP y semántico `< 0,01`. En el smoke se exige cero errores. El [resumen de aceptación](measure.mjs) exige además cero errores observados, todos los checks, ausencia de descartes, muestras completas y los recuentos anteriores. Las denegaciones esperadas forman parte del contrato. Un proceso correcto sin suficientes muestras tampoco aprueba la prueba.
+
+## Interpretar la salida
+
+En `k6/results/<sesión>/`, `index.html` y `index.csv` enlazan o resumen cada ejecución. El archivo `*.summary.json` recoge revisión, estado de cambios locales, configuración no secreta, identidades de imagen, muestras, fallos, latencia y caudal. También se guardan consola, muestras JSON y el panel local cuando k6 lo exporta. Los resultados se excluyen de Git.
+
+El caudal divide peticiones nominales por tiempo entre el inicio de la primera iteración y el fin de la última. Los percentiles de `http_req_duration` se calculan por operación mediante interpolación lineal. Con menos de 100 duraciones se publica `null`. Aun con 100, p99 depende de muy pocas observaciones. Una sesión breve con datos precargados y servicios locales ofrece una referencia para comparar ensayos equivalentes. No determina capacidad máxima, SLA ni un objetivo de latencia. Un código 99 de k6 indica umbrales incumplidos. Si falla la preparación, resuelve el diagnóstico antes de analizar rendimiento.
+
+El modo exploratorio realiza carga constante de 60 s, estrés escalonado y pico de hasta 10 usuarios y una permanencia de 900 s con 3 usuarios. Es independiente de la aceptación. La [CI](../.github/workflows/ci.yml) comprueba sintaxis, simulación en VM, cálculo de medidas y código de salida del binario con respuestas sintéticas. Para repetir la parte de Node usa `./scripts/k6.ps1 -Suite offline`.
+
+## Línea base local
+
+Sesión de 2026-12-20 (UTC), k6 2.4.0 en Windows y Docker Desktop con el motor Linux, 16 CPU lógicas y 3.961.147.392 bytes de memoria asignados al motor. Revisión `c57c391` con los cambios locales de backend, 10.000 reportes, 9.999 incidencias y 11.572 hechos conciliados antes de medir. Los contenedores compartían máquina con el generador de carga.
+
+| Operación | Ciudadanía 1 | Ciudadanía 2 | Operador |
+| --- | ---: | ---: | ---: |
+| Mis reportes | 17,536 / 25,137 | 14,661 / 18,885 | 11,373 / 16,714 |
+| Detalle | 17,634 / 22,243 | 14,163 / 18,226 | 11,236 / 16,456 |
+| Historial | 39,038 / 45,367 | 28,465 / 31,894 | 27,931 / 31,923 |
+| Categorías | 12,951 / 18,558 | 10,410 / 14,865 | 8,752 / 14,101 |
+| Departamentos | 12,940 / 19,641 | 11,261 / 13,340 | 9,028 / 11,198 |
+| Bandeja de reportes | — | — | 28,483 / 34,724 |
+
+Cada celda indica **p95 / p99 en ms**. El caudal de las series cerradas, en el mismo orden, fue de 19,438 / 19,516 / 19,519 peticiones/s. La serie abierta registró 120 peticiones, 4,032 peticiones/s y 12,118 / 13,259 ms. Las cuatro series sumaron 6.120 solicitudes, sin errores HTTP, fallos semánticos ni iteraciones descartadas. El historial incluye la autorización remota y la lectura de la base de auditoría. La duración de cada petición reúne el envío, la espera y la recepción. Estas muestras no permiten atribuir el tiempo a un componente concreto.

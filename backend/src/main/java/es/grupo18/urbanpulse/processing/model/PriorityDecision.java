@@ -1,5 +1,6 @@
 package es.grupo18.urbanpulse.processing.model;
 
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -25,7 +26,6 @@ import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
 import es.grupo18.urbanpulse.organization.model.Department;
-import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 
 /**
@@ -94,7 +94,7 @@ public class PriorityDecision {
         this.decidedBy = Objects.requireNonNull(decidedBy);
         this.priority = Objects.requireNonNull(priority);
         this.source = Objects.requireNonNull(source);
-        this.justification = Report.normalizeText(justification, 3, 2000);
+        this.justification = BusinessText.required(justification, 3, 2000);
         this.decidedAt = Objects.requireNonNull(decidedAt);
     }
 }

@@ -1,21 +1,25 @@
 package es.grupo18.urbanpulse.organization.integration;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -33,16 +37,14 @@ import es.grupo18.urbanpulse.organization.service.MunicipalOrganization;
 import es.grupo18.urbanpulse.organization.service.MunicipalOrganization.Scope;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 /**
  * Pruebas de integración de las pertenencias departamentales sobre PostgreSQL. Verifica el mapeo JPA, la recuperación
  * de departamento y rol, la conservación del historial y las restricciones de unicidad y ámbito aplicadas por Flyway.
  */
 @SpringBootTest
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 @Testcontainers
+@DirtiesContext
 class DepartmentMembershipPostgresIT {
 
     /**
@@ -165,7 +167,7 @@ class DepartmentMembershipPostgresIT {
 
         memberships.saveAndFlush(new DepartmentMembership(user, department, role, joinedAt));
 
-        var result = memberships.findAllForUsers(List.of(userId));
+        var result = memberships.history(userId, null, null, null, Limit.of(21));
 
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().getUser().getId()).isEqualTo(userId);
@@ -191,7 +193,7 @@ class DepartmentMembershipPostgresIT {
         insertMembership(userId, departmentId, RoleCode.TECHNICIAN, firstJoined, firstLeft);
         insertMembership(userId, departmentId, RoleCode.TECHNICIAN, secondJoined, null);
 
-        var result = memberships.findAllForUsers(List.of(userId));
+        var result = memberships.history(userId, null, null, null, Limit.of(21));
 
         assertThat(result).hasSize(2);
         assertThat(result.getFirst().getJoinedAt()).isEqualTo(secondJoined);
@@ -284,15 +286,15 @@ class DepartmentMembershipPostgresIT {
         UUID user = insertUser("service-history@example.org");
         UUID department = UUID.fromString("0199f6de-0001-7000-8000-000000000001");
         jdbc.update("update users set email_verified=false where id=?", user);
-        assertThatThrownBy(() -> service.assign(user, department, RoleCode.TECHNICIAN))
+        assertThatThrownBy(() -> service.assign(null, user, department, RoleCode.TECHNICIAN))
                 .isInstanceOf(es.grupo18.urbanpulse.shared.error.ApiException.class).extracting("code")
                 .isEqualTo("USER_EMAIL_NOT_VERIFIED");
         jdbc.update("update users set email_verified=true,active=false where id=?", user);
-        assertThatThrownBy(() -> service.assign(user, department, RoleCode.TECHNICIAN)).extracting("code")
+        assertThatThrownBy(() -> service.assign(null, user, department, RoleCode.TECHNICIAN)).extracting("code")
                 .isEqualTo("USER_INACTIVE");
         jdbc.update("update users set active=true where id=?", user);
-        var first = service.assign(user, department, RoleCode.TECHNICIAN);
-        assertThatThrownBy(() -> service.assign(user, department, RoleCode.TECHNICIAN)).extracting("code")
+        var first = service.assign(null, user, department, RoleCode.TECHNICIAN);
+        assertThatThrownBy(() -> service.assign(null, user, department, RoleCode.TECHNICIAN)).extracting("code")
                 .isEqualTo("DEPARTMENT_MEMBERSHIP_DUPLICATE");
         // Simula un reloj atrasado respecto al episodio que se termina y se vuelve a conceder.
         jdbc.update("update department_memberships set joined_at=now()+interval '1 day' where id=?", first.getId());
@@ -300,10 +302,10 @@ class DepartmentMembershipPostgresIT {
         Instant end = organization.end(scope, first.getId()).leftAt();
         assertThatThrownBy(() -> organization.end(scope, first.getId())).extracting("code")
                 .isEqualTo("DEPARTMENT_MEMBERSHIP_CANNOT_END");
-        var second = service.assign(user, department, RoleCode.TECHNICIAN);
+        var second = service.assign(null, user, department, RoleCode.TECHNICIAN);
         assertThat(second.getId()).isNotEqualTo(first.getId());
         assertThat(second.getJoinedAt()).isAfter(end);
-        assertThat(memberships.findAllForUsers(List.of(user))).hasSize(2);
+        assertThat(memberships.history(user, null, null, null, Limit.of(21))).hasSize(2);
         assertThat(memberships.findById(first.getId()).orElseThrow().getLeftAt())
                 .isEqualTo(end.truncatedTo(java.time.temporal.ChronoUnit.MICROS));
     }
@@ -317,7 +319,7 @@ class DepartmentMembershipPostgresIT {
             var tasks = java.util.stream.IntStream.range(0, 2).mapToObj(n -> pool.submit(() -> {
                 start.await();
                 try {
-                    service.assign(user, department, RoleCode.TECHNICIAN);
+                    service.assign(null, user, department, RoleCode.TECHNICIAN);
                     return "OK";
                 } catch (es.grupo18.urbanpulse.shared.error.ApiException ex) {
                     return ex.code();

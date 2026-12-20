@@ -5,9 +5,8 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 
-import lombok.RequiredArgsConstructor;
-
 import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,14 +20,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import es.grupo18.urbanpulse.invitations.dto.InvitationDTO;
-import es.grupo18.urbanpulse.invitations.dto.InvitationPageDTO;
 import es.grupo18.urbanpulse.invitations.dto.InvitationQuery;
 import es.grupo18.urbanpulse.invitations.dto.InvitationRedemptionDTO;
 import es.grupo18.urbanpulse.invitations.dto.InvitationRedemptionRequest;
 import es.grupo18.urbanpulse.invitations.dto.InvitationRequest;
 import es.grupo18.urbanpulse.invitations.service.StaffInvitationService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
+
+import lombok.RequiredArgsConstructor;
 
 /**
  * Cinco operaciones de invitación, separadas del registro público ciudadano.
@@ -47,7 +48,8 @@ public class StaffInvitationController {
      * @param request variante estricta validada
      * @return 201 sin secreto y con no-store
      */
-    @PostMapping("/staff-invitations")
+    @PostMapping(value = "/staff-invitations", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasRole('ADMIN') and hasAuthority('EMAIL_VERIFIED')")
     public ResponseEntity<InvitationDTO> create(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody InvitationRequest request) {
@@ -66,9 +68,9 @@ public class StaffInvitationController {
      * @param query filtros y paginación
      * @return 200 con página y totales
      */
-    @GetMapping("/staff-invitations")
+    @GetMapping(value = "/staff-invitations", produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasRole('ADMIN') and hasAuthority('EMAIL_VERIFIED')")
-    public ResponseEntity<InvitationPageDTO> list(@AuthenticationPrincipal Jwt jwt,
+    public ResponseEntity<OffsetPage<InvitationDTO>> list(@AuthenticationPrincipal Jwt jwt,
             @Valid @ModelAttribute InvitationQuery query) {
 
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
@@ -84,7 +86,7 @@ public class StaffInvitationController {
      * @return respuesta HTTP 200 con los metadatos de la invitación
      * @throws ApiException si no dispone de permisos (401/403) o la invitación no existe (404)
      */
-    @GetMapping("/staff-invitations/{invitationId}")
+    @GetMapping(value = "/staff-invitations/{invitationId}", produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasRole('ADMIN') and hasAuthority('EMAIL_VERIFIED')")
     public ResponseEntity<InvitationDTO> get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID invitationId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
@@ -118,7 +120,8 @@ public class StaffInvitationController {
      * @throws ApiException si falta autorización (401/403), el código o departamento no es válido (422), o el permiso
      *                      ya existe (409)
      */
-    @PostMapping("/users/me/staff-invitation-redemptions")
+    @PostMapping(value = "/users/me/staff-invitation-redemptions", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasRole('CITIZEN') and hasAuthority('EMAIL_VERIFIED')")
     public ResponseEntity<InvitationRedemptionDTO> redeem(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody InvitationRedemptionRequest request) {

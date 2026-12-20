@@ -1,0 +1,17 @@
+---
+title: Reporte ciudadano · Revisión y respuesta
+config:
+  theme: neutral
+---
+stateDiagram-v2
+    [*] --> REPORTED : Alta del reporte
+    REPORTED --> AWAITING_INFORMATION : Solicitar información
+    AWAITING_INFORMATION --> REPORTED : Responde el informante
+    REPORTED --> VALIDATED : Validar
+    REPORTED --> REJECTED : Rechazar
+    AWAITING_INFORMATION --> REJECTED : Rechazar motivadamente
+    note right of VALIDATED
+        La validación corresponde al reporte.
+        El trabajo municipal tiene su propio
+        ciclo en la incidencia asociada.
+    end note

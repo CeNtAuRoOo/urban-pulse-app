@@ -1,3 +1,4 @@
+import { auditResponse } from "./mock-audit.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -24,10 +25,11 @@ const profile = {
   active: true,
   createdAt: date,
   roles: ["CITIZEN"],
-  departmentMemberships: [],
 };
+const parentId = "32126143-821b-4dce-81ce-636b9752678e";
 const summary = {
-  id,
+  reportId: id,
+  incidentId: parentId,
   title: "Aviso sintético",
   location: { coordinates: { latitude: 36.72, longitude: -4.42 } },
   status: "REPORTED",
@@ -35,10 +37,8 @@ const summary = {
   createdAt: date,
   updatedAt: date,
 };
-const detail = { ...summary, description: "Descripción sintética del aviso", reporter: person };
-const parentId = "32126143-821b-4dce-81ce-636b9752678e";
-const report = { ...detail, associatedAt: date, reportId: id, incidentId: parentId };
-delete report.id;
+const report = { ...summary, associatedAt: date, description: "Descripción sintética del aviso", reporter: person };
+const cursor = data => ({ data, pagination: { pageSize: 20, nextCursor: null } });
 const event = {
   id,
   eventType: "CREATED",
@@ -136,7 +136,7 @@ const mapMutations = {
     d.items[0].createdAt = "mañana";
   },
   "precisión incoherente": (d) => {
-    d.items[0].coordinatePrecision = "EXACT";
+    d.items[0].canAccessPrivateDetail = true;
   },
   "permiso no booleano": (d) => {
     d.items[0].canAccessPrivateDetail = "false";
@@ -185,20 +185,34 @@ for (const [label, mutate] of Object.entries({
     assert.equal(checks.map(data), false);
   });
 test("Mapas: límite de 1000 representaciones y entradas malformadas", () => {
-  assert.equal(
-    checks.map({ items: Array(1000).fill(marker.items[0]), count: 1000, totalIncidents: 1000 }),
-    true
-  );
-  assert.equal(
-    checks.map({ items: Array(1001).fill(marker.items[0]), count: 1001, totalIncidents: 1001 }),
-    false
-  );
+  const markers = Array.from({ length: 1001 }, (_, index) => {
+    const incidentId = id.slice(0, -4) + String(index).padStart(4, "0");
+    return { ...marker.items[0], incidentId, title: "Incidencia " + incidentId };
+  });
+  assert.ok(checks.map({ items: markers.slice(0, 1000), count: 1000, totalIncidents: 1000 }));
+  assert.equal(checks.map({ items: markers, count: 1001, totalIncidents: 1001 }), false);
+  assert.equal(checks.map({ items: [...marker.items, ...marker.items], count: 2, totalIncidents: 2 }), false);
   for (const value of [null, [], {}, { items: [null], count: 1, totalIncidents: 1 }])
     assert.equal(checks.map(value), false);
   for (const key of Object.keys(marker.items[0])) {
     const data = clone(marker);
     delete data.items[0][key];
     assert.equal(checks.map(data), false, key);
+  }
+});
+
+test("El detalle municipal exige precisión exacta y el control ciudadano distingue titular y tercero", () => {
+  const own = fixture("maps-owner.json");
+  const third = { precision: "APPROXIMATE", detail: false };
+  assert.ok(checks.map(own, id, { precision: "EXACT", detail: false }));
+  assert.ok(checks.map(marker, id, third));
+  assert.equal(checks.map(own, id, third), false);
+  assert.equal(checks.map(own, id, { precision: "EXACT", detail: true }), false);
+  for (const status of ["PENDING", "ASSIGNED_TO_DEPARTMENT", "WORK_ASSIGNED", "IN_PROGRESS", "RESOLVED", "CLOSED"]) {
+    assert.ok(checks.map({ ...own, items: [{ ...own.items[0], status }] }));
+  }
+  for (const status of ["VALIDATED", "REPORTED", "AWAITING_INFORMATION", "REJECTED"]) {
+    assert.equal(checks.map({ ...marker, items: [{ ...marker.items[0], status }] }), false);
   }
 });
 
@@ -369,18 +383,18 @@ test("ETag: formato SHA-256 minúsculo, cabecera sin distinguir mayúsculas", ()
   for (const value of [null, {}, { headers: {} }, { headers: { ETag: etag, etag } }])
     assert.equal(checks.strongEtag(value), false);
 });
-test("Incidencia: opcionales legítimos y proyecciones anidadas estrictas", () => {
-  assert.equal(checks.incident(detail, id, owner), true);
+test("Reporte: opcionales legítimos y proyecciones anidadas estrictas", () => {
+  assert.equal(checks.reportDetail(report, id, owner), true);
   const full = {
-    ...clone(detail),
+    ...clone(report),
     category,
-    assignedDepartment: department,
+    assignedDepartment: { id, name: department.name, code: department.code },
     priority: "HIGH",
     resolvedAt: date,
     closedAt: date,
   };
   full.location.coordinates.accuracyMeters = 0;
-  assert.equal(checks.incident(full, id, owner), true);
+  assert.equal(checks.reportDetail(full, id, owner), true);
   for (const path of [
     ["reporter"],
     ["location"],
@@ -392,31 +406,59 @@ test("Incidencia: opcionales legítimos y proyecciones anidadas estrictas", () =
     let target = data;
     for (const key of path) target = target[key];
     target.email = "private@example.test";
-    assert.equal(checks.incident(data, id, owner), false, path.join("."));
+    assert.equal(checks.reportDetail(data, id, owner), false, path.join("."));
   }
-  assert.equal(checks.incident({ ...detail, reporter: { id: owner } }, id), false);
-  assert.equal(checks.incident({ ...detail, category: null }, id), false);
-  assert.equal(checks.incident(detail, id, staff), false);
-  assert.equal(checks.summary(summary), true);
-  assert.equal(checks.summary(detail), false);
+  assert.equal(checks.reportDetail({ ...report, reporter: { id: owner } }, id), false);
+  assert.equal(checks.reportDetail({ ...report, category: null }, id), false);
+  assert.equal(checks.reportDetail(report, id, staff), false);
+  assert.equal(checks.reportSummary(summary), true);
+  assert.equal(checks.reportSummary(report), false);
 });
 test("Páginas y catálogos: vacío legítimo, null contractual y rechazo de extras", () => {
-  assert.equal(checks.pageOf(page([]), 1, 20, checks.summary), true);
-  assert.equal(checks.pageOf(page([summary]), 1, 20, checks.summary), true);
+  assert.equal(checks.pageOf(page([]), 1, 20, checks.reportSummary), true);
+  assert.equal(checks.pageOf(page([summary]), 1, 20, checks.reportSummary), true);
   assert.equal(
     checks.pageOf(
       { data: [], pagination: { page: 2, pageSize: 20, totalItems: 1, totalPages: 1 } },
       2,
       20,
-      checks.summary
+      checks.reportSummary
     ),
     true
   );
-  assert.equal(checks.pageOf({ ...page([]), internal: true }, 1, 20, checks.summary), false);
-  assert.equal(checks.catalog([category]), true);
-  assert.equal(checks.catalog([department], "department"), true);
-  assert.equal(checks.catalog([]), true);
-  assert.equal(checks.catalog([{ ...category, email: "private@example.test" }]), false);
+  assert.equal(checks.pageOf({ ...page([]), internal: true }, 1, 20, checks.reportSummary), false);
+  assert.ok(checks.pageOf(page([category]), 1, 20, checks.category));
+  assert.ok(checks.pageOf(page([department]), 1, 20, checks.department));
+  assert.ok(checks.pageOf(page([]), 1, 20, checks.category));
+  assert.equal(checks.pageOf([category], 1, 20, checks.category), false);
+  assert.equal(checks.category({ ...category, email: "private@example.test" }), false);
+  assert.ok(checks.cursorPage(cursor([]), 20, checks.reportSummary));
+  assert.equal(checks.cursorPage(page([summary]), 20, checks.reportSummary), false);
+  const partial = { data: [summary], pagination: { pageSize: 1, nextCursor: "opaque" } };
+  assert.ok(checks.cursorPage(partial, 1, checks.reportSummary));
+  for (const nextCursor of ["", 0, undefined, "a".repeat(385)]) {
+    assert.equal(checks.cursorPage({ ...partial, pagination: { pageSize: 1, nextCursor } }, 1, checks.reportSummary), false);
+  }
+  assert.equal(checks.cursorPage({ ...partial, data: [] }, 1, checks.reportSummary), false);
+});
+
+test("El ejemplo del reporte derivado es el mismo que usa el servidor", () => {
+  const routed = fixture("report-routed.json");
+  assert.ok(checks.reportDetail(routed, routed.reportId));
+  assert.equal(checks.reportDetail(routed, owner), false);
+  for (const change of [
+    d => delete d.assignedDepartment.code,
+    d => { d.assignedDepartment.secret = "interno"; },
+    d => { d.assignedDepartment.id = "x"; },
+    d => { d.incidentStatus = "VALIDATED"; },
+    d => { d.status = "IN_PROGRESS"; },
+    d => delete d.reporter,
+  ]) {
+    const data = clone(routed);
+    change(data);
+    assert.equal(checks.reportDetail(data, routed.reportId), false);
+  }
+  assert.equal(checks.outcome({ ...outcome, status: "IN_PROGRESS" }, id), false);
 });
 test("Tramitación interna: DTO completo, nullable histórico y ASSISTED legítimo en lectura", () => {
   const rows = {
@@ -437,6 +479,7 @@ test("Tramitación interna: DTO completo, nullable histórico y ASSISTED legíti
       justification: "Justificación",
       decidedBy: person,
       decidedAt: date,
+      departmentId: null,
     },
     "information-responses": {
       id,
@@ -447,6 +490,8 @@ test("Tramitación interna: DTO completo, nullable histórico y ASSISTED legíti
       respondedAt: date,
     },
   };
+  assert.ok(checks.processingItem("priority-decisions", { ...rows["priority-decisions"], departmentId: id }));
+  assert.equal(checks.processingItem("reviews", { ...rows.reviews, resultingStatus: "IN_PROGRESS" }), false);
   for (const [resource, row] of Object.entries(rows)) {
     assert.equal(checks.processingItem(resource, row), true);
     assert.equal(checks.processingItem(resource, { ...row, extra: true }), false);
@@ -487,16 +532,10 @@ test("Configuración: defaults solo en ausencia; vacío se rechaza también en o
     await assert.rejects(offline("lib/config.js", { BASE_URL }));
   }
   await assert.rejects(offline("lib/config.js", { K6_ENVIRONMENT: "" }));
-  assert.equal(
-    (
-      await offline("lib/config.js", {
-        BASE_URL: "https://example.test",
-        K6_ALLOW_REMOTE: "1",
-        K6_REMOTE_ORIGIN: "https://example.test",
-      })
-    ).api.baseUrl,
-    "https://example.test"
-  );
+  await assert.rejects(offline("lib/config.js", { K6_PROJECT: "urban-pulse-app" }));
+  await assert.rejects(offline("lib/config.js", { BASE_URL: "https://example.test", K6_ALLOW_REMOTE: "1",
+    K6_REMOTE_ORIGIN: "https://example.test" }));
+  await assert.rejects(offline("lib/config.js", { AUDIT_BASE_URL: "http://127.0.0.1:8080" }));
 });
 test("Perfiles: límites, flags, pesos y defaults sin opcionales", async () => {
   const { api, context } = await offline("lib/profiles.js");
@@ -582,12 +621,19 @@ test("Thresholds: smoke funcional estricto y load/arrival conservan p95/errores/
   const { api } = await offline("lib/metrics.js");
   const smoke = api.optionsFor({}, ["detail"], {}, { smoke: true });
   assert.equal(smoke.thresholds["checks{traffic:nominal}"][0], "rate==1");
-  assert.equal(smoke.thresholds.semantic_failures[0], "rate==0");
+  assert.equal(smoke.thresholds["semantic_failures{traffic:nominal}"][0], "rate==0");
   assert.equal(
     Object.keys(smoke.thresholds).some((key) => key.includes("duration")),
     false
   );
-  const load = api.optionsFor({}, ["mine"], { dropped_iterations: ["count==0"] });
+  assert.equal(smoke.thresholds["http_reqs{traffic:nominal,operation:detail}"][0], "count>=1");
+  const acceptance = api.optionsFor({}, ["detail"], {}, { minimum: 100 });
+  assert.equal(acceptance.thresholds["http_reqs{traffic:nominal,operation:detail}"][0], "count>=100");
+  assert.equal(acceptance.thresholds["http_req_failed{traffic:nominal,operation:detail}"][0], "rate<0.01");
+  assert.equal(acceptance.thresholds["http_req_duration{traffic:nominal}"], undefined);
+  const { api: explore } = await offline("lib/metrics.js", { P95_MS: "500", CHECK_RATE: "1" });
+  const load = explore.optionsFor({}, ["mine"], { dropped_iterations: ["count==0"] });
+  assert.equal(load.thresholds["checks{traffic:nominal}"][0], "rate>=1");
   assert.equal(load.thresholds["http_req_duration{traffic:nominal,operation:mine}"][0], "p(95)<500");
   assert.equal(load.thresholds["http_req_failed{traffic:nominal}"][0], "rate<0.01");
   assert.equal(load.thresholds.dropped_iterations[0], "count==0");
@@ -614,7 +660,7 @@ test("Privacidad HTTP: no-store debe ser una directiva real, no un substring", a
 });
 test("Arrival: una petición por iteración y ninguna pausa en el doble", async () => {
   const run = await offline("scenarios/arrival-rate-read.js", { CITIZEN_TOKEN: syntheticToken(owner) }, () =>
-    response(page([]))
+    response(cursor([]))
   );
   run.api.default();
   assert.equal(run.calls.length, 1);
@@ -646,10 +692,10 @@ test("Smoke personal: setup propaga informante y el historial detecta actor muni
       const op = call.params.tags.operation;
       if (op === "profile") return response({ ...profile, id: staff, roles: ["CITIZEN", "OPERATOR"] });
       if (op === "detail") return response(report, 200, { ETag: etag });
-      if (op === "history") return response(page([{ ...event, actor: exposedActor }]));
+      if (op === "history") return response(cursor([{ ...event, actor: exposedActor }]));
       if (op === "map") return response(marker);
       if (op === "review_outcome") return response(outcome);
-      if (op === "categories" || op === "departments") return response([]);
+      if (op === "memberships" || op === "mine") return response(cursor([]));
       return response(page([]));
     }
   );
@@ -682,7 +728,7 @@ test("Escritura offline: un POST, If-Match literal del GET, historial y aborto s
         ETag: newEtag,
       });
     if (call.url.includes("/history"))
-      return response(page([event, { ...event, eventType: "UPDATED", details: { version: "1" } }]));
+      return response(cursor([event, { ...event, id: parentId, eventType: "UPDATED", details: { version: "1" } }]));
     return response(report, 200, { ETag: getEtag });
   });
   run.api.default();
@@ -728,9 +774,21 @@ test("Escritura rechaza flags, RUN_ID vacío/inválido y acepta UUID o identific
 test("Perfil: identidad propia completa, pertenencias históricas y rechazo de campos privados", () => {
   const actor = { subject: owner, role: "CITIZEN" };
   assert.equal(checks.userProfile(profile, actor), true);
-  const membership = { department, role: "TECHNICIAN", joinedAt: date, leftAt: null };
-  const full = { ...profile, departmentMemberships: [membership, { ...membership, leftAt: date }] };
-  assert.equal(checks.userProfile(full, actor), true);
+  const membership = { id, department, role: "TECHNICIAN", joinedAt: date, leftAt: null };
+  assert.ok(checks.membership(membership));
+  assert.ok(checks.membership({ ...membership, leftAt: date }));
+  assert.equal(checks.userProfile({ ...profile, departmentMemberships: [membership] }, actor), false);
+  for (const invalid of [
+    { ...membership, email: "private@example.test" },
+    { ...membership, department: { ...department, secret: "sintético" } },
+    { ...membership, role: "ADMIN" },
+    { ...membership, id: null },
+  ]) assert.equal(checks.membership(invalid), false);
+  for (const key of Object.keys(membership)) {
+    const incomplete = clone(membership);
+    delete incomplete[key];
+    assert.equal(checks.membership(incomplete), false);
+  }
   for (const mutate of [
     (d) => {
       d.passwordHash = "sintético";
@@ -750,20 +808,8 @@ test("Perfil: identidad propia completa, pertenencias históricas y rechazo de c
     (d) => {
       d.roles.push("ADMIN");
     },
-    (d) => {
-      d.departmentMemberships[0].email = "private@example.test";
-    },
-    (d) => {
-      d.departmentMemberships[0].department.secret = "sintético";
-    },
-    (d) => {
-      d.departmentMemberships[0].role = "ADMIN";
-    },
-    (d) => {
-      delete d.departmentMemberships[0].leftAt;
-    },
   ]) {
-    const invalid = clone(full);
+    const invalid = clone(profile);
     mutate(invalid);
     assert.equal(checks.userProfile(invalid, actor), false);
   }
@@ -783,7 +829,7 @@ test("Todos los perfiles de lectura enlazan imports; setup conserva el informant
       (call) => {
         if (call.params.tags.operation === "profile") return response(profile);
         if (call.params.tags.operation === "detail") return response(report, 200, { ETag: etag });
-        return response(page([event]));
+        return response(cursor([event]));
       }
     );
     run.api.default(run.api.setup());
@@ -798,30 +844,98 @@ test("Todos los perfiles de lectura enlazan imports; setup conserva el informant
   }
 });
 
-test("Lecturas internas offline: colecciones vacías y duplicados sin nuevas operaciones", async () => {
-  for (const STAFF_FLOW of ["processing", "duplicates"]) {
-    const run = await offline(
-      "scenarios/staff-read.js",
-      { OPERATOR_TOKEN: syntheticToken(staff), OPERATOR_INCIDENT_ID: parentId, OPERATOR_REPORT_ID: id, STAFF_FLOW },
-      (call) => {
-        if (call.params.tags.operation === "profile")
-          return response({ ...profile, id: staff, roles: ["CITIZEN", "OPERATOR"] });
-        if (call.params.tags.operation === "detail") return response(report, 200, { ETag: etag });
-        if (call.params.tags.operation === "review_outcome") return response(outcome);
-        return response(STAFF_FLOW === "duplicates" ? [] : page([]));
-      }
-    );
-    run.api.setup();
-    run.api.default();
-    assert.equal(run.calls.length, STAFF_FLOW === "processing" ? 6 : 3);
-    assert.equal(
-      run.calls.every((call) => call.method === "GET"),
-      true
-    );
-    assert.equal(
-      run.samples.filter((s) => s.name === "semantic_failures").every((s) => !s.value),
-      true
-    );
+const controls = fixture("report-routed.json");
+const controlUser = { ...profile, id: staff, roles: ["CITIZEN", "OPERATOR"] };
+const staffEnv = {
+  OPERATOR_TOKEN: syntheticToken(staff), OPERATOR_INCIDENT_ID: controls.incidentId,
+  OPERATOR_REPORT_ID: controls.reportId,
+};
+const routedEvents = [
+  ["CREATED", { version: "0" }], ["REVIEWED", { decision: "REQUEST_INFORMATION" }],
+  ["INFORMATION_RESPONDED", {}], ["REVIEWED", { decision: "VALIDATE" }],
+  ["PRIORITY_CHANGED", { priority: "HIGH" }],
+  ["DEPARTMENT_REFERRED", { departmentId: controls.assignedDepartment.id, departmentName: "Parques" }],
+].map(([eventType, details], i) => ({ id: id.slice(0, -1) + i, occurredAt: date, summary: "Hecho", eventType, details }));
+const decisions = [
+  { id: staff, reportId: controls.reportId, decision: "VALIDATE", reason: null, reviewedBy: person,
+    reviewedAt: date, resultingStatus: "VALIDATED" },
+  { id, reportId: controls.reportId, decision: "REQUEST_INFORMATION", reason: "Aclaración", reviewedBy: person,
+    reviewedAt: date, resultingStatus: "AWAITING_INFORMATION" },
+];
+const processing = {
+  reviews: decisions,
+  priority_decisions: [{ id, incidentId: controls.incidentId, priority: "HIGH", source: "MANUAL",
+    justification: "Calle cortada", decidedBy: person, decidedAt: date, departmentId: null }],
+  information_responses: [{ id, reportId: controls.reportId, reviewId: id, message: "Respuesta",
+    respondedBy: person, respondedAt: date }],
+};
+function internal(stub = {}) {
+  const values = { profile: controlUser, detail: controls, history: cursor(routedEvents),
+    review_outcome: { ...outcome, reportId: controls.reportId }, ...stub };
+  return offline("scenarios/staff-read.js", staffEnv, call => {
+    const op = call.params.tags.operation;
+    return response(values[op] ?? cursor(processing[op]), 200, { ETag: etag });
+  });
+}
+
+test("Tramitación de 401 con dos decisiones, respuesta vinculada y prioridad alta", async () => {
+  const run = await internal();
+  run.api.setup();
+  assert.equal(run.calls.length, 6);
+  assert.ok(run.calls.every(call => call.method === "GET" && call.params.tags.traffic === "preflight"));
+  assert.equal(run.samples.length, 0);
+  run.api.default();
+  assert.equal(run.samples.length, 4);
+  assert.ok(run.samples.every(sample => !sample.value));
+  for (const stub of [
+    { reviews: cursor([]) }, { priority_decisions: cursor([]) }, { information_responses: cursor([]) },
+    { information_responses: cursor([{ ...processing.information_responses[0], reviewId: staff }]) },
+    { detail: { ...controls, assignedDepartment: { ...controls.assignedDepartment, id: staff } } },
+    { history: cursor(routedEvents.filter(e => e.eventType !== "DEPARTMENT_REFERRED")) },
+  ]) {
+    const invalid = await internal(stub);
+    assert.throws(() => invalid.api.setup(), /ABORT/);
+    assert.equal(invalid.samples.length, 0);
+  }
+});
+
+test("403 corregido admite entrega diferida del segundo hecho y falla si nunca llega", async () => {
+  const { api: ids } = await offline("lib/fixtures.js");
+  const actor = { role: "CITIZEN", subject: ids.reportId("001"), reportId: ids.corrected, incidentId: ids.incidentId("403") };
+  for (const delay of [2, 31]) {
+    let calls = 0;
+    const run = await offline("lib/reads.js", {}, call => {
+      if (call.params.tags.operation === "profile") return response({ ...profile, id: actor.subject });
+      const reporter = { ...person, id: actor.subject };
+      if (call.params.tags.operation === "detail") return response({ ...report, reporter,
+        reportId: actor.reportId, incidentId: actor.incidentId, version: 1 }, 200, { ETag: etag });
+      return response(cursor([{ ...event, actor: reporter }, ...(++calls > delay
+        ? [{ ...event, id: staff, eventType: "UPDATED", actor: reporter, details: { version: "1" } }] : [])]));
+    });
+    if (delay === 2) assert.equal(run.api.preflight(actor, true).reporterId, actor.subject);
+    else assert.throws(() => run.api.preflight(actor, true), /hechos/);
+    assert.equal(calls, Math.min(30, delay + 1));
+    assert.equal(run.samples.length, 0);
+  }
+});
+
+test("El escenario de duplicados exige un expediente independiente", async () => {
+  const env = { ...staffEnv, OPERATOR_REPORT_ID: id, OPERATOR_INCIDENT_ID: parentId,
+    STAFF_FLOW: "duplicates", DUPLICATE_CANDIDATE_ID: owner };
+  for (const candidate of [owner, parentId, null]) {
+    const run = await offline("scenarios/staff-read.js", env, call => {
+      if (call.params.tags.operation === "profile") return response(controlUser);
+      if (call.params.tags.operation === "detail") return response(report, 200, { ETag: etag });
+      return response(candidate ? [{ candidateIncidentId: candidate, score: 0.5, distanceMeters: 12, differenceHours: 3,
+        nonRejectedCount: 2, reasons: ["NEARBY_LOCATION"] }] : []);
+    });
+    if (candidate === owner) {
+      run.api.setup();
+      run.api.default();
+      assert.equal(run.calls.length, 4);
+      assert.equal(run.samples.length, 1);
+      assert.equal(run.samples[0].value, false);
+    } else assert.throws(() => run.api.setup(), /independiente/);
   }
 });
 
@@ -876,4 +990,20 @@ test("Historial de reporte: estados y derivaciones sin identidad del personal ni
 test("El origen de auditoría no admite redirección del Bearer a terceros", async () => {
   for (const AUDIT_BASE_URL of ["http://externo.test:8081", "http://localhost:8081@externo.test", "http://localhost:0"])
     await assert.rejects(offline("lib/config.js", { AUDIT_BASE_URL }), /AUDIT_BASE_URL/);
+});
+
+test("Auditoría solo marca completado tras comprobar las respuestas, el 404 y los dos 403", async () => {
+  for (const fault of ["json", "empty", "token", "detail", null]) {
+    const run = await offline("scenarios/smoke-audit.js", {}, call => auditResponse(fault, call));
+    if (fault) {
+      assert.throws(() => run.api.default(), /FAIL/);
+      assert.ok(run.checks.some(c => c.results.includes(false)));
+    } else {
+      run.api.default();
+      assert.equal(run.calls.length, 16);
+      assert.deepEqual(run.calls.map(call => call.params.responseCallback.statuses[0]).filter(s => s >= 400),
+        [404, 403, 403]);
+    }
+    assert.equal(run.samples.filter(s => s.name === "audit_completed" && s.value === 1).length, fault ? 0 : 1);
+  }
 });

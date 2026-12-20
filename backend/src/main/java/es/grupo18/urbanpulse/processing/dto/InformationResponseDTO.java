@@ -8,13 +8,13 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import es.grupo18.urbanpulse.identity.dto.UserSummaryDTO;
 
 /**
- * Contrato de Tramitación.
+ * Respuesta a una solicitud de información del reporte.
  *
  * @param id          respuesta
  * @param reportId    reporte
  * @param reviewId    solicitud atendida
  * @param message     texto
- * @param respondedBy informante
+ * @param respondedBy informante visible para el titular y el personal global, null para el resto de lectores
  * @param respondedAt instante
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)

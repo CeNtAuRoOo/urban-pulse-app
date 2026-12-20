@@ -4,7 +4,7 @@
       "type": "INCIDENT",
       "incidentId": "42126143-821b-4dce-81ce-636b9752678e",
       "title": "Incidencia 42126143-821b-4dce-81ce-636b9752678e",
-      "status": "VALIDATED",
+      "status": "PENDING",
       "createdAt": "2026-11-10T19:10:40.166261Z",
       "coordinates": {
         "latitude": 36.721671408542676,

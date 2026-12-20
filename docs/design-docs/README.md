@@ -1,6 +1,6 @@
 # Documentos de diseño
 
-Los diseños DD-001 a DD-004 describen la implementación de referencia. Los DD-005 a DD-009 recogen las propuestas de ampliación del proyecto y permanecen pendientes de validación.
+Los diseños DD-001 a DD-004 describen la implementación de referencia. Los DD-005 a DD-009 conservan su estado de borrador. Sus notas distinguen la implementación comprobable de la validación del diseño y las ampliaciones pendientes.
 
 Los ADR conservan los motivos de elección. Para proponer un cambio se utiliza la [plantilla del curso](design-docs-template.md), identificando la hipótesis, alternativas y validación. La incorporación de estas descripciones no registra una aprobación nueva.
 
@@ -14,6 +14,6 @@ Los ADR conservan los motivos de elección. Para proponer un cambio se utiliza l
 | [DD-006 Duplicados y activos](DD-006-duplicados.md)                    | Asociación de incidencias con activos urbanos y trazabilidad                                                                |
 | [DD-007 Dashboard municipal](DD-007-dashboard-municipal.md)            | Mapa, indicadores y filtros con autorización técnica vigente en el backend                                                                        |
 | [DD-008 Almacenamiento de imágenes](DD-008-almacenamiento-imagenes.md) | Almacenamiento privado y evidencias técnicas por asignación implementados                                                       |
-| [DD-009 Auditoría](DD-009-auditoría.md)                                | Primera entrega independiente con autorización REST. Validación e integración de eventos de negocio pendientes |
+| [DD-009 Auditoría](DD-009-auditoría.md)                                | Integración con Outbox, consulta delegada e historial. [ADR-019](../adr/ADR-019-auditoria-integrada.md) |
 
 [Arquitectura y C4](../architecture.md) · [Decisiones](../adr/README.md) · [Cuestiones abiertas](../pending.md).

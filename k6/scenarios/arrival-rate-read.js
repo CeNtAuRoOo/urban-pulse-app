@@ -22,7 +22,8 @@ export const options = optionsFor(
     },
   },
   ["mine"],
-  { dropped_iterations: ["count==0"] }
+  { dropped_iterations: ["count==0"] },
+  { minimum: rate * seconds }
 );
 export function setup() {
   preflight(identity);

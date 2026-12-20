@@ -1,39 +1,6 @@
 
 package es.grupo18.urbanpulse.identity.service;
 
-import java.time.Instant;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
-
-import jakarta.persistence.EntityNotFoundException;
-
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest;
-import es.grupo18.urbanpulse.identity.dto.UpdateMyProfileRequest;
-import es.grupo18.urbanpulse.identity.dto.UserDTO;
-import es.grupo18.urbanpulse.identity.dto.UsersPageDTO;
-import es.grupo18.urbanpulse.identity.model.Role;
-import es.grupo18.urbanpulse.identity.model.RoleCode;
-import es.grupo18.urbanpulse.identity.model.User;
-import es.grupo18.urbanpulse.identity.repository.UserRepository;
-import es.grupo18.urbanpulse.organization.model.Department;
-import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
-import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipRepository;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -46,7 +13,41 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import jakarta.persistence.EntityNotFoundException;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+
+import es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest;
+import es.grupo18.urbanpulse.identity.dto.DepartmentMembershipDTO;
+import es.grupo18.urbanpulse.identity.dto.UpdateMyProfileRequest;
+import es.grupo18.urbanpulse.identity.dto.UserDTO;
+import es.grupo18.urbanpulse.identity.model.Role;
+import es.grupo18.urbanpulse.identity.model.RoleCode;
+import es.grupo18.urbanpulse.identity.model.User;
+import es.grupo18.urbanpulse.identity.repository.UserRepository;
+import es.grupo18.urbanpulse.organization.model.Department;
+import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
+import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipRepository;
+import es.grupo18.urbanpulse.shared.error.ApiException;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
@@ -87,12 +88,16 @@ class UserServiceTest {
     }
 
     private void configureUser() {
+        configureSummary();
+        when(user.getEmail()).thenReturn("prueba@urbanpulse.com");
+        when(user.getCreatedAt()).thenReturn(Instant.now());
+    }
+
+    private void configureSummary() {
         when(user.getId()).thenReturn(userId);
         when(user.getDisplayName()).thenReturn("Usuario Prueba");
-        when(user.getEmail()).thenReturn("prueba@urbanpulse.com");
         when(user.isEmailVerified()).thenReturn(true);
         when(user.isActive()).thenReturn(true);
-        when(user.getCreatedAt()).thenReturn(Instant.now());
         when(user.globalRoles()).thenReturn(Set.of(RoleCode.CITIZEN));
     }
 
@@ -113,6 +118,7 @@ class UserServiceTest {
         assertEquals(Set.of(RoleCode.CITIZEN), result.roles());
 
         verify(users).findById(userId);
+        verifyNoInteractions(memberships);
     }
 
     @Test
@@ -126,27 +132,25 @@ class UserServiceTest {
 
     @Test
     void updateMeChangesDisplayName() {
-        configureUser();
+        realAccount();
 
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
+        when(users.findForUpdate(userId)).thenReturn(Optional.of(user));
 
         UpdateMyProfileRequest request = new UpdateMyProfileRequest("Nuevo Nombre");
 
-        UserDTO result = userService.updateMe(userId, request);
+        UserDTO result = userService.updateMe(userId, 0, request);
 
-        verify(user).updateDisplayName("Nuevo Nombre");
-
-        assertNotNull(result);
-        assertEquals("Usuario Prueba", result.displayName());
+        assertEquals("Nuevo Nombre", user.getDisplayName());
+        assertEquals("Nuevo Nombre", result.displayName());
     }
 
     @Test
     void updateMeThrowsWhenUserDoesNotExist() {
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.empty());
+        when(users.findForUpdate(userId)).thenReturn(Optional.empty());
 
         UpdateMyProfileRequest request = new UpdateMyProfileRequest("Nuevo Nombre");
 
-        assertThrows(EntityNotFoundException.class, () -> userService.updateMe(userId, request));
+        assertEquals(401, assertThrows(ApiException.class, () -> userService.updateMe(userId, 0, request)).status().value());
 
         verify(user, never()).updateDisplayName(anyString());
     }
@@ -173,30 +177,48 @@ class UserServiceTest {
         assertThrows(EntityNotFoundException.class, () -> userService.getUserById(userId));
     }
 
+    private void realAccount() {
+        user = org.mockito.Mockito.spy(new User("Usuario Prueba", "prueba@example.org", "x".repeat(60),
+                Instant.parse("2025-01-01T00:00:00Z")));
+        user.verifyEmail();
+        when(user.getId()).thenReturn(userId);
+        when(user.globalRoles()).thenReturn(Set.of(RoleCode.CITIZEN));
+    }
+
     @Test
-    void updateUserChangesActiveStatus() {
-        configureUser();
-
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.of(user));
-
+    void updateUserChangesActiveStatusOnceAndNeverRestoresOldTokens() {
+        realAccount();
+        when(users.findForUpdate(userId)).thenReturn(Optional.of(user));
         UUID actor = administrator();
-        AdminUpdateUserRequest request = new AdminUpdateUserRequest(false);
-
+        var request = new AdminUpdateUserRequest(false);
         var at = Instant.parse("2026-01-01T00:00:00Z");
         when(work.withdraw(actor, userId, user.getUpdatedAt())).thenReturn(at);
+        org.mockito.Mockito.doAnswer(call -> {
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(user, "updated");
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(user, "clearStatusTime");
+            return null;
+        }).when(users).flush();
+
         UserDTO result = userService.updateUser(actor, 0, userId, request);
+        org.junit.jupiter.api.Assertions.assertFalse(result.active());
+        org.junit.jupiter.api.Assertions.assertFalse(user.isActive());
+        assertEquals(at, user.getUpdatedAt());
+        assertEquals(1L, user.getTokenVersion());
+        org.junit.jupiter.api.Assertions.assertFalse(userService.updateUser(actor, 0, userId, request).active());
+        verify(recorder).record("USER_DEACTIVATED", "USER", userId, actor, null, null, at, java.util.Map.of());
 
-        verify(user).deactivate(at);
-        verify(recorder).record("USER_DEACTIVATED", "USER", userId, actor, null, null,
+        var activate = new AdminUpdateUserRequest(true);
+        assertTrue(userService.updateUser(actor, 0, userId, activate).active());
+        assertTrue(userService.updateUser(actor, 0, userId, activate).active());
+        assertEquals(1L, user.getTokenVersion());
+        verify(recorder).record("USER_ACTIVATED", "USER", userId, actor, null, null,
                 user.getUpdatedAt(), java.util.Map.of());
-
-        assertNotNull(result);
-        assertTrue(result.active());
+        org.mockito.Mockito.verifyNoMoreInteractions(recorder);
     }
 
     @Test
     void updateUserThrowsWhenUserDoesNotExist() {
-        when(users.findForEmailVerification(userId)).thenReturn(Optional.empty());
+        when(users.findForUpdate(userId)).thenReturn(Optional.empty());
 
         UUID actor = administrator();
         AdminUpdateUserRequest request = new AdminUpdateUserRequest(false);
@@ -209,13 +231,13 @@ class UserServiceTest {
 
     @Test
     void getUsersReturnsPaginatedResults() {
-        configureUser();
+        configureSummary();
 
         Page<User> page = new PageImpl<>(List.of(user), PageRequest.of(0, 20), 1);
 
         when(users.searchUsers(isNull(), isNull(), any(Pageable.class))).thenReturn(page);
 
-        UsersPageDTO result = userService.getUsers(1, 20, null, null);
+        var result = userService.getUsers(1, 20, null, null);
 
         assertNotNull(result);
         assertEquals(1, result.data().size());
@@ -231,13 +253,13 @@ class UserServiceTest {
 
     @Test
     void getUsersPassesFiltersAndPagination() {
-        configureUser();
+        configureSummary();
 
         Page<User> page = new PageImpl<>(List.of(user), PageRequest.of(1, 10), 11);
 
         when(users.searchUsers(eq(RoleCode.CITIZEN), eq(true), any(Pageable.class))).thenReturn(page);
 
-        UsersPageDTO result = userService.getUsers(2, 10, RoleCode.CITIZEN, true);
+        var result = userService.getUsers(2, 10, RoleCode.CITIZEN, true);
 
         assertEquals(2, result.pagination().page());
         assertEquals(10, result.pagination().pageSize());
@@ -250,14 +272,9 @@ class UserServiceTest {
                         && pageable.getSort().getOrderFor("id").getDirection() == Sort.Direction.ASC));
     }
 
-    /**
-     * Comprueba que el perfil del usuario incluye sus pertenencias departamentales y los datos de departamento y rol
-     * asociados.
-     */
     @Test
-    void getMeIncludesDepartmentMemberships() {
-        configureUser();
-
+    void membershipProjectionIncludesEpisodeIdAndNoProfileExpansion() {
+        UUID episode = UUID.randomUUID();
         UUID departmentId = UUID.randomUUID();
         Instant joinedAt = Instant.parse("2026-01-10T09:00:00Z");
         Department department = mock(Department.class);
@@ -270,22 +287,18 @@ class UserServiceTest {
         when(department.getDescription()).thenReturn("Conservación urbana.");
         when(department.isActive()).thenReturn(true);
         when(role.getCode()).thenReturn(RoleCode.TECHNICIAN);
-        when(membership.getUser()).thenReturn(user);
+        when(membership.getId()).thenReturn(episode);
         when(membership.getDepartment()).thenReturn(department);
         when(membership.getRole()).thenReturn(role);
         when(membership.getJoinedAt()).thenReturn(joinedAt);
         when(membership.getLeftAt()).thenReturn(null);
 
-        when(users.findById(userId)).thenReturn(Optional.of(user));
-        when(memberships.findAllForUsers(List.of(userId))).thenReturn(List.of(membership));
-
-        UserDTO result = userService.getMe(userId);
-
-        assertEquals(1, result.departmentMemberships().size());
-        assertEquals(RoleCode.TECHNICIAN, result.departmentMemberships().getFirst().role());
-        assertEquals("MANT", result.departmentMemberships().getFirst().department().code());
-        assertEquals(joinedAt, result.departmentMemberships().getFirst().joinedAt());
-        assertEquals(null, result.departmentMemberships().getFirst().leftAt());
-        verify(memberships).findAllForUsers(List.of(userId));
+        var result = DepartmentMembershipDTO.from(membership);
+        assertEquals(episode, result.id());
+        assertEquals(RoleCode.TECHNICIAN, result.role());
+        assertEquals("MANT", result.department().code());
+        assertEquals(joinedAt, result.joinedAt());
+        assertEquals(null, result.leftAt());
+        verifyNoInteractions(memberships);
     }
 }

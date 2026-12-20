@@ -1,7 +1,6 @@
 package es.grupo18.urbanpulse.organization.api;
 
 import java.net.URI;
-import java.util.Set;
 import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,7 +13,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -28,7 +26,6 @@ import org.springframework.web.bind.annotation.RestController;
 import es.grupo18.urbanpulse.organization.dto.CreateDepartmentRequest;
 import es.grupo18.urbanpulse.organization.dto.EditTeamRequest;
 import es.grupo18.urbanpulse.organization.dto.EndedMembershipDTO;
-import es.grupo18.urbanpulse.organization.dto.MunicipalPage;
 import es.grupo18.urbanpulse.organization.dto.TechnicianDTO;
 import es.grupo18.urbanpulse.organization.model.Team;
 import es.grupo18.urbanpulse.organization.model.TeamMembership;
@@ -36,13 +33,14 @@ import es.grupo18.urbanpulse.organization.service.MunicipalOrganization;
 import es.grupo18.urbanpulse.organization.service.MunicipalOrganization.Scope;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
+import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
-import es.grupo18.urbanpulse.shared.web.MunicipalRequestBinding;
+import es.grupo18.urbanpulse.shared.web.HttpRequestPolicy;
 
 /** Recursos privados del catálogo municipal y gestión contextual de episodios. */
 @RestController
 @RequestMapping("/api/v1/departments/{departmentId}")
-public class MunicipalOrganizationController implements MunicipalRequestBinding {
+public class MunicipalOrganizationController {
     private final MunicipalOrganization service;
     private final ProblemDetailFactory problems;
 
@@ -68,17 +66,20 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
     /**
      * Consulta los equipos del departamento.
      *
+     * @param page página solicitada desde uno
+     * @param pageSize tamaño de la página
+     * @param active filtro de actividad
+     * @param eligible filtro de elegibilidad
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
-     * @param query        parámetros de consulta
      * @return respuesta privada
      */
-    @GetMapping("/teams")
-    public ResponseEntity<MunicipalPage<Team>> teams(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @RequestParam MultiValueMap<String, String> query) {
-        parameters(query, Set.of("page", "pageSize", "active", "eligible"));
-        var result = service.teams(scope(jwt, departmentId), number(query, "page", 1), number(query, "pageSize", 20),
-                flag(query, "active"), flag(query, "eligible"));
+    @GetMapping(value = "/teams", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<OffsetPage<Team>> teams(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int pageSize, @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) Boolean eligible) {
+        var result = service.teams(scope(jwt, departmentId), page, pageSize, active, eligible);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
 
@@ -87,14 +88,12 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
      *
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
-     * @param query        parámetros de consulta
      * @param request      datos de la operación
      * @return respuesta privada
      */
-    @PostMapping("/teams")
-    public ResponseEntity<Team> create(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @RequestParam MultiValueMap<String, String> query, @RequestBody CreateDepartmentRequest request) {
-        parameters(query, Set.of());
+    @PostMapping(value = "/teams", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
+    public ResponseEntity<Team> create(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId, @RequestBody CreateDepartmentRequest request) {
         var result = service.create(scope(jwt, departmentId), request);
         return ResponseEntity.created(URI.create("/api/v1/departments/" + departmentId + "/teams/" + result.id()))
                 .cacheControl(CacheControl.noStore()).body(result);
@@ -106,13 +105,11 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
      * @param teamId       identidad del recurso anidado
-     * @param query        parámetros de consulta
      * @return respuesta privada
      */
-    @GetMapping("/teams/{teamId}")
+    @GetMapping(value = "/teams/{teamId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<Team> team(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @PathVariable UUID teamId, @RequestParam MultiValueMap<String, String> query) {
-        parameters(query, Set.of());
+            @PathVariable UUID teamId) {
         var result = service.team(scope(jwt, departmentId), teamId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
@@ -123,15 +120,14 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
      * @param teamId       identidad del recurso anidado
-     * @param query        parámetros de consulta
      * @param request      datos de la operación
      * @return respuesta privada
      */
-    @PatchMapping("/teams/{teamId}")
+    @PatchMapping(value = "/teams/{teamId}", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<Team> edit(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @PathVariable UUID teamId, @RequestParam MultiValueMap<String, String> query,
+            @PathVariable UUID teamId,
             @RequestBody EditTeamRequest request) {
-        parameters(query, Set.of());
         var result = service.edit(scope(jwt, departmentId), teamId, request);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
@@ -139,19 +135,22 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
     /**
      * Lista las adscripciones del equipo.
      *
+     * @param page página solicitada desde uno
+     * @param pageSize tamaño de la página
+     * @param active filtro de actividad
+     * @param eligible filtro de elegibilidad
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
      * @param teamId       identidad del recurso anidado
-     * @param query        parámetros de consulta
      * @return respuesta privada
      */
-    @GetMapping("/teams/{teamId}/members")
-    public ResponseEntity<MunicipalPage<TeamMembership>> members(@AuthenticationPrincipal Jwt jwt,
+    @GetMapping(value = "/teams/{teamId}/members", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<OffsetPage<TeamMembership>> members(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID departmentId, @PathVariable UUID teamId,
-            @RequestParam MultiValueMap<String, String> query) {
-        parameters(query, Set.of("page", "pageSize", "active", "eligible"));
-        var result = service.members(scope(jwt, departmentId), teamId, number(query, "page", 1),
-                number(query, "pageSize", 20), flag(query, "active"), flag(query, "eligible"));
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int pageSize, @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) Boolean eligible) {
+        var result = service.members(scope(jwt, departmentId), teamId, page, pageSize, active, eligible);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
 
@@ -161,15 +160,14 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
      * @param teamId       identidad del recurso anidado
-     * @param query        parámetros de consulta
      * @param request      datos de la operación
      * @return respuesta privada
      */
-    @PostMapping("/teams/{teamId}/members")
+    @PostMapping(value = "/teams/{teamId}/members", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<TeamMembership> join(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @PathVariable UUID teamId, @RequestParam MultiValueMap<String, String> query,
+            @PathVariable UUID teamId,
             @RequestBody JoinRequest request) {
-        parameters(query, Set.of());
         var result = service.join(scope(jwt, departmentId), teamId, episode(request));
         return ResponseEntity
                 .created(URI
@@ -184,14 +182,11 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
      * @param departmentId departamento de la ruta
      * @param teamId       identidad del recurso anidado
      * @param membershipId identidad del recurso anidado
-     * @param query        parámetros de consulta
      * @return respuesta privada
      */
-    @GetMapping("/teams/{teamId}/members/{membershipId}")
+    @GetMapping(value = "/teams/{teamId}/members/{membershipId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<TeamMembership> member(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @PathVariable UUID teamId, @PathVariable UUID membershipId,
-            @RequestParam MultiValueMap<String, String> query) {
-        parameters(query, Set.of());
+            @PathVariable UUID teamId, @PathVariable UUID membershipId) {
         var result = service.member(scope(jwt, departmentId), teamId, membershipId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
@@ -203,15 +198,13 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
      * @param departmentId departamento de la ruta
      * @param teamId       identidad del recurso anidado
      * @param membershipId identidad del recurso anidado
-     * @param query        parámetros de consulta
      * @param body         cuerpo ausente en la terminación
      * @return respuesta privada
      */
-    @PostMapping("/teams/{teamId}/members/{membershipId}/termination")
+    @PostMapping(value = "/teams/{teamId}/members/{membershipId}/termination",
+            produces = "application/json;charset=UTF-8")
     public ResponseEntity<TeamMembership> leave(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @PathVariable UUID teamId, @PathVariable UUID membershipId,
-            @RequestParam MultiValueMap<String, String> query, @RequestBody(required = false) byte[] body) {
-        parameters(query, Set.of());
+            @PathVariable UUID teamId, @PathVariable UUID membershipId, @RequestBody(required = false) byte[] body) {
         if (body != null) {
             throw badRequest();
         }
@@ -225,15 +218,13 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
      * @param membershipId identidad del recurso anidado
-     * @param query        parámetros de consulta
      * @param body         cuerpo ausente en la terminación
      * @return respuesta privada
      */
-    @PostMapping("/memberships/{membershipId}/termination")
+    @PostMapping(value = "/memberships/{membershipId}/termination", produces = "application/json;charset=UTF-8")
     public ResponseEntity<EndedMembershipDTO> end(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @PathVariable UUID membershipId, @RequestParam MultiValueMap<String, String> query,
+            @PathVariable UUID membershipId,
             @RequestBody(required = false) byte[] body) {
-        parameters(query, Set.of());
         if (body != null) {
             throw badRequest();
         }
@@ -244,17 +235,20 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
     /**
      * Lista episodios técnicos sin datos de contacto.
      *
+     * @param page página solicitada desde uno
+     * @param pageSize tamaño de la página
+     * @param active filtro de actividad
+     * @param eligible filtro de elegibilidad
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
-     * @param query        parámetros de consulta
      * @return respuesta privada
      */
-    @GetMapping("/technicians")
-    public ResponseEntity<MunicipalPage<TechnicianDTO>> technicians(@AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID departmentId, @RequestParam MultiValueMap<String, String> query) {
-        parameters(query, Set.of("page", "pageSize", "active", "eligible"));
-        var result = service.technicians(scope(jwt, departmentId), number(query, "page", 1),
-                number(query, "pageSize", 20), flag(query, "active"), flag(query, "eligible"));
+    @GetMapping(value = "/technicians", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<OffsetPage<TechnicianDTO>> technicians(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID departmentId, @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int pageSize, @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) Boolean eligible) {
+        var result = service.technicians(scope(jwt, departmentId), page, pageSize, active, eligible);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
 
@@ -262,10 +256,18 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
      * Los cuerpos de organización se validan de forma estricta, incluidos los campos desconocidos.
      *
      * @param request petición rechazada
+     * @param ex error de deserialización o de validación del texto original
      * @return error de estructura sin contenido del cuerpo
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ProblemDetail> invalidBody(HttpServletRequest request) {
+    public ResponseEntity<ProblemDetail> invalidBody(HttpServletRequest request, HttpMessageNotReadableException ex) {
+        if (ex.getMostSpecificCause() instanceof ApiException validation
+                && validation.status() == HttpStatus.UNPROCESSABLE_CONTENT) {
+            return ResponseEntity.status(validation.status()).cacheControl(CacheControl.noStore())
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                    .body(problems.create(validation.status(), validation.code(), validation.getMessage(),
+                            request.getRequestURI()));
+        }
         return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problems.create(HttpStatus.BAD_REQUEST,
                         "INVALID_JSON", "Cuerpo JSON no admitido.", request.getRequestURI()));
@@ -277,44 +279,10 @@ public class MunicipalOrganizationController implements MunicipalRequestBinding 
             return null;
         }
         try {
-            return MunicipalRequestBinding.parseUuid(request.departmentMembershipId());
+            return HttpRequestPolicy.parseUuid(request.departmentMembershipId());
         } catch (IllegalArgumentException ex) {
             throw badRequest();
         }
-    }
-
-    /** Comprueba duplicados y nombres admitidos. */
-    private static void parameters(MultiValueMap<String, String> parameters, Set<String> allowed) {
-        if (!allowed.containsAll(parameters.keySet())
-                || parameters.values().stream().anyMatch(values -> values.size() != 1)) {
-            throw badRequest();
-        }
-    }
-
-    /** Lee un entero decimal sin coerciones. */
-    private static int number(MultiValueMap<String, String> query, String key, int fallback) {
-        String value = query.getFirst(key);
-        if (value == null) {
-            return fallback;
-        }
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException ex) {
-            throw badRequest();
-        }
-    }
-
-    /** Solo admite los literales booleanos del contrato. */
-    private static Boolean flag(MultiValueMap<String, String> query, String key) {
-        String value = query.getFirst(key);
-        if (value == null) {
-            return null;
-        }
-        return switch (value) {
-        case "true" -> true;
-        case "false" -> false;
-        default -> throw badRequest();
-        };
     }
 
     /** Crea el contexto con la versión de sesión firmada. */

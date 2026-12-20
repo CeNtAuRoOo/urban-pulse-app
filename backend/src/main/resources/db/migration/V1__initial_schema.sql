@@ -1,4 +1,4 @@
--- Esquema consolidado antes de la primera aplicación de Flyway. Solo para bases vacías.
+-- Esquema municipal inicial para PostgreSQL 18 con PostGIS. Requiere una base vacía.
 
 -- 01. IDENTIDAD Y CUENTAS --
 
@@ -23,6 +23,7 @@ CREATE TABLE users (
 );
 
 CREATE INDEX users_unverified_created_idx ON users (created_at) WHERE email_verified = false;
+CREATE INDEX users_directory_idx ON users (created_at DESC, id ASC);
 
 -- 02. ROLES Y AUTORIZACIÓN GLOBAL --
 
@@ -30,7 +31,7 @@ CREATE INDEX users_unverified_created_idx ON users (created_at) WHERE email_veri
 
 CREATE TABLE roles (
     code varchar(32) PRIMARY KEY CHECK (code IN
-        ('CITIZEN', 'OPERATOR', 'ADMIN', 'DEPARTMENT_COORDINATOR', 'TECHNICIAN')),
+        ('CITIZEN', 'OPERATOR', 'ADMIN', 'AUDITOR', 'DEPARTMENT_COORDINATOR', 'TECHNICIAN')),
     description text NOT NULL
 );
 
@@ -38,6 +39,7 @@ INSERT INTO roles (code, description) VALUES
     ('CITIZEN', 'Ciudadanía: rol base de todas las cuentas'),
     ('OPERATOR', 'Operación municipal transversal'),
     ('ADMIN', 'Administración global'),
+    ('AUDITOR', 'Consulta del registro general de auditoría'),
     ('DEPARTMENT_COORDINATOR', 'Coordinación departamental'),
     ('TECHNICIAN', 'Personal técnico departamental');
 
@@ -47,7 +49,7 @@ CREATE TABLE user_roles (
     user_id uuid NOT NULL REFERENCES users(id),
     role_code varchar(32) NOT NULL REFERENCES roles(code),
     PRIMARY KEY (user_id, role_code),
-    CONSTRAINT user_roles_global_only CHECK (role_code IN ('CITIZEN', 'OPERATOR', 'ADMIN'))
+    CONSTRAINT user_roles_global_only CHECK (role_code IN ('CITIZEN', 'OPERATOR', 'ADMIN', 'AUDITOR'))
 );
 
 CREATE INDEX user_roles_role_idx ON user_roles (role_code);
@@ -78,6 +80,7 @@ CREATE TABLE departments (
     active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT departments_dates CHECK (updated_at >= created_at),
     CONSTRAINT chk_departments_name_not_blank CHECK (length(btrim(name)) BETWEEN 2 AND 120),
     CONSTRAINT chk_departments_code_format CHECK (code ~ '^[A-Z0-9_-]{2,20}$')
 );
@@ -105,7 +108,7 @@ CREATE TABLE department_memberships (
 CREATE UNIQUE INDEX department_memberships_active_unique
     ON department_memberships (user_id, department_id, role_code) WHERE left_at IS NULL;
 
-CREATE INDEX department_memberships_user_idx ON department_memberships (user_id);
+CREATE INDEX department_memberships_history_idx ON department_memberships (user_id, joined_at DESC, id ASC);
 
 CREATE INDEX department_memberships_department_idx ON department_memberships (department_id);
 
@@ -148,6 +151,7 @@ CREATE UNIQUE INDEX team_memberships_current ON team_memberships(team_id, depart
     WHERE left_at IS NULL;
 CREATE INDEX team_memberships_episode ON team_memberships(department_membership_id, team_id) WHERE left_at IS NULL;
 CREATE INDEX team_memberships_history ON team_memberships(team_id, joined_at, id);
+CREATE INDEX team_memberships_activity ON team_memberships (department_membership_id);
 
 -- 05. INVITACIONES A PERSONAL --
 
@@ -167,7 +171,7 @@ CREATE TABLE staff_invitations (
     redeemed_at timestamptz,
     revoked_at timestamptz,
     CONSTRAINT staff_invitations_scope CHECK (
-        (role_code IN ('OPERATOR', 'ADMIN') AND department_id IS NULL) OR
+        (role_code IN ('OPERATOR', 'ADMIN', 'AUDITOR') AND department_id IS NULL) OR
         (role_code IN ('TECHNICIAN', 'DEPARTMENT_COORDINATOR') AND department_id IS NOT NULL)),
     CONSTRAINT staff_invitations_exclusive CHECK (redeemed_at IS NULL OR revoked_at IS NULL),
     CONSTRAINT staff_invitations_redemption CHECK ((redeemed_at IS NULL) = (redeemed_by_user_id IS NULL)),
@@ -197,25 +201,41 @@ CREATE INDEX staff_invitations_redeemer_idx ON staff_invitations (redeemed_by_us
 CREATE INDEX staff_invitations_revoker_idx ON staff_invitations (revoked_by_user_id)
     WHERE revoked_by_user_id IS NOT NULL;
 
--- 06. AUDITORÍA --
+-- 06. AUDITORÍA Y ENTREGA ASÍNCRONA --
 
--- Registro de eventos
-
-CREATE TABLE audit_events (
-    id uuid PRIMARY KEY,
-    actor_user_id uuid REFERENCES users(id) ON DELETE RESTRICT,
-    action varchar(80) NOT NULL,
-    resource_type varchar(80) NOT NULL,
-    resource_id varchar(128) NOT NULL,
-    summary varchar(500),
-    details jsonb NOT NULL DEFAULT '{}',
-    request_id varchar(128),
-    occurred_at timestamptz NOT NULL
+-- El dominio conserva la Outbox. El registro de lectura pertenece a Audit Service.
+CREATE TABLE audit_outbox (
+    id uuid PRIMARY KEY CONSTRAINT audit_outbox_uuidv7 CHECK ((uuid_extract_version(id) = 7) IS TRUE),
+    schema_version integer NOT NULL CHECK (schema_version = 2),
+    payload text NOT NULL CHECK (octet_length(payload) <= 32768 AND jsonb_typeof(payload::jsonb) = 'object'),
+    occurred_at timestamptz NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    state varchar(16) NOT NULL DEFAULT 'PENDING' CHECK (state IN ('PENDING','IN_FLIGHT','PUBLISHED')),
+    attempts bigint NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    published_at timestamptz,
+    failure_code varchar(32) CHECK (failure_code IN ('NACK','UNROUTABLE','UNCERTAIN','TRANSPORT','INTERRUPTED')),
+    lease_token uuid,
+    lease_until timestamptz,
+    CONSTRAINT audit_outbox_lease_pair CHECK ((lease_token IS NULL) = (lease_until IS NULL)),
+    CHECK ((state = 'PUBLISHED') = (published_at IS NOT NULL)),
+    CHECK ((state = 'IN_FLIGHT') = (lease_token IS NOT NULL AND lease_until IS NOT NULL))
 );
 
-CREATE INDEX audit_events_actor_idx ON audit_events (actor_user_id);
+CREATE INDEX audit_outbox_pending_idx ON audit_outbox(next_attempt_at, recorded_at, id) WHERE state <> 'PUBLISHED';
 
-CREATE INDEX audit_events_resource_idx ON audit_events (resource_type, resource_id, occurred_at DESC);
+CREATE FUNCTION protect_audit_outbox_payload() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (NEW.id,NEW.schema_version,NEW.payload,NEW.occurred_at,NEW.recorded_at)
+       IS DISTINCT FROM (OLD.id,OLD.schema_version,OLD.payload,OLD.occurred_at,OLD.recorded_at) THEN
+        RAISE EXCEPTION 'Immutable audit outbox payload' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER audit_outbox_immutable BEFORE UPDATE ON audit_outbox
+    FOR EACH ROW EXECUTE FUNCTION protect_audit_outbox_payload();
 
 -- 07. CATEGORÍAS --
 
@@ -421,8 +441,6 @@ CREATE TABLE priority_decisions (
 )
 );
 CREATE INDEX priority_decisions_incident_idx ON priority_decisions (incident_id, decided_at, id);
--- El historial público reutiliza audit_events_resource_idx de V1.
-
 -- Derivaciones y transiciones operativas del expediente.
 CREATE TABLE department_referrals (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -609,12 +627,11 @@ CREATE INDEX work_evidence_deleter ON work_evidence(deleted_by) WHERE deleted_by
 CREATE INDEX work_evidence_assignment ON work_evidence(assignment_id);
 CREATE INDEX work_evidence_active ON work_evidence(assignment_id,created_at DESC,id DESC) WHERE deleted_at IS NULL;
 
--- Un trabajo cerrado ya ordenó todos sus hechos antes del fin. Para uno abierto,
--- los comentarios del expediente carecen de FK a la asignación y se acotan por su inicio.
+-- La FK compuesta de cambios a asignaciones permite acotar por expediente y reutilizar el índice temporal.
 CREATE FUNCTION last_team_work(team uuid, since_at timestamptz) RETURNS timestamptz
 LANGUAGE sql STABLE STRICT AS $$
     SELECT max(coalesce(a.ended_at, greatest(a.assigned_at, a.accepted_at,
-        (SELECT max(changed_at) FROM incident_status_changes WHERE assignment_id=a.id),
+        (SELECT max(changed_at) FROM incident_status_changes WHERE incident_id=a.incident_id AND assignment_id=a.id),
         (SELECT max(created_at) FROM incident_comments WHERE incident_id=a.incident_id AND created_at>=a.assigned_at),
         (SELECT max(greatest(created_at, deleted_at)) FROM work_evidence WHERE assignment_id=a.id))))
     FROM assignments a WHERE a.team_id=team AND (a.ended_at IS NULL OR a.ended_at>=since_at)
@@ -630,25 +647,25 @@ LANGUAGE sql STABLE STRICT AS $$
     FROM team_memberships m WHERE m.id=member_id
 $$;
 
--- Una adscripción ya cerrada conserva su propia fecha de baja aunque el equipo siga trabajando.
+-- Una adscripción ya cerrada conserva su propio fin sin volver a leer su actividad.
 CREATE FUNCTION episode_activity(episode uuid) RETURNS timestamptz
 LANGUAGE sql STABLE STRICT AS $$
     SELECT greatest(d.joined_at, d.left_at,
         (SELECT max(greatest(a.assigned_at, a.accepted_at, a.ended_at))
          FROM assignments a WHERE a.department_membership_id=d.id),
-        (SELECT max(member_activity(m.id))
-         FROM team_memberships m WHERE m.department_membership_id=d.id))
+        (SELECT max(coalesce(m.left_at, member_activity(m.id)))
+         FROM team_memberships m WHERE m.department_membership_id=d.id),
+        CASE WHEN d.role_code='DEPARTMENT_COORDINATOR' THEN
+            (SELECT max(p.decided_at) FROM priority_decisions p
+             WHERE p.department_id=d.department_id AND p.decided_by_user_id=d.user_id
+               AND p.decided_at >= d.joined_at AND (d.left_at IS NULL OR p.decided_at < d.left_at))
+        END)
     FROM department_memberships d WHERE d.id=episode
 $$;
-
-CREATE INDEX assignments_team_activity ON assignments(team_id, ended_at) WHERE team_id IS NOT NULL;
-CREATE INDEX assignments_episode_activity ON assignments(department_membership_id, ended_at)
-    WHERE department_membership_id IS NOT NULL;
 
 -- 11. CONTEXTO URBANO --
 
 -- Catálogo espacial independiente de las funciones nativas de Mapas.
--- Consolidación previa al primer despliegue, autorizada por el responsable.
 CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;
 -- El índice geográfico conserva el entorno de polos y antimeridiano para la preselección.
 CREATE INDEX duplicate_incident_positions ON incidents USING gist
@@ -731,6 +748,4 @@ BEGIN
 END $$;
 
 CREATE INDEX maps_exact_location_idx ON incidents USING gist (map_xy_v1(latitude, longitude))
-  WHERE map_in_malaga_v1(latitude, longitude);
-CREATE INDEX maps_public_location_idx ON incidents USING gist (map_public_point_v1(latitude, longitude))
   WHERE map_in_malaga_v1(latitude, longitude);

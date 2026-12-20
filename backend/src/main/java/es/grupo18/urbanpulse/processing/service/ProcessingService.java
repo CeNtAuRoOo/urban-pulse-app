@@ -7,22 +7,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import jakarta.persistence.EntityManager;
-
-import lombok.RequiredArgsConstructor;
-
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import es.grupo18.urbanpulse.audit.outbox.CatalogChanges;
 import es.grupo18.urbanpulse.categories.model.Category;
 import es.grupo18.urbanpulse.categories.repository.CategoryRepository;
-import es.grupo18.urbanpulse.identity.dto.UserSummaryDTO;
 import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.incidents.dto.IncidentDTO;
@@ -33,18 +26,13 @@ import es.grupo18.urbanpulse.incidents.service.IncidentAccess;
 import es.grupo18.urbanpulse.incidents.service.IncidentService;
 import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
 import es.grupo18.urbanpulse.processing.dto.DepartmentReferralDTO;
-import es.grupo18.urbanpulse.processing.dto.DepartmentReferralPageDTO;
 import es.grupo18.urbanpulse.processing.dto.InformationResponseDTO;
-import es.grupo18.urbanpulse.processing.dto.InformationResponsePageDTO;
 import es.grupo18.urbanpulse.processing.dto.InformationResponseRequest;
 import es.grupo18.urbanpulse.processing.dto.PriorityDecisionDTO;
-import es.grupo18.urbanpulse.processing.dto.PriorityDecisionPageDTO;
 import es.grupo18.urbanpulse.processing.dto.PriorityRequest;
-import es.grupo18.urbanpulse.processing.dto.PublicReviewDTO;
 import es.grupo18.urbanpulse.processing.dto.ReferralRequest;
 import es.grupo18.urbanpulse.processing.dto.ReviewDTO;
 import es.grupo18.urbanpulse.processing.dto.ReviewOutcomeDTO;
-import es.grupo18.urbanpulse.processing.dto.ReviewPageDTO;
 import es.grupo18.urbanpulse.processing.dto.ReviewRequest;
 import es.grupo18.urbanpulse.processing.model.DepartmentReferral;
 import es.grupo18.urbanpulse.processing.model.PriorityDecision;
@@ -64,8 +52,11 @@ import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.repository.ReportRepository;
 import es.grupo18.urbanpulse.reports.service.ReportAccess;
 import es.grupo18.urbanpulse.shared.error.ApiException;
-import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
+import es.grupo18.urbanpulse.shared.pagination.CursorPage;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
+
+import lombok.RequiredArgsConstructor;
 
 /**
  * Casos de uso transaccionales: cuenta → expediente → reporte → categoría, según el comando; nunca llamadas externas.
@@ -79,7 +70,7 @@ public class ProcessingService {
     private final ReportAccess access;
     private final IncidentAccess incidentAccess;
     private final IncidentRepository incidents;
-    private final EntityManager entities;
+    private final ProcessingPersistence persistence;
 
     /** Agregado versionado. */
     private final ReportRepository reports;
@@ -107,6 +98,7 @@ public class ProcessingService {
     private final DepartmentRepository departments;
     private final WorkHistoryRepository workHistory;
     private final Clock clock;
+    private final ProcessingQueries queries;
 
     /**
      * Revisa un reporte ajeno y confirma categoría en VALIDATE.
@@ -122,7 +114,7 @@ public class ProcessingService {
     public ReviewDTO review(UUID actor, long tokenVersion, UUID id, ReviewRequest request) {
         User user = incidentAccess.account(actor, tokenVersion, true);
         Report report = locked(user, id);
-        staff(user);
+        IncidentAccess.requireStaff(user);
         if (user.getId().equals(report.getReporter().getId())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "SELF_REVIEW_FORBIDDEN",
                     "No puedes revisar tu propio reporte.");
@@ -144,7 +136,7 @@ public class ProcessingService {
         if (first) {
             expected(parent.getVersion(), request.expectedIncidentVersion());
             category = categories.findForUpdate(request.categoryId()).orElseThrow(ProcessingService::invalidCategory);
-            entities.refresh(category);
+            persistence.refresh(category);
             if (!category.isActive()) {
                 throw invalidCategory();
             }
@@ -168,14 +160,9 @@ public class ProcessingService {
         if (category != null)
             details.put("categoryId", category.getId().toString());
         record(user, report, "REPORT_REVIEWED", details, at);
-        if (first && !java.util.Objects.equals(previousCategory, category.getId())) {
-            var classification = new HashMap<String,String>();
-            classification.put("version",Long.toString(parent.getVersion()));
-            classification.put("categoryId",category.getId().toString());
-            if (previousCategory != null) classification.put("previousCategoryId",previousCategory.toString());
-            recorder.record("INCIDENT_CLASSIFIED","INCIDENT",parent.getId(),actor,null,parent.getId(),at,classification);
-        }
-        return dto(review);
+        CatalogChanges.classification(recorder, parent.getId(), parent.getVersion(), previousCategory,
+                parent.getCategory() == null ? null : parent.getCategory().getId(), actor, at);
+        return ProcessingQueries.dto(review);
     }
 
     /**
@@ -214,7 +201,7 @@ public class ProcessingService {
         flush();
         record(user, report, "REPORT_INFORMATION_RESPONDED",
                 Map.of("reviewId", pending.getId().toString(), "responseId", response.getId().toString()), at);
-        return dto(response, true);
+        return ProcessingQueries.dto(response, true);
     }
 
     /**
@@ -237,7 +224,7 @@ public class ProcessingService {
                         "Sin competencia de prioridad departamental.");
             }
         } else if (incident.getStatus() == IncidentStatus.PENDING || !incidentAccess.coordinates(user, incident)) {
-            staff(user);
+            IncidentAccess.requireStaff(user);
         }
         expected(incident.getVersion(), request.expectedIncidentVersion());
         incidentAccess.requireUndistributed(id);
@@ -249,7 +236,9 @@ public class ProcessingService {
         if (!reports.existsByIncident_IdAndStatus(id, ReportStatus.VALIDATED)) {
             throw conflict("VALIDATED_REPORT_REQUIRED");
         }
-        Instant at = BusinessTime.after(clock.instant(), incidents.latestWorkActivity(List.of(id)));
+        Instant floor = incident.getAssignedDepartment() == null
+                ? incidents.latestWorkActivity(List.of(id)) : incidents.latestActorActivity(id, actor);
+        Instant at = BusinessTime.after(clock.instant(), floor);
         var decision = new PriorityDecision(incident, user, request.priority(), PrioritySource.MANUAL,
                 request.justification(), at);
         var previousPriority = incident.getPriority();
@@ -263,7 +252,7 @@ public class ProcessingService {
         if (previousPriority != null) priorityDetails.put("previousPriority",previousPriority.name());
         if (incident.getAssignedDepartment()!=null) priorityDetails.put("departmentId",incident.getAssignedDepartment().getId().toString());
         recorder.record("INCIDENT_PRIORITY_CHANGED","INCIDENT",id,actor,null,id,at,priorityDetails);
-        return dto(decision);
+        return ProcessingQueries.dto(decision);
     }
 
     /**
@@ -279,13 +268,13 @@ public class ProcessingService {
     public IncidentDTO refer(UUID actor, long version, UUID id, ReferralRequest request) {
         User user = incidentAccess.account(actor, version, true);
         Incident incident = incidentAccess.visible(user, id, true);
-        staff(user);
+        IncidentAccess.requireStaff(user);
         expected(incident.getVersion(), request.getExpectedIncidentVersion());
         incidentAccess.requireUndistributed(id);
         if (reports.existsByIncident_IdAndReporter_IdAndStatusNot(id, actor, ReportStatus.REJECTED)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "SELF_REFERRAL_FORBIDDEN", "Existe un reporte propio activo.");
         }
-        String reason = Report.normalizeText(request.getReason(), 3, 2000);
+        String reason = BusinessText.required(request.getReason(), 3, 2000);
         if (request.getDepartmentId() == null)
             throw invalid("Se requiere el departamento de destino.");
         boolean initial = incident.getStatus() == IncidentStatus.PENDING;
@@ -300,7 +289,7 @@ public class ProcessingService {
             if (key == null)
                 throw invalidCategory();
             category = categories.findForUpdate(key).orElseThrow(ProcessingService::invalidCategory);
-            entities.refresh(category);
+            persistence.refresh(category);
             if (!category.isActive())
                 throw invalidCategory();
         } else {
@@ -311,7 +300,7 @@ public class ProcessingService {
         }
         var target = departments.findForUpdate(request.getDepartmentId())
                 .orElseThrow(() -> invalid("Departamento de destino no disponible."));
-        entities.refresh(target);
+        persistence.refresh(target);
         if (!target.isActive()) {
             throw invalid("Departamento de destino no disponible.");
         }
@@ -327,13 +316,8 @@ public class ProcessingService {
             referralDetails.put("toDepartmentId",target.getId().toString());
             if (!initial) referralDetails.put("fromDepartmentId",previousDepartment.getId().toString());
             recorder.record(initial ? "DEPARTMENT_REFERRED" : "DEPARTMENT_TRANSFERRED","INCIDENT",id,actor,null,id,at,referralDetails);
-            if (!java.util.Objects.equals(previousClassification,category)) {
-                var classification = new HashMap<String,String>();
-                classification.put("version",Long.toString(incident.getVersion()));
-                classification.put("categoryId",category.getId().toString());
-                if (previousClassification != null) classification.put("previousCategoryId",previousClassification.getId().toString());
-                recorder.record("INCIDENT_CLASSIFIED","INCIDENT",id,actor,null,id,at,classification);
-            }
+            CatalogChanges.classification(recorder, id, incident.getVersion(),
+                    previousClassification == null ? null : previousClassification.getId(), category.getId(), actor, at);
             if (initial) {
                 workHistory.referred(id, actor, at);
             }
@@ -347,16 +331,12 @@ public class ProcessingService {
      * @param actor   cuenta autenticada
      * @param version versión de seguridad del JWT
      * @param id      expediente operativo
-     * @param p       página desde uno
+     * @param cursor continuación opaca de la colección
      * @param size    número máximo de decisiones
      * @return historial y metadatos del mismo expediente
      */
-    public DepartmentReferralPageDTO referrals(UUID actor, long version, UUID id, int p, int size) {
-        User user = incidentAccess.account(actor, version, false);
-        incidentAccess.operational(user, id, false);
-        staff(user);
-        var rows = referrals.findByIncident_Id(id, page(p, size, "referredAt"));
-        return new DepartmentReferralPageDTO(rows.map(DepartmentReferralDTO::from).getContent(), metadata(rows));
+    public CursorPage<DepartmentReferralDTO> referrals(UUID actor, long version, UUID id, String cursor, int size) {
+        return queries.referrals(actor, version, id, cursor, size);
     }
 
     /**
@@ -369,11 +349,7 @@ public class ProcessingService {
      * @return decisión interna en el expediente autorizado
      */
     public DepartmentReferralDTO referral(UUID actor, long version, UUID id, UUID child) {
-        User user = incidentAccess.account(actor, version, false);
-        incidentAccess.operational(user, id, false);
-        staff(user);
-        return DepartmentReferralDTO
-                .from(referrals.findByIdAndIncident_Id(child, id).orElseThrow(ProcessingService::notFound));
+        return queries.referral(actor, version, id, child);
     }
 
     /**
@@ -382,14 +358,12 @@ public class ProcessingService {
      * @param actor        sujeto
      * @param tokenVersion JWT
      * @param id           padre
-     * @param page         página
+     * @param cursor continuación opaca de la colección
      * @param size         tamaño
      * @return revisiones internas ordenadas y paginadas en SQL
      */
-    public ReviewPageDTO reviews(UUID actor, long tokenVersion, UUID id, int page, int size) {
-        authorize(actor, tokenVersion, id, true);
-        var result = reviews.findByReport_Id(id, page(page, size, "reviewedAt"));
-        return new ReviewPageDTO(result.map(ProcessingService::dto).getContent(), metadata(result));
+    public CursorPage<ReviewDTO> reviews(UUID actor, long tokenVersion, UUID id, String cursor, int size) {
+        return queries.reviews(actor, tokenVersion, id, cursor, size);
     }
 
     /**
@@ -403,8 +377,7 @@ public class ProcessingService {
      * @throws ApiException 404 si la pareja no existe
      */
     public ReviewDTO review(UUID actor, long tokenVersion, UUID id, UUID child) {
-        authorize(actor, tokenVersion, id, true);
-        return dto(reviews.findByIdAndReport_Id(child, id).orElseThrow(ProcessingService::notFound));
+        return queries.review(actor, tokenVersion, id, child);
     }
 
     /**
@@ -413,14 +386,12 @@ public class ProcessingService {
      * @param actor        sujeto
      * @param tokenVersion JWT
      * @param id           padre
-     * @param page         página
+     * @param cursor continuación opaca de la colección
      * @param size         tamaño
      * @return decisiones internas paginadas en SQL
      */
-    public PriorityDecisionPageDTO priorities(UUID actor, long tokenVersion, UUID id, int page, int size) {
-        incidentAccess.operational(incidentAccess.account(actor, tokenVersion, false), id, false);
-        var result = priorities.findByIncident_Id(id, page(page, size, "decidedAt"));
-        return new PriorityDecisionPageDTO(result.map(ProcessingService::dto).getContent(), metadata(result));
+    public CursorPage<PriorityDecisionDTO> priorities(UUID actor, long tokenVersion, UUID id, String cursor, int size) {
+        return queries.priorities(actor, tokenVersion, id, cursor, size);
     }
 
     /**
@@ -434,41 +405,37 @@ public class ProcessingService {
      * @throws ApiException 404 si la pareja no existe
      */
     public PriorityDecisionDTO priority(UUID actor, long tokenVersion, UUID id, UUID child) {
-        incidentAccess.operational(incidentAccess.account(actor, tokenVersion, false), id, false);
-        return dto(priorities.findByIdAndIncident_Id(child, id).orElseThrow(ProcessingService::notFound));
+        return queries.priority(actor, tokenVersion, id, child);
     }
 
     /**
-     * Devuelve respuestas autorizadas paginadas en SQL.
+     * Consulta las respuestas de un reporte visible en orden cronológico inverso.
+     * El titular y el personal global pueden identificar al autor. El ámbito de coordinación
+     * o ejecución sobre un reporte ajeno validado solo habilita la lectura sin identidad.
      *
      * @param actor        sujeto
      * @param tokenVersion JWT
      * @param id           padre
-     * @param page         página
+     * @param cursor continuación opaca de la colección
      * @param size         tamaño
      * @return respuestas autorizadas paginadas en SQL
      */
-    public InformationResponsePageDTO responses(UUID actor, long tokenVersion, UUID id, int page, int size) {
-        User user = incidentAccess.account(actor, tokenVersion, false);
-        boolean identify = ReportAccess.canIdentifyReporter(user, access.visible(user, id, false));
-        var result = responses.findByReport_Id(id, page(page, size, "respondedAt"));
-        return new InformationResponsePageDTO(result.map(r -> dto(r, identify)).getContent(), metadata(result));
+    public CursorPage<InformationResponseDTO> responses(UUID actor, long tokenVersion, UUID id, String cursor, int size) {
+        return queries.responses(actor, tokenVersion, id, cursor, size);
     }
 
     /**
-     * Devuelve respuesta de ese padre.
+     * Comprueba el padre y aplica la misma política de identidad que en la colección.
      *
      * @param actor        sujeto
      * @param tokenVersion JWT
      * @param id           padre
      * @param child        respuesta
-     * @return respuesta de ese padre
+     * @return respuesta con informante visible o null según el ámbito del lector
      * @throws ApiException 404 si la pareja no existe
      */
     public InformationResponseDTO response(UUID actor, long tokenVersion, UUID id, UUID child) {
-        User user = incidentAccess.account(actor, tokenVersion, false);
-        boolean identify = ReportAccess.canIdentifyReporter(user, access.visible(user, id, false));
-        return dto(responses.findByIdAndReport_Id(child, id).orElseThrow(ProcessingService::notFound), identify);
+        return queries.response(actor, tokenVersion, id, child);
     }
 
     /**
@@ -479,32 +446,8 @@ public class ProcessingService {
      * @param id           padre
      * @return resultado público sin identidad del personal ni motivos históricos de VALIDATE
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ReviewOutcomeDTO outcome(UUID actor, long tokenVersion, UUID id) {
-        Report report = authorize(actor, tokenVersion, id, false);
-        PublicReviewDTO latest = reviews.findFirstByReport_IdOrderByReviewedAtDescIdDesc(id)
-                .map(r -> new PublicReviewDTO(r.getDecision(), r.getReviewedAt(), r.getResultingStatus(),
-                        r.getDecision() == ReviewDecision.VALIDATE ? null : r.getReason(), "Ayuntamiento"))
-                .orElse(null);
-        return new ReviewOutcomeDTO(id, report.getStatus(), report.getStatus() == ReportStatus.AWAITING_INFORMATION,
-                latest);
-    }
-
-    /**
-     * Devuelve reporte visible con cuenta revalidada.
-     *
-     * @param actor    sujeto
-     * @param version  JWT
-     * @param id       padre
-     * @param internal requiere personal
-     * @return reporte visible con cuenta revalidada
-     */
-    private Report authorize(UUID actor, long version, UUID id, boolean internal) {
-        User user = incidentAccess.account(actor, version, false);
-        Report report = access.visible(user, id, false);
-        if (internal)
-            staff(user);
-        return report;
+        return queries.outcome(actor, tokenVersion, id);
     }
 
     /**
@@ -530,25 +473,18 @@ public class ProcessingService {
      */
     private void flush() {
         try {
-            reports.flush();
+            persistence.flush();
         } catch (ObjectOptimisticLockingFailureException exception) {
             throw conflict("PROCESSING_VERSION_MISMATCH");
         }
     }
 
     /**
-     * @param user cuenta vigente
-     * @throws ApiException 403 sin permiso global
-     */
-    private static void staff(User user) {
-        if (!IncidentAccess.isStaff(user))
-            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Permisos insuficientes.");
-    }
-
-    /**
-     * @param report   agregado bloqueado
-     * @param expected versión enviada
-     * @throws ApiException 422 si falta/no válida, 409 si obsoleta
+     * Comprueba la precondición de la operación después de bloquear y autorizar el agregado.
+     *
+     * @param version versión efectiva de la fila bloqueada
+     * @param expected versión presentada para esa misma fila
+     * @throws ApiException con 422 si falta la versión o es negativa, y con 409 si difiere de la vigente
      */
     private static void expected(long version, Long expected) {
         if (expected == null || expected < 0)
@@ -583,63 +519,6 @@ public class ProcessingService {
     }
 
     /**
-     * Devuelve paginación SQL.
-     *
-     * @param p    página
-     * @param s    tamaño
-     * @param date campo temporal cerrado
-     * @return paginación SQL
-     */
-    private static PageRequest page(int p, int s, String date) {
-        PageMetadata.validate(p, s);
-        return PageRequest.of(p - 1, s, Sort.by(Sort.Direction.DESC, date, "id"));
-    }
-
-    /**
-     * Devuelve metadatos compartidos.
-     *
-     * @param p página consultada
-     * @return metadatos compartidos
-     */
-    private static PageMetadata metadata(Page<?> p) {
-        return new PageMetadata(p.getNumber() + 1, p.getSize(), p.getTotalElements(), p.getTotalPages());
-    }
-
-    /**
-     * Devuelve DTO interno de revisión.
-     *
-     * @param r entidad autorizada
-     * @return DTO interno de revisión
-     */
-    private static ReviewDTO dto(ReportReview r) {
-        return new ReviewDTO(r.getId(), r.getReport().getId(), r.getDecision(), r.getReason(),
-                UserSummaryDTO.from(r.getReviewedBy()), r.getReviewedAt(), r.getResultingStatus());
-    }
-
-    /**
-     * Devuelve DTO interno de prioridad.
-     *
-     * @param d entidad autorizada
-     * @return DTO interno de prioridad
-     */
-    private static PriorityDecisionDTO dto(PriorityDecision d) {
-        return new PriorityDecisionDTO(d.getId(), d.getIncident().getId(),
-                d.getDepartment() == null ? null : d.getDepartment().getId(), d.getPriority(), d.getSource(),
-                d.getJustification(), UserSummaryDTO.from(d.getDecidedBy()), d.getDecidedAt());
-    }
-
-    /**
-     * Devuelve respuesta sin identidad de personal.
-     *
-     * @param r entidad autorizada
-     * @return respuesta sin identidad de personal
-     */
-    private static InformationResponseDTO dto(ReportInformationResponse r, boolean identify) {
-        return new InformationResponseDTO(r.getId(), r.getReport().getId(), r.getReview().getId(), r.getMessage(),
-                identify ? UserSummaryDTO.from(r.getRespondedBy()) : null, r.getRespondedAt());
-    }
-
-    /**
      * Devuelve conflicto sin datos privados.
      *
      * @param code código estable
@@ -648,15 +527,6 @@ public class ProcessingService {
     private static ApiException conflict(String code) {
         return new ApiException(HttpStatus.CONFLICT, code,
                 "La operación no es compatible con el estado o versión actual.");
-    }
-
-    /**
-     * Devuelve error indistinguible de recurso anidado.
-     *
-     * @return error indistinguible de recurso anidado
-     */
-    private static ApiException notFound() {
-        return new ApiException(HttpStatus.NOT_FOUND, "PROCESSING_RESOURCE_NOT_FOUND", "Recurso no encontrado.");
     }
 
     /**

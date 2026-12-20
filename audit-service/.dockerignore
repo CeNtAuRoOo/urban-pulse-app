@@ -1,7 +1,3 @@
-target
-.env*
-!.env.example
-dev
-README.md
-docs
-scripts
+*
+!pom.xml
+!src/

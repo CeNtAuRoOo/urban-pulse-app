@@ -1,5 +1,18 @@
 package es.grupo18.urbanpulse.reports.integration;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.Mockito.when;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -11,12 +24,15 @@ import java.util.concurrent.TimeUnit;
 
 import jakarta.persistence.EntityManager;
 
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -24,12 +40,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.auth.dto.RegisterRequest;
 import es.grupo18.urbanpulse.auth.dto.TokenDTO;
@@ -56,27 +70,14 @@ import es.grupo18.urbanpulse.reports.repository.ReportRepository;
 import es.grupo18.urbanpulse.reports.service.ReportService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.mail.EmailSender;
+import es.grupo18.urbanpulse.support.PageStatements;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
-
-import tools.jackson.databind.json.JsonMapper;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.hamcrest.Matchers.containsString;
-import static org.mockito.Mockito.when;
-import static org.springframework.http.MediaType.APPLICATION_JSON;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource(locations = "classpath:application-test.properties", properties = PageStatements.PROPERTY)
 @Testcontainers
+@DirtiesContext
 class ReportPostgresIT {
     @Container
     static final PostgreSQLContainer POSTGRES = PostgisDePruebas.nuevo();
@@ -132,6 +133,14 @@ class ReportPostgresIT {
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
         jdbc.execute(
                 "truncate incident_comments, work_evidence, assignments, department_referrals, incident_status_changes, report_information_responses, attachments, report_status_changes, report_reviews, priority_decisions, reports, incidents, audit_outbox");
+    }
+
+    @Test
+    void routedExampleUsesTheRealDtoAndPublishedDepartmentSummary() throws Exception {
+        var fixture = java.nio.file.Files.readString(java.nio.file.Path.of("../k6/fixtures/report-routed.json"));
+        var dto = json.readValue(fixture, es.grupo18.urbanpulse.reports.dto.ReportDTO.class);
+        assertThat(dto.assignedDepartment().code()).isEqualTo("K6_PARQ");
+        assertThat(json.readTree(json.writeValueAsBytes(dto))).isEqualTo(json.readTree(fixture));
     }
 
     @Test
@@ -221,7 +230,7 @@ class ReportPostgresIT {
             assertThat(response.statusCode()).isEqualTo(413);
             assertThat(json.readTree(response.body()).get("code").asString()).isEqualTo("PAYLOAD_TOO_LARGE");
         }
-        assertThat(service.mine(owner.user().id(), 0, 1, 20).data()).isEmpty();
+        assertThat(service.mine(owner.user().id(), 0, null, 20).data()).isEmpty();
     }
 
     @Test
@@ -254,6 +263,12 @@ class ReportPostgresIT {
                 + "\"");
         mvc.perform(get(location).header("Authorization", bearer(owner))).andExpect(status().isOk())
                 .andExpect(header().string("ETag", initialTag));
+        mvc.perform(get(location).header("Authorization", bearer(owner)).header("If-None-Match", initialTag))
+                .andExpect(status().isNotModified()).andExpect(header().string("ETag", initialTag))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(new byte[0]));
+        mvc.perform(get(location).header("Authorization", bearer(owner)).header("If-None-Match", "\"other\""))
+                .andExpect(status().isOk()).andExpect(header().string("ETag", initialTag));
         mvc.perform(get(location).header("Authorization", bearer(owner)).accept("application/json;charset=UTF-16"))
                 .andExpect(status().isNotAcceptable());
         var corrected = mvc
@@ -261,6 +276,10 @@ class ReportPostgresIT {
                         .contentType(APPLICATION_JSON).content("{\"title\":\"Bache corregido\"}"))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String updatedTag = corrected.getHeader("ETag");
+        mvc.perform(get(location).header("Authorization", bearer(owner)).header("If-None-Match", initialTag))
+                .andExpect(status().isOk()).andExpect(header().string("ETag", updatedTag));
+        mvc.perform(get(location).header("Authorization", "Bearer invalid").header("If-None-Match", updatedTag))
+                .andExpect(status().isUnauthorized());
         assertThat(updatedTag).isNotEqualTo(initialTag);
         mvc.perform(patch(location).header("Authorization", bearer(owner)).header("If-Match", initialTag)
                 .contentType(APPLICATION_JSON).content("{\"title\":\"Bache corregido\"}"))
@@ -273,7 +292,7 @@ class ReportPostgresIT {
         assertThat(count("report_reviews", "report_id", id)).isZero();
         assertThat(count("priority_decisions", "incident_id", parent)).isZero();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4");
+                String.class)).containsExactlyElementsOf(PostgisDePruebas.MIGRACIONES);
     }
 
     @Test
@@ -334,7 +353,8 @@ class ReportPostgresIT {
                 .content("{\"title\":\"Cambio ajeno\"}")).andExpect(status().isNotFound());
         mvc.perform(get(URL).header("Authorization", bearer(other))).andExpect(status().isForbidden());
         mvc.perform(get(URL + "/mine").header("Authorization", bearer(other))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.pagination.totalItems").value(0));
+                .andExpect(jsonPath("$.data").isEmpty()).andExpect(jsonPath("$.pagination.totalItems").doesNotExist())
+                .andExpect(jsonPath("$.pagination.nextCursor").value(org.hamcrest.Matchers.nullValue()));
         for (String role : List.of("OPERATOR", "ADMIN")) {
             var staff = account(role);
             mvc.perform(get(path).header("Authorization", bearer(staff))).andExpect(status().isOk());
@@ -417,13 +437,19 @@ class ReportPostgresIT {
         jdbc.update(
                 "update reports set created_at='2026-01-01 00:00:00+00',associated_at='2026-01-01 00:00:00+00',updated_at='2026-01-01 00:00:00+00' where reporter_user_id=?",
                 owner.user().id());
-        var page = service.mine(owner.user().id(), 0, 1, 1);
-        assertThat(page.pagination().totalItems()).isEqualTo(2);
+        var page = service.mine(owner.user().id(), 0, null, 1);
+        assertThat(page.pagination().nextCursor()).isNotBlank();
         List<UUID> expected = java.util.stream.Stream.of(first.reportId(), second.reportId())
                 .sorted(java.util.Comparator.comparing((UUID id) -> id.toString()).reversed()).toList();
         assertThat(page.data().getFirst().reportId()).isEqualTo(expected.getFirst());
-        assertThat(service.mine(owner.user().id(), 0, 2, 1).data().getFirst().reportId()).isEqualTo(expected.getLast());
-        assertThat(service.mine(owner.user().id(), 0, 3, 1).data()).isEmpty();
+        String next = page.pagination().nextCursor();
+        var lastPage = service.mine(owner.user().id(), 0, next, 1);
+        assertThat(lastPage.data()).singleElement().satisfies(item -> assertThat(item.reportId()).isEqualTo(expected.getLast()));
+        assertThat(lastPage.pagination().nextCursor()).isNull();
+        mvc.perform(get(URL + "/mine").param("cursor", next).param("pageSize", "1")
+                .header("Authorization", bearer(admin))).andExpect(status().isBadRequest());
+        mvc.perform(get(URL + "/mine").param("cursor", next).param("pageSize", "2")
+                .header("Authorization", bearer(owner))).andExpect(status().isBadRequest());
         assertThat(service.list(admin.user().id(), 0, 1, 20, ReportStatus.REPORTED, null,
                 Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z")).data()).hasSize(2);
         assertThat(service.list(admin.user().id(), 0, 1, 20, ReportStatus.REJECTED, null, null, null).data()).isEmpty();
@@ -502,7 +528,7 @@ class ReportPostgresIT {
             jdbc.execute("alter table audit_outbox drop constraint test_fail_report_audit");
         }
         assertThat(jdbc.queryForObject("select count(*) from incidents", Integer.class)).isOne();
-        assertThat(service.mine(owner.user().id(), 0, 1, 20).pagination().totalItems()).isEqualTo(1);
+        assertThat(service.mine(owner.user().id(), 0, null, 20).data()).hasSize(1);
         assertThat(service.get(owner.user().id(), 0, report.reportId()).version()).isZero();
         assertThat(reportActions(report.reportId())).containsExactly("REPORT_CREATED");
     }
@@ -579,7 +605,7 @@ class ReportPostgresIT {
     @Test
     void schemaRecordsAllMigrationsAndIndexesFinalStructures() {
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4");
+                String.class)).containsExactlyElementsOf(PostgisDePruebas.MIGRACIONES);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' "
                 + "and table_type='BASE TABLE' and table_name not in ('flyway_schema_history','spatial_ref_sys')",
                 Integer.class)).isEqualTo(23);
@@ -714,5 +740,113 @@ class ReportPostgresIT {
 
     private long count(String table, String column, UUID id) {
         return jdbc.queryForObject("select count(*) from " + table + " where " + column + "=?", Long.class, id);
+    }
+
+    @Test
+    void datePredicatesRoundInwardsAndTotalsMatch() throws Exception {
+        var admin = account("ADMIN");
+        Instant at = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        when(clock.instant()).thenReturn(at);
+        create(admin);
+        when(clock.instant()).thenReturn(at.plusNanos(1_000));
+        create(admin);
+        for (String endpoint : List.of(URL, "/api/v1/incidents")) {
+            for (int[] range : List.of(new int[] {0, 0, 1}, new int[] {1, 500, 0}, new int[] {1, 1_000, 1},
+                    new int[] {-1, 999, 1}, new int[] {-1_000, -1, 0}, new int[] {-999, 1_000, 2})) {
+                var from = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME
+                        .format(at.plusNanos(range[0]).atOffset(ZoneOffset.ofHours(2)));
+                mvc.perform(get(endpoint).header("Authorization", bearer(admin)).param("createdFrom", from)
+                        .param("createdTo", at.plusNanos(range[1]).toString()))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(range[2]))
+                        .andExpect(jsonPath("$.pagination.totalItems").value(range[2]));
+            }
+            mvc.perform(get(endpoint).header("Authorization", bearer(admin)).param("createdFrom", at.plusNanos(2).toString())
+                    .param("createdTo", at.plusNanos(1).toString())).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        }
+    }
+
+    @Test
+    void validatesScalarsBeforeDefaultsAndCanonicalUuidsBeforeLookup() throws Exception {
+        var admin = account("ADMIN");
+        var report = create(admin);
+        for (String route : List.of(URL, URL + "/mine", "/api/v1/incidents", "/api/v1/categories",
+                "/api/v1/departments", "/api/v1/users", "/api/v1/staff-invitations")) {
+            for (String query : List.of("pageSize=1&pageSize=1", "pageSize=3&pageSize=2", "pageSize=", "unknown=true",
+                    "pageSize=0", "pageSize=101", "page=2147483647&pageSize=100")) {
+                mvc.perform(get(route + "?" + query).header("Authorization", bearer(admin)))
+                        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+            }
+            mvc.perform(get(route).param("pageSize", "   ").header("Authorization", bearer(admin)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        }
+        for (String path : List.of(URL + "/1-1-1-1-1", URL + "/" + report.reportId() + "/attachments/1-1-1-1-1",
+                URL + "?incidentId=1-1-1-1-1", "/api/v1/staff-invitations?departmentId=1-1-1-1-1",
+                "/api/v1/categories?active=yes", "/api/v1/users?active=1", "/api/v1/users?active=true&active=false")) {
+            mvc.perform(get(path).header("Authorization", bearer(admin))).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        }
+        mvc.perform(get(URL + "/" + report.reportId().toString().toUpperCase(java.util.Locale.ROOT))
+                .header("Authorization", bearer(admin))).andExpect(status().isOk());
+        mvc.perform(get(URL + "/" + UUID.randomUUID()).header("Authorization", bearer(admin))).andExpect(status().isNotFound());
+        mvc.perform(get(URL + "/1-1-1-1-1").header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/incidents?sort=priority,desc").header("Authorization", bearer(admin)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void reportSummariesDoNotLoadTheParentOrItsCountersAndKeepPriorityPrivate() throws Exception {
+        var admin = account("ADMIN");
+        var first = create(admin);
+        UUID category = jdbc.queryForObject("insert into categories(name,description) values(?,?) returning id",
+                UUID.class, "Categoría " + UUID.randomUUID(), "Descripción pública");
+        jdbc.update("update incidents set category_id=?, priority='HIGH' where id=?", category, first.incidentId());
+        var personal = PageStatements.collect(() -> {
+            var rows = service.mine(admin.user().id(), 0, null, 2);
+            assertThat(rows.data()).singleElement().satisfies(row -> {
+                assertThat(row.category().id()).isEqualTo(category);
+                assertThat(row.priority()).isNull();
+                assertThat(row.location().coordinates().latitude()).isEqualTo(36.7);
+            });
+        }).stream().filter(sql -> sql.contains(" from reports ")).toList();
+        assertThat(personal).singleElement().satisfies(sql -> {
+            assertThat(sql).contains("left join categories", "order by", "fetch first").doesNotContain("count(",
+                    "assigned_department_id", "reporter_user_id,");
+            // Solo la descripción pública de categoría, nunca la de 5.000 caracteres del reporte.
+            assertThat(sql.split("\\.description", -1)).hasSize(2);
+        });
+        var rows = service.list(admin.user().id(), 0, 1, 1, null, null, null, null);
+        assertThat(rows.data().getFirst().priority().name()).isEqualTo("HIGH");
+        assertThat(rows.pagination().totalItems()).isOne();
+        assertThat(service.members(admin.user().id(), 0, first.incidentId(), 1, 1, null).data())
+                .containsExactlyElementsOf(rows.data());
+        jdbc.update("update reports set status='VALIDATED' where id=?", first.reportId());
+        mvc.perform(get(URL + "/mine").header("Authorization", bearer(admin))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].priority").value("HIGH"))
+                .andExpect(jsonPath("$.data[0].category.description").value("Descripción pública"))
+                .andExpect(jsonPath("$.data[0].description").doesNotExist());
+    }
+
+    @Test
+    void cursorSurvivesRemovedAnchorWithoutRepeatingNewerReports() {
+        var user = account(null);
+        UUID actor = user.user().id();
+        for (int n = 0; n < 5; n++) create(user);
+        var ordered = jdbc.queryForList("select id from reports where reporter_user_id=? order by created_at desc,id desc",
+                UUID.class, actor);
+        var page = service.mine(actor, 0, null, 2);
+        assertThat(page.data()).extracting(row -> row.reportId()).containsExactlyElementsOf(ordered.subList(0, 2));
+        jdbc.update("delete from reports where id=?", ordered.get(1));
+        Instant later = clock.instant().plusSeconds(10);
+        when(clock.instant()).thenReturn(later);
+        create(user);
+        var second = service.mine(actor, 0, page.pagination().nextCursor(), 2);
+        assertThat(second.data()).extracting(row -> row.reportId()).containsExactlyElementsOf(ordered.subList(2, 4));
+        var last = service.mine(actor, 0, second.pagination().nextCursor(), 2);
+        assertThat(last.data()).extracting(row -> row.reportId()).containsExactly(ordered.getLast());
+        assertThat(last.pagination().nextCursor()).isNull();
+        jdbc.update("update users set token_version=token_version+1 where id=?", actor);
+        assertThatThrownBy(() -> service.mine(actor, 0, page.pagination().nextCursor(), 2))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status().value()).isEqualTo(401));
     }
 }

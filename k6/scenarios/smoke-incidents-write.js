@@ -2,7 +2,7 @@ import exec from "k6/execution";
 import { group, sleep } from "k6";
 import { actor } from "../lib/auth.js";
 import { isUuid, number, requireFlag, uuid } from "../lib/config.js";
-import { catalog, historyItem, reportDetail, pageOf, strongEtag } from "../lib/checks.js";
+import { category, historyItem, reportDetail, cursorPage, strongEtag } from "../lib/checks.js";
 import { header, request } from "../lib/http.js";
 import { optionsFor } from "../lib/metrics.js";
 import { preflight } from "../lib/reads.js";
@@ -33,7 +33,7 @@ export function setup() {
       `/categories/${categoryId}`,
       "/categories/{categoryId}",
       "category_fixture",
-      (data) => catalog([data]) && data.id === categoryId && data.active === true,
+      (data) => category(data) && data.id === categoryId && data.active === true,
       { traffic: "preflight" }
     ).ok
   ) {
@@ -121,10 +121,13 @@ export default function () {
     );
     // Un GET válido aún puede no contener los dos hechos. No repetir POST ni PATCH.
     for (let attempt = 0; attempt < 30; attempt++) {
-      const history = required(request(identity, "GET", path + "/history?page=1&pageSize=20",
+      const history = required(request(identity, "GET", path + "/history?pageSize=20",
         "/reports/{reportId}/history", "history",
-        data => pageOf(data, 1, 20, item => historyItem(item, identity.subject))), "Historial no disponible.");
-      if (["CREATED", "UPDATED"].every(type => history.data.data.some(item => item.eventType === type))) return;
+        data => cursorPage(data, 20, item => historyItem(item, identity.subject))), "Historial no disponible.");
+      const items = history.data.data;
+      if (items.length === 2 && items[0].id !== items[1].id && history.data.pagination.nextCursor === null &&
+          ["CREATED", "UPDATED"].every((type, i) => items.some(item =>
+            item.eventType === type && item.details.version === String(i) && item.actor?.id === identity.subject))) return;
       sleep(1);
     }
     exec.test.abort("Historial sin los eventos esperados en el plazo de entrega.");

@@ -1,5 +1,18 @@
 package es.grupo18.urbanpulse.invitations.integration;
 
+import static es.grupo18.urbanpulse.support.PostgresAssertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -13,11 +26,14 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
-
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -27,20 +43,16 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -69,24 +81,14 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.mail.EmailMessage;
 import es.grupo18.urbanpulse.shared.mail.EmailSender;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
+import es.grupo18.urbanpulse.support.BeforePageCount;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource(locations = "classpath:application-test.properties", properties = BeforePageCount.PROPERTY)
 @Testcontainers
+@DirtiesContext
 @ExtendWith(OutputCaptureExtension.class)
 class StaffInvitationPostgresIT {
     @Container
@@ -173,7 +175,7 @@ class StaffInvitationPostgresIT {
         admin = fixture("admin@example.org", true, true);
         citizen = fixture("person@example.org", true, false);
         department = departmentService
-                .create(new CreateDepartmentRequest("Movilidad <urbana>", "MOV", "Fixture aislado", true)).id();
+                .create(admin, 0, new CreateDepartmentRequest("Movilidad <urbana>", "MOV", "Fixture aislado", true)).id();
         messages.clear();
         doAnswer(invocation -> {
             EmailMessage message = invocation.getArgument(0);
@@ -272,7 +274,7 @@ class StaffInvitationPostgresIT {
         service.redeem(citizen, 0, code());
         issue(RoleCode.TECHNICIAN);
         service.redeem(citizen, 0, code());
-        department = departmentService.create(new CreateDepartmentRequest("Otra unidad", "OTRA", null, true)).id();
+        department = departmentService.create(admin, 0, new CreateDepartmentRequest("Otra unidad", "OTRA", null, true)).id();
         issue(RoleCode.TECHNICIAN);
         service.redeem(citizen, 0, code());
         assertThat(memberships.count()).isEqualTo(2);
@@ -289,7 +291,7 @@ class StaffInvitationPostgresIT {
                 new DepartmentInvitationRequest("person@example.org", RoleCode.TECHNICIAN, UUID.randomUUID())));
         var dto = issue(RoleCode.TECHNICIAN);
         String secret = code();
-        departmentService.patch(department, new PatchDepartmentRequest(null, null, null, false));
+        departmentService.patch(admin, 0, department, new PatchDepartmentRequest(null, null, null, false));
         fails(422, "INVALID_DEPARTMENT", () -> issue(RoleCode.TECHNICIAN));
         fails(422, "INVALID_DEPARTMENT", () -> service.redeem(citizen, 0, secret));
         assertThat(service.get(admin, 0, dto.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
@@ -302,13 +304,13 @@ class StaffInvitationPostgresIT {
         service.redeem(citizen, 0, code());
         var pending = issue(RoleCode.DEPARTMENT_COORDINATOR);
         String secret = code();
-        departmentService.patch(department, new PatchDepartmentRequest("Movilidad municipal", "MUNIC", null, false));
+        departmentService.patch(admin, 0, department, new PatchDepartmentRequest("Movilidad municipal", "MUNIC", null, false));
         assertThat(memberships.count()).isEqualTo(1);
         assertThat(memberships.findAll().getFirst().getLeftAt()).isNull();
         assertThat(service.get(admin, 0, redeemed.id()).status()).isEqualTo(InvitationStatus.REDEEMED);
         fails(422, "INVALID_DEPARTMENT", () -> service.redeem(citizen, 0, secret));
         assertThat(service.get(admin, 0, pending.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
-        departmentService.patch(department, new PatchDepartmentRequest(null, null, null, true));
+        departmentService.patch(admin, 0, department, new PatchDepartmentRequest(null, null, null, true));
         service.redeem(citizen, 0, secret);
         assertThat(memberships.count()).isEqualTo(2);
         assertThat(departmentService.findById(department).code()).isEqualTo("MUNIC");
@@ -323,7 +325,7 @@ class StaffInvitationPostgresIT {
         CountDownLatch release = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<?> patch = executor.submit(() -> new TransactionTemplate(manager).executeWithoutResult(tx -> {
-                departmentService.patch(department, new PatchDepartmentRequest(null, null, null, false));
+                departmentService.patch(admin, 0, department, new PatchDepartmentRequest(null, null, null, false));
                 locked.complete(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
                 await(release);
             }));
@@ -543,21 +545,22 @@ class StaffInvitationPostgresIT {
     void redemptionWaitingForPasswordChangeRevalidatesVersionAfterLock() throws Exception {
         var dto = issue(RoleCode.OPERATOR);
         String secret = code();
+        var blocker = new java.util.concurrent.atomic.AtomicInteger();
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<?> password = executor.submit(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
-                var user = users.findForPasswordChange(citizen).orElseThrow();
+                var user = users.findForUpdate(citizen).orElseThrow();
                 user.changePassword("y".repeat(60));
                 users.flush();
+                blocker.set(pid(jdbc));
                 locked.countDown();
                 await(release);
             }));
             assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
             Future<?> redemption = executor.submit(() -> service.redeem(citizen, 0, secret));
             try {
-                assertThatThrownBy(() -> redemption.get(200, TimeUnit.MILLISECONDS))
-                        .isInstanceOf(TimeoutException.class);
+                awaitBlocked(jdbc, blocker.get(), redemption);
             } finally {
                 release.countDown();
             }
@@ -634,8 +637,13 @@ class StaffInvitationPostgresIT {
         now = a.expiresAt();
         assertThat(service.list(admin, 0, new InvitationQuery(InvitationStatus.EXPIRED, null, null, null, 1, 20))
                 .pagination().totalItems()).isEqualTo(2);
-        fails(422, "VALIDATION_ERROR",
-                () -> service.list(admin, 0, new InvitationQuery(null, null, null, null, Integer.MAX_VALUE, 100)));
+        for (var invalid : List.of(
+                new InvitationQuery(null, null, null, null, Integer.MAX_VALUE, 100),
+                new InvitationQuery(null, null, null, null, 0, 20),
+                new InvitationQuery(null, null, null, null, 1, 101),
+                new InvitationQuery(null, "email-invalido", null, null, 1, 10))) {
+            fails(400, "INVALID_PARAMETER", () -> service.list(admin, 0, invalid));
+        }
     }
 
     @Test
@@ -694,7 +702,7 @@ class StaffInvitationPostgresIT {
         assertThatThrownBy(() -> jdbc.update("delete from users where id=?", admin))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4");
+                String.class)).containsExactlyElementsOf(PostgisDePruebas.MIGRACIONES);
     }
 
     @Test
@@ -712,5 +720,99 @@ class StaffInvitationPostgresIT {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("ADMIN"));
         mvc.perform(get("/api/v1/staff-invitations").header("Authorization", bearer)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.pagination.totalItems").value(1));
+    }
+
+    @Test
+    void pageIsReadOnlyAndSeesTheSameSnapshotDuringConcurrentRevocationByTheSameAdministrator() {
+        var created = issue(RoleCode.TECHNICIAN);
+        var filter = new InvitationQuery(InvitationStatus.ACTIVE, null, null, null, 1, 1);
+        var writer = new TransactionTemplate(manager);
+        writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        var first = BeforePageCount.during(() -> service.list(admin, 0, filter), () -> {
+            assertThat(TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();
+            writer.executeWithoutResult(tx -> {
+                jdbc.execute("set local lock_timeout='2s'");
+                service.revoke(admin, 0, created.id());
+            });
+        });
+        assertThat(first.pagination().totalItems()).isOne();
+        assertThat(first.data()).containsExactly(created);
+        assertThat(service.list(admin, 0, filter).pagination().totalItems()).isZero();
+        assertThat(service.get(admin, 0, created.id()).status()).isEqualTo(InvitationStatus.REVOKED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RoleCode.class, names = { "OPERATOR", "TECHNICIAN" })
+    void clockBeforeIssueShowsPendingButCannotGrantOrRevokeAndUsesPostgresPrecision(RoleCode role) {
+        Instant start = now.plusSeconds(5);
+        now = start.plusNanos(999);
+        var invitation = issue(role);
+        var secret = code();
+        assertThat(invitation.createdAt()).isEqualTo(start);
+        assertThat(invitation.expiresAt()).isEqualTo(start.plus(Duration.ofDays(7)));
+        now = start.minusNanos(1);
+        assertThat(service.get(admin, 0, invitation.id())).isEqualTo(invitation);
+        var pending = new InvitationQuery(InvitationStatus.ACTIVE, null, null, null, 1, 20);
+        assertThat(service.list(admin, 0, pending).data()).containsExactly(invitation);
+        fails(422, "INVALID_INVITATION_CODE", () -> service.redeem(citizen, 0, secret));
+        fails(409, "INVITATION_NOT_ACTIVE", () -> service.revoke(admin, 0, invitation.id()));
+        assertNoGrant();
+        now = start;
+        var accepted = service.redeem(citizen, 0, secret);
+        assertThat(accepted.redeemedAt()).isEqualTo(start);
+        assertThat(service.get(admin, 0, invitation.id()).redeemedAt()).isEqualTo(start);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from audit_outbox where payload::jsonb->>'resourceId'=? and occurred_at=?
+                    and (payload::jsonb->>'occurredAt')::timestamptz=occurred_at
+                """, Integer.class, invitation.id().toString(), Timestamp.from(start))).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RoleCode.class, names = { "OPERATOR", "TECHNICIAN" })
+    void expiryIsExclusiveForUseAndAdministrativeState(RoleCode role) {
+        var invitation = issue(role);
+        String secret = code();
+        now = invitation.expiresAt();
+        assertThat(service.get(admin, 0, invitation.id()).status()).isEqualTo(InvitationStatus.EXPIRED);
+        fails(409, "INVITATION_NOT_ACTIVE", () -> service.revoke(admin, 0, invitation.id()));
+        fails(422, "INVALID_INVITATION_CODE", () -> service.redeem(citizen, 0, secret));
+        assertNoGrant();
+        now = invitation.expiresAt().minusNanos(1);
+        assertThat(service.redeem(citizen, 0, secret).redeemedAt()).isEqualTo(invitation.expiresAt().minusNanos(1000));
+    }
+
+    private void assertNoGrant() {
+        assertThat(invitationEvents()).isOne();
+        assertThat(memberships.count()).isZero();
+        assertThat(users.findByEmail("person@example.org").orElseThrow().globalRoles()).containsExactly(RoleCode.CITIZEN);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from audit_outbox where payload::jsonb->>'action'
+                    in ('USER_ROLE_GRANTED','DEPARTMENT_MEMBERSHIP_STARTED')
+                """, Integer.class)).isZero();
+    }
+
+    @Test
+    void lastEndCannotAdvanceTheGrantBeyondTheExclusiveDeadline() {
+        var invitation = issue(RoleCode.TECHNICIAN);
+        var secret = code();
+        var lastValid = invitation.expiresAt().minusNanos(1000);
+        jdbc.update("""
+                insert into department_memberships(id,user_id,department_id,role_code,joined_at,left_at)
+                values(uuidv7(),?,?,'TECHNICIAN',?,?)
+                """, citizen, department, Timestamp.from(now), Timestamp.from(lastValid));
+        fails(422, "INVALID_INVITATION_CODE", () -> service.redeem(citizen, 0, secret));
+        assertThat(invitationEvents()).isOne();
+        assertThat(service.get(admin, 0, invitation.id()).status()).isEqualTo(InvitationStatus.ACTIVE);
+        assertThat(memberships.count()).isOne();
+        jdbc.update("update department_memberships set left_at=? where user_id=?",
+                Timestamp.from(lastValid.minusNanos(1000)), citizen);
+        var granted = service.redeem(citizen, 0, secret);
+        assertThat(granted.redeemedAt()).isEqualTo(lastValid);
+        assertThat(memberships.count()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from department_memberships m join audit_outbox o
+                on o.payload::jsonb->>'resourceId'=m.id::text and o.occurred_at=m.joined_at
+                where m.left_at is null and m.joined_at=? and o.payload::jsonb->>'actorUserId'=?
+                """, Integer.class, Timestamp.from(lastValid), citizen.toString())).isOne();
     }
 }

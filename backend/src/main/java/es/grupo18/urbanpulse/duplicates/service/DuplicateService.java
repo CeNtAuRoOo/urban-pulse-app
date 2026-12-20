@@ -9,12 +9,12 @@ import jakarta.persistence.EntityManager;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import es.grupo18.urbanpulse.audit.outbox.CatalogChanges;
 import es.grupo18.urbanpulse.categories.model.Category;
 import es.grupo18.urbanpulse.categories.repository.CategoryRepository;
 import es.grupo18.urbanpulse.duplicates.dto.DuplicateCandidateDTO;
@@ -30,6 +30,7 @@ import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.repository.ReportRepository;
 import es.grupo18.urbanpulse.reports.service.ReportService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.error.DatabaseFailure;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
 /** Consulta explicable y confirmación humana sobre el vínculo efectivo del reporte. */
@@ -56,14 +57,16 @@ public class DuplicateService {
      * @return hasta veinte incidencias únicas por puntuación y UUID
      * @throws ApiException si el origen perdió elegibilidad, falta competencia o expira el plazo de consulta
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
     public List<DuplicateCandidateDTO> candidates(UUID actor, long token, UUID id) {
-        authorize(actor, token, false);
-        Report report = reports.findById(id).orElseThrow(DuplicateService::missing);
-        eligibleSource(report, report.getIncident());
         try {
+            authorize(actor, token, false);
+            Report report = reports.findById(id).orElseThrow(DuplicateService::missing);
+            eligibleSource(report, report.getIncident());
             return candidates.find(id);
-        } catch (QueryTimeoutException e) {
+        } catch (RuntimeException failure) {
+            if (DatabaseFailure.classify(failure) != DatabaseFailure.TIMEOUT)
+                throw failure;
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "DUPLICATE_QUERY_TIMEOUT",
                     "Consulta temporalmente no disponible.");
         }
@@ -139,18 +142,14 @@ public class DuplicateService {
             incidents.delete(source);
         entities.flush();
         entities.refresh(target);
-        recorder.record("REPORT_REASSOCIATED","REPORT",id,actor,id,targetId,at,java.util.Map.of(
-                "originIncidentId",original.toString(),"destinationIncidentId",targetId.toString(),
-                "version",Long.toString(report.getVersion())));
-        if (archived) recorder.record("INCIDENT_ARCHIVED","INCIDENT",original,actor,null,original,at,
-                java.util.Map.of("destinationIncidentId",targetId.toString(),"version",Long.toString(source.getVersion())));
-        if (needsCategory) {
-            var classification = new java.util.HashMap<String,String>();
-            classification.put("version",Long.toString(target.getVersion()));
-            classification.put("categoryId",target.getCategory().getId().toString());
-            if (current != null) classification.put("previousCategoryId",current.getId().toString());
-            recorder.record("INCIDENT_CLASSIFIED","INCIDENT",targetId,actor,null,targetId,at,classification);
-        }
+        recorder.record("REPORT_REASSOCIATED", "REPORT", id, actor, id, targetId, at,
+                java.util.Map.of("originIncidentId", original.toString(), "destinationIncidentId", targetId.toString(),
+                        "version", Long.toString(report.getVersion())));
+        if (archived)
+            recorder.record("INCIDENT_ARCHIVED", "INCIDENT", original, actor, null, original, at, java.util.Map
+                    .of("destinationIncidentId", targetId.toString(), "version", Long.toString(source.getVersion())));
+        CatalogChanges.classification(recorder, targetId, target.getVersion(), current == null ? null : current.getId(),
+                target.getCategory() == null ? null : target.getCategory().getId(), actor, at);
         return reportService.get(actor, token, id);
     }
 

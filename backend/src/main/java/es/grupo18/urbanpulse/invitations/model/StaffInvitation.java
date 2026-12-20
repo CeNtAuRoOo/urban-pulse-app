@@ -154,14 +154,17 @@ public class StaffInvitation {
     }
 
     /**
-     * Comprueba que la invitación esté activa en el instante indicado y que dicho instante no sea anterior a su
-     * creación.
+     * El estado administrativo ACTIVE también incluye una emisión pendiente si el reloj ha retrocedido.
      *
-     * @param now instante en el que se comprueba el estado
-     * @throws IllegalStateException si la invitación no está activa o el instante es anterior a su creación
+     * @param now hora efectiva una vez adquiridos los bloqueos
+     * @return true solo si no se ha consumido ni revocado y se cumple [createdAt, expiresAt)
      */
+    public boolean usableAt(Instant now) {
+        return !now.isBefore(createdAt) && statusAt(now) == InvitationStatus.ACTIVE;
+    }
+
     private void requireActive(Instant now) {
-        if (now.isBefore(createdAt) || statusAt(now) != InvitationStatus.ACTIVE) {
+        if (!usableAt(now)) {
             throw new IllegalStateException("La invitación no está activa.");
         }
     }

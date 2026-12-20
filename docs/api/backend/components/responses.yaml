@@ -1,0 +1,123 @@
+BadRequest:
+  description: >-
+    JSON ilegible (INVALID_JSON), ruta o parámetros de consulta no admitidos (INVALID_PARAMETER) o estructura multipart incorrecta.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+Unauthorized:
+  description: JWT ausente/inválido/caducado/revocado, cuenta inactiva o credenciales de login incorrectas; nunca se revela si existe un correo.
+  headers:
+    WWW-Authenticate:
+      description: Reto de autenticación Bearer.
+      schema: { type: string, example: Bearer }
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+Forbidden:
+  description: Permisos insuficientes o recurso no accesible. En rutas protegidas del negocio, el código EMAIL_NOT_VERIFIED indica cuenta no verificada.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+NotFound:
+  description: Recurso inexistente o no visible para este usuario.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+Conflict:
+  description: Regla de negocio, conflicto de estado, dato duplicado o concurrencia.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+PreconditionRequired:
+  description: If-Match obligatorio ausente (IF_MATCH_REQUIRED); se comprueba después del acceso al recurso.
+  content:
+    application/problem+json:
+      schema:
+        $ref: './schemas/comunes.yaml#/ProblemDetail'
+PreconditionFailed:
+  description: Versión obsoleta o conflicto optimista detectado durante el flush (REPORT_VERSION_MISMATCH). La modificación y su auditoría se revierten.
+  content:
+    application/problem+json:
+      schema:
+        $ref: './schemas/comunes.yaml#/ProblemDetail'
+Gone:
+  description: La cuenta pendiente de verificar ha superado sus 24 horas de vigencia (VERIFICATION_ACCOUNT_EXPIRED).
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+ValidationError:
+  description: JSON interpretable pero con datos que incumplen reglas de validación, como Bean Validation, o código de verificación inexistente, incorrecto o caducado (INVALID_VERIFICATION_CODE).
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+TooManyRequests:
+  description: Se ha superado el límite de solicitudes, determinado en esta primera etapa por la instancia del backend. Aplicado al registro, login, confirmación, reenvío y canje de invitaciones según buckets separados; el cambio de contraseña solo limita el tamaño de cuerpo.
+  headers:
+    Retry-After:
+      description: Segundos que deben transcurrir antes del siguiente intento.
+      schema:
+        type: integer
+        minimum: 1
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+InternalError:
+  description: Error inesperado del servidor.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+ServiceUnavailable:
+  description: >-
+    Dependencia no disponible, recursos agotados o plazo de acceso a la base excedido. No identifica un JWT inválido ni envía un reto Bearer.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+PayloadTooLarge:
+  description: >-
+    PAYLOAD_TOO_LARGE al superar 64 KiB (65536 bytes) de cuerpo JSON, incluso con transferencia sin longitud conocida.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+
+IdentityPayloadTooLarge:
+  description: >-
+    PAYLOAD_TOO_LARGE al superar 16 KiB (16384 bytes) antes de deserializar el cuerpo de identidad o invitación.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+
+PhotoTooLarge:
+  description: >-
+    ATTACHMENT_TOO_LARGE. Máximo 10 MiB (10485760 bytes) por fotografía y 11 MiB (11534336 bytes) de multipart incluidos límites y cabeceras de las partes.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+
+NotAcceptable:
+  description: >-
+    El valor de Accept excluye todas las representaciones disponibles. Las escrituras con representación se rechazan antes de modificar el dominio.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"
+
+UnsupportedMediaType:
+  description: >-
+    Content-Type incompatible con el cuerpo que admite la operación. El problema conserva las cabeceras negociadas por el servidor.
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/comunes.yaml#/ProblemDetail"

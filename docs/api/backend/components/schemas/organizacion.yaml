@@ -1,0 +1,128 @@
+Team:
+  type: object
+  additionalProperties: false
+  required: [id, departmentId, name, code, active, createdAt, updatedAt, version, eligible]
+  properties:
+    id: { type: string, format: uuid }
+    departmentId: { type: string, format: uuid }
+    name: { type: string, minLength: 2, maxLength: 120 }
+    code: { type: string, pattern: "^[A-Z0-9_-]{2,20}$" }
+    description: { type: string, maxLength: 500, nullable: true }
+    active: { type: boolean }
+    createdAt: { type: string, format: date-time }
+    updatedAt: { type: string, format: date-time }
+    version: { type: integer, format: int64, minimum: 0 }
+    eligible: { type: boolean }
+
+TeamMembership:
+  type: object
+  additionalProperties: false
+  required: [id, departmentId, teamId, departmentMembershipId, userId, displayName, roleCode, joinedAt, active, eligible]
+  properties:
+    id: { type: string, format: uuid }
+    departmentId: { type: string, format: uuid }
+    teamId: { type: string, format: uuid }
+    departmentMembershipId: { type: string, format: uuid }
+    userId: { type: string, format: uuid }
+    displayName: { type: string }
+    roleCode: { type: string }
+    joinedAt: { type: string, format: date-time }
+    leftAt: { type: string, format: date-time, nullable: true }
+    active: { type: boolean }
+    eligible: { type: boolean }
+
+TechnicianDTO:
+  type: object
+  additionalProperties: false
+  required: [id, departmentId, userId, displayName, roleCode, joinedAt, active, eligible]
+  properties:
+    id: { type: string, format: uuid }
+    departmentId: { type: string, format: uuid }
+    userId: { type: string, format: uuid }
+    displayName: { type: string }
+    roleCode: { type: string }
+    joinedAt: { type: string, format: date-time }
+    leftAt: { type: string, format: date-time, nullable: true }
+    active: { type: boolean }
+    eligible: { type: boolean }
+
+EndedMembershipDTO:
+  type: object
+  additionalProperties: false
+  required: [id, departmentId, userId, roleCode, joinedAt, leftAt, endedBy]
+  properties:
+    id: { type: string, format: uuid }
+    departmentId: { type: string, format: uuid }
+    userId: { type: string, format: uuid }
+    roleCode: { type: string }
+    joinedAt: { type: string, format: date-time }
+    leftAt: { type: string, format: date-time }
+    endedBy: { type: string, format: uuid }
+
+EditTeamRequest:
+  type: object
+  additionalProperties: false
+  required: [expectedVersion]
+  minProperties: 2
+  description: Omitir conserva cada atributo. Un atributo de catálogo con null explícito da 400. La ausencia de una versión válida o de atributos para editar da 422.
+  properties:
+    expectedVersion: { type: integer, format: int64, minimum: 0 }
+    name:
+      type: string
+      x-normalized-minLength: 2
+      x-normalized-maxLength: 120
+      description: Nombre no blanco tras recortar U+0001 a U+0020 en los extremos.
+    code:
+      type: string
+      x-normalized-minLength: 2
+      x-normalized-maxLength: 20
+      pattern: '^[\u0001-\u0020]*[A-Za-z0-9_-]{2,20}[\u0001-\u0020]*$'
+      description: Se recortan los mismos extremos y se persiste en mayúsculas.
+    description: { type: string, maxLength: 500 }
+    active: { type: boolean }
+
+JoinRequest:
+  type: object
+  additionalProperties: false
+  required: [departmentMembershipId]
+  properties:
+    departmentMembershipId: { type: string, format: uuid }
+
+TeamPage:
+  type: object
+  additionalProperties: false
+  required: [data, pagination]
+  properties:
+    data:
+      type: array
+      maxItems: 100
+      items:
+        $ref: "#/Team"
+    pagination:
+      $ref: "./comunes.yaml#/PageMetadata"
+
+TechnicianDTOPage:
+  type: object
+  additionalProperties: false
+  required: [data, pagination]
+  properties:
+    data:
+      type: array
+      maxItems: 100
+      items:
+        $ref: "#/TechnicianDTO"
+    pagination:
+      $ref: "./comunes.yaml#/PageMetadata"
+
+TeamMembershipPage:
+  type: object
+  additionalProperties: false
+  required: [data, pagination]
+  properties:
+    data:
+      type: array
+      maxItems: 100
+      items:
+        $ref: "#/TeamMembership"
+    pagination:
+      $ref: "./comunes.yaml#/PageMetadata"

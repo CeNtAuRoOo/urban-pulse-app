@@ -1,22 +1,22 @@
 package es.grupo18.urbanpulse.identity.dto;
 
 import java.time.Instant;
+import java.util.UUID;
 
 import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.organization.dto.DepartmentResponse;
 import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
 
 /**
- * Representa una pertenencia departamental incluida en la respuesta de un usuario. Expone los datos del departamento,
- * el rol desempeñado y las fechas que permiten distinguir las adscripciones activas de las que forman parte del
- * historial.
+ * Episodio de pertenencia. Un reingreso crea otro identificador, aunque coincidan usuario, rol y unidad.
  *
+ * @param id identificador del episodio, usado para finalizar esta pertenencia
  * @param department departamento al que corresponde la pertenencia
  * @param role       código del rol departamental
  * @param joinedAt   fecha y hora de inicio de la pertenencia
  * @param leftAt     fecha y hora de finalización, o null si continúa activa
  */
-public record DepartmentMembershipDTO(DepartmentResponse department, RoleCode role, Instant joinedAt, Instant leftAt) {
+public record DepartmentMembershipDTO(UUID id, DepartmentResponse department, RoleCode role, Instant joinedAt, Instant leftAt) {
 
     /**
      * Construye el DTO a partir de una entidad de pertenencia departamental. Selecciona únicamente los datos del
@@ -27,7 +27,7 @@ public record DepartmentMembershipDTO(DepartmentResponse department, RoleCode ro
      */
     public static DepartmentMembershipDTO from(DepartmentMembership membership) {
         var department = membership.getDepartment();
-        return new DepartmentMembershipDTO(
+        return new DepartmentMembershipDTO(membership.getId(),
                 new DepartmentResponse(department.getId(), department.getName(), department.getCode(),
                         department.getDescription(), department.isActive()),
                 membership.getRole().getCode(), membership.getJoinedAt(), membership.getLeftAt());

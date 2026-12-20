@@ -5,9 +5,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
-
-import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,8 +13,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -33,7 +28,6 @@ import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
 /** Mantiene los bytes en el almacén y confirma su referencia bajo el bloqueo del expediente. */
 @Service
-@Slf4j
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 public class WorkEvidenceService {
     private final JdbcClient sql;
@@ -111,63 +105,21 @@ public class WorkEvidenceService {
                 && !declared.equalsIgnoreCase(photo.type().getMimeType()))
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_IMAGE", "El tipo declarado no coincide.");
         String key = "work/" + UUID.randomUUID();
-        try {
-            storage.upload(key, photo.bytes(), photo.type().getMimeType());
-        } catch (RuntimeException failure) {
-            log.warn("event=WORK_EVIDENCE_PUT_FAILED key={} type={}", key, failure.getClass().getSimpleName());
-            throw unavailable();
-        }
-        // Antes de entrar en el callback todavía no se ha intentado insertar la referencia.
-        var completion = new AtomicInteger(TransactionSynchronization.STATUS_ROLLED_BACK);
-        try {
-            return write.execute(tx -> {
-                completion.set(TransactionSynchronization.STATUS_UNKNOWN);
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCompletion(int status) {
-                        completion.set(status);
-                    }
-                });
-                checkUpload(s, job, true);
-                Instant at = BusinessTime.after(clock.instant(), incidents.latestActorActivity(s.incident(), s.actor()));
-                var evidence = sql
-                        .sql("""
-                                insert into work_evidence(assignment_id,uploaded_by,file_name,content_type,size_bytes,
-                                    storage_key,description,created_at) values(?,?,?,?,?,?,?,?) returning *
-                                """).params(job, s.actor(), photo.filename(), photo.type().getMimeType(),
-                                photo.bytes().length, key, description, Timestamp.from(at))
-                        .query(WorkEvidence.class).single();
-                recorder.record("TECHNICAL_EVIDENCE_CREATED","TECHNICAL_EVIDENCE",evidence.id(),s.actor(),null,s.incident(),at,
-                        java.util.Map.of("assignmentId",job.toString()));
-                return evidence;
-            });
-        } catch (RuntimeException failure) {
-            compensate(key, completion.get(), failure);
-            throw failure;
-        }
-    }
-
-    /** Un commit incierto conserva el objeto incluso si su fila aún no es visible desde otra conexión. */
-    void compensate(String key, int status, RuntimeException original) {
-        if (status == TransactionSynchronization.STATUS_COMMITTED)
-            return;
-        if (status == TransactionSynchronization.STATUS_UNKNOWN) {
-            try {
-                Boolean referenced = read
-                        .execute(tx -> sql.sql("select exists(select from work_evidence where storage_key=?)")
-                                .param(key).query(Boolean.class).single());
-                log.warn("event=WORK_EVIDENCE_COMMIT_UNKNOWN key={} referenced={}", key, referenced);
-            } catch (RuntimeException unavailable) {
-                log.warn("event=WORK_EVIDENCE_COMMIT_UNKNOWN key={} verification=unavailable", key);
-            }
-            return;
-        }
-        try {
-            storage.delete(key);
-        } catch (RuntimeException cleanup) {
-            log.error("event=WORK_EVIDENCE_COMPENSATION_FAILED key={} primaryType={} cleanupType={}", key,
-                    original.getClass().getSimpleName(), cleanup.getClass().getSimpleName());
-        }
+        return PhotoUpload.save(storage, key, photo, write, () -> {
+            checkUpload(s, job, true);
+            Instant at = BusinessTime.after(clock.instant(), incidents.latestActorActivity(s.incident(), s.actor()));
+            var evidence = sql
+                    .sql("""
+                            insert into work_evidence(assignment_id,uploaded_by,file_name,content_type,size_bytes,
+                                storage_key,description,created_at) values(?,?,?,?,?,?,?,?) returning *
+                            """).params(job, s.actor(), photo.filename(), photo.type().getMimeType(),
+                            photo.bytes().length, key, description, Timestamp.from(at))
+                    .query(WorkEvidence.class).single();
+            recorder.record("TECHNICAL_EVIDENCE_CREATED","TECHNICAL_EVIDENCE",evidence.id(),s.actor(),null,s.incident(),at,
+                    java.util.Map.of("assignmentId",job.toString()));
+            return evidence;
+        }, () -> read.execute(tx -> sql.sql("select exists(select from work_evidence where storage_key=?)")
+                .param(key).query(Boolean.class).single()));
     }
 
     /**

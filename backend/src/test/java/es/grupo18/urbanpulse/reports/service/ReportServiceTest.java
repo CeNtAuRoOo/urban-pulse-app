@@ -33,7 +33,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -52,8 +51,8 @@ class ReportServiceTest {
     private final ReportService service = new ReportService(parents, reports, new ReportAccess(reports, parents),
             new IncidentAccess(users, parents), categories,
             Clock.fixed(Instant.parse("2026-11-05T10:00:00Z"), ZoneOffset.UTC), mapper,
-            org.mockito.Mockito.mock(jakarta.persistence.EntityManager.class),
-            audit);
+            org.mockito.Mockito.mock(jakarta.persistence.EntityManager.class), audit,
+            mock(es.grupo18.urbanpulse.shared.pagination.CursorCodec.class));
 
     @BeforeEach
     void activeCitizen() {
@@ -62,7 +61,7 @@ class ReportServiceTest {
         when(actor.isEmailVerified()).thenReturn(true);
         when(actor.globalRoles()).thenReturn(Set.of(RoleCode.CITIZEN));
         when(users.findUserWithRolesById(actorId)).thenReturn(Optional.of(actor));
-        when(users.findForEmailVerification(actorId)).thenReturn(Optional.of(actor));
+        when(users.findForUpdate(actorId)).thenReturn(Optional.of(actor));
     }
 
     @Test

@@ -1,24 +1,27 @@
 
 package es.grupo18.urbanpulse.identity.integration;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -26,13 +29,15 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.identity.repository.UserRepository;
+import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.support.BeforePageCount;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import es.grupo18.urbanpulse.support.PostgresAssertions;
 
 @SpringBootTest
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource(locations = "classpath:application-test.properties", properties = BeforePageCount.PROPERTY)
 @Testcontainers
+@DirtiesContext
 class UserRepositoryPostgresIT {
 
     @Container
@@ -134,7 +139,7 @@ class UserRepositoryPostgresIT {
     void findForPasswordChangeReturnsUserInsideTransaction() {
         UUID id = insertUser("Password", "password@example.org", true, true, 0, Instant.now());
 
-        User result = new TransactionTemplate(manager).execute(status -> users.findForPasswordChange(id).orElseThrow());
+        User result = new TransactionTemplate(manager).execute(status -> users.findForUpdate(id).orElseThrow());
 
         assertThat(result).isNotNull();
         assertThat(result.getId()).isEqualTo(id);
@@ -145,7 +150,7 @@ class UserRepositoryPostgresIT {
         UUID id = insertUser("Verification", "verification@example.org", true, false, 0, Instant.now());
 
         User result = new TransactionTemplate(manager)
-                .execute(status -> users.findForEmailVerification(id).orElseThrow());
+                .execute(status -> users.findForUpdate(id).orElseThrow());
 
         assertThat(result).isNotNull();
         assertThat(result.getId()).isEqualTo(id);
@@ -282,7 +287,7 @@ class UserRepositoryPostgresIT {
             long batchQueries = stats.getPrepareStatementCount();
             System.out.println("USER_PAGE_QUERY_COUNTS lazy=" + lazyQueries + " batch=" + batchQueries);
             assertThat(lazyQueries).isGreaterThan(batchQueries);
-            assertThat(batchQueries).isEqualTo(4);
+            assertThat(batchQueries).isEqualTo(3);
             assertThat(page.pagination().totalItems()).isEqualTo(12);
             assertThat(page.data()).hasSize(10).allSatisfy(
                     dto -> assertThat(dto.roles()).containsExactlyInAnyOrder(RoleCode.CITIZEN, RoleCode.OPERATOR));
@@ -342,14 +347,17 @@ class UserRepositoryPostgresIT {
     }
 
     @Test
-    void profileWaitsForPasswordChangeAndPreservesTokenVersion() throws Exception {
+    void profileWaitsForPasswordChangeAndRejectsTheOldCredential() throws Exception {
         UUID id = insertUser("Perfil", "profile-lock@example.org", true, true, 0, Instant.now());
+        assignRole(id, RoleCode.CITIZEN);
+        var pid = new java.util.concurrent.atomic.AtomicInteger();
         var locked = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
             var password = pool.submit(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
-                var user = users.findForPasswordChange(id).orElseThrow();
+                var user = users.findForUpdate(id).orElseThrow();
                 user.changePassword("z".repeat(60));
+                pid.set(PostgresAssertions.pid(jdbc));
                 locked.countDown();
                 try {
                     if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS))
@@ -360,21 +368,21 @@ class UserRepositoryPostgresIT {
                 }
             }));
             assertThat(locked.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            var profile = pool.submit(() -> service.updateMe(id,
+            var profile = pool.submit(() -> service.updateMe(id, 0,
                     new es.grupo18.urbanpulse.identity.dto.UpdateMyProfileRequest(" Perfil nuevo ")));
             try {
-                org.assertj.core.api.Assertions
-                        .assertThatThrownBy(() -> profile.get(250, java.util.concurrent.TimeUnit.MILLISECONDS))
-                        .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                PostgresAssertions.awaitBlocked(jdbc, pid.get(), profile);
             } finally {
                 release.countDown();
             }
             password.get(20, java.util.concurrent.TimeUnit.SECONDS);
-            assertThat(profile.get(20, java.util.concurrent.TimeUnit.SECONDS).displayName()).isEqualTo("Perfil nuevo");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> profile.get(20, java.util.concurrent.TimeUnit.SECONDS))
+                    .cause().isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status().value()).isEqualTo(401));
         }
         User persisted = users.findById(id).orElseThrow();
         assertThat(persisted.getTokenVersion()).isEqualTo(1);
         assertThat(persisted.getPasswordHash()).isEqualTo("z".repeat(60));
+        assertThat(persisted.getDisplayName()).isEqualTo("Perfil");
     }
 
     @Test
@@ -421,5 +429,81 @@ class UserRepositoryPostgresIT {
         assertThat(users.findAll()).extracting(user -> user.getId()).containsExactlyInAnyOrder(creator, redeemer, revoker);
         assertThat(jdbc.queryForObject("select count(*) from staff_invitations", Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from audit_outbox", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void userPageUsesOneSnapshotEvenIfTheEpisodeEndsBeforeCountingAndFetchingRoles() {
+        var id = insertUser("Técnico", "coherent@example.org", true, true, 0, Instant.now());
+        assignRole(id, RoleCode.CITIZEN);
+        assignRole(id, RoleCode.OPERATOR);
+        assignDepartmentRole(id, RoleCode.TECHNICIAN, true);
+        var writer = new TransactionTemplate(manager);
+        writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        var first = BeforePageCount.during(() -> service.getUsers(1, 1, RoleCode.TECHNICIAN, true),
+                () -> writer.executeWithoutResult(tx -> {
+                    assertThat(jdbc.update("update department_memberships set left_at=now() where user_id=?", id)).isOne();
+                    assertThat(jdbc.update("delete from user_roles where user_id=? and role_code='OPERATOR'", id)).isOne();
+                }));
+        assertThat(first.pagination().totalItems()).isOne();
+        assertThat(first.data().getFirst().id()).isEqualTo(id);
+        assertThat(first.data().getFirst().roles()).contains(RoleCode.OPERATOR);
+        var after = service.getUsers(1, 1, RoleCode.TECHNICIAN, true);
+        assertThat(after.pagination().totalItems()).isZero();
+        assertThat(after.data()).isEmpty();
+        assertThat(service.getMe(id).roles()).doesNotContain(RoleCode.OPERATOR);
+    }
+
+    @Test
+    void accountPayloadDoesNotGrowWithMembershipHistory(
+            @Autowired es.grupo18.urbanpulse.auth.service.AuthService authentication,
+            @Autowired org.springframework.security.crypto.password.PasswordEncoder passwords,
+            @Autowired tools.jackson.databind.json.JsonMapper json) {
+        UUID target = null;
+        for (int i = 0; i < 101; i++) {
+            var id = insertUser("Persona " + i, "size" + i + "@example.org", true, true, 0,
+                    Instant.parse("2026-01-01T00:00:00Z").minusSeconds(i));
+            assignRole(id, RoleCode.CITIZEN);
+            if (i == 0) target = id;
+        }
+        var first = target;
+        jdbc.update("update users set password_hash=? where id=?", passwords.encode("synthetic-login"), first);
+        var login = new es.grupo18.urbanpulse.auth.dto.LoginRequest("size0@example.org", "synthetic-login");
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        var memory = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        var reference = new java.util.HashMap<String, Integer>();
+        var requests = new java.util.LinkedHashMap<String, java.util.function.Supplier<?>>();
+        requests.put("login", () -> authentication.login(login));
+        requests.put("detail", () -> service.getMe(first));
+        requests.put("page1", () -> service.getUsers(1, 1, null, null));
+        requests.put("page100", () -> service.getUsers(1, 100, null, null));
+        try {
+            for (var call : requests.values()) json.writeValueAsBytes(call.get());
+            for (int episodes : new int[] {0, 1, 100}) {
+                if (episodes > 0) {
+                    jdbc.update("""
+                            insert into department_memberships(id,user_id,department_id,role_code,joined_at,left_at)
+                            select uuidv7(),u.id,d.id,'TECHNICIAN',u.created_at + n*interval '1 hour',
+                                   u.created_at + n*interval '1 hour' + interval '30 minutes'
+                            from users u cross join departments d cross join generate_series(?,?) n
+                            """, episodes == 1 ? 1 : 2, episodes);
+                }
+                for (var request : requests.entrySet()) {
+                    stats.clear();
+                    long baseline = memory.getCurrentThreadAllocatedBytes();
+                    Object response = request.getValue().get();
+                    long allocated = memory.getCurrentThreadAllocatedBytes() - baseline;
+                    int bytes = json.writeValueAsBytes(response).length;
+                    System.out.printf("ACCOUNT_SIZE episodes=%d request=%s bytes=%d allocated=%d statements=%d entities=%d%n",
+                            episodes, request.getKey(), bytes, allocated, stats.getPrepareStatementCount(), stats.getEntityLoadCount());
+                    reference.putIfAbsent(request.getKey(), bytes);
+                    assertThat(bytes).as(request.getKey()).isEqualTo(reference.get(request.getKey()));
+                    assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(3);
+                    assertThat(json.writeValueAsString(response)).doesNotContain("departmentMemberships");
+                }
+            }
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
     }
 }

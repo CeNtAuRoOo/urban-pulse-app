@@ -1,0 +1,60 @@
+---
+title: ER06 · Outbox municipal, contrato de evento y registro de auditoría
+config:
+  theme: neutral
+---
+erDiagram
+    %% Son referencias lógicas por UUID. No hay FK ni transacción entre bases.
+    %% Los mensajes históricos v1 no proceden de esta Outbox.
+    audit_outbox |o..o{ AuditMessage : "publica v2 con el mismo UUID"
+    AuditMessage }o..o| audit_events : "deduplicación por id y contenido"
+
+    audit_outbox {
+        uuid id PK "Dominio, UUIDv7"
+        integer schema_version "2"
+        text payload "JSON inmutable, máximo 32768 bytes UTF-8"
+        timestamptz occurred_at
+        timestamptz recorded_at
+        varchar(16) state "PENDING, IN_FLIGHT o PUBLISHED"
+        bigint attempts
+        timestamptz next_attempt_at
+        uuid lease_token "Solo durante la reserva"
+        timestamptz lease_until "Vence con el token"
+        varchar(32) failure_code
+        timestamptz published_at "Confirmación local del envío"
+    }
+    AuditMessage {
+        uuid id "Mensaje AMQP, admite reentregas"
+        integer schemaVersion "El consumidor valida v1 y v2"
+        string source
+        string action
+        string resourceType
+        string resourceId
+        uuid actorUserId "Referencia lógica"
+        uuid reportId
+        uuid incidentId
+        instant occurredAt
+        string requestId "Correlación de la petición"
+        string summary "Solo v1"
+        object details "Datos permitidos por acción"
+    }
+    audit_events {
+        uuid id PK "UUIDv7, registro de solo adición"
+        integer schema_version
+        varchar(80) source
+        varchar(80) action
+        varchar(80) resource_type
+        varchar(128) resource_id
+        uuid actor_user_id
+        uuid report_id
+        uuid incident_id
+        timestamptz occurred_at
+        timestamptz received_at "Asignado por PostgreSQL"
+        varchar(128) request_id
+        varchar(500) summary
+        jsonb details
+    }
+
+    %% El dominio confirma cambio y evento juntos. Una reserva vencida permite otro intento.
+    %% El ACK del broker puede preceder a la ingesta. Otro contenido con el mismo id va a cuarentena.
+    %% La autorización de lectura se delega al dominio. Solo el consumidor inserta en audit_events.

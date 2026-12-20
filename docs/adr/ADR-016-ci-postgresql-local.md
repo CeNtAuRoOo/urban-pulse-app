@@ -24,8 +24,12 @@ Una BD remota compartida mezcla los historiales. Testcontainers aísla las suite
 
 ## Decisión
 
-Desarrollo usa PostgreSQL local y Mailpit. Esta decisión evoluciona el uso inicial de Neon descrito en [ADR-002](ADR-002-neon-postgresql.md). El Compose fija JDBC y inicia el backend tras la disponibilidad de PostgreSQL y carga el conjunto sintético al comprobar el éxito de V1 y la existencia de assignments. El backend arranca antes de db-seed y el cliente espera a que termine la carga. PostgreSQL usa tmpfs y las cachés Maven y Node persisten. La CI automatiza Maven con Testcontainers, frontend, OpenAPI/Compose y k6 offline.
+Desarrollo usa PostgreSQL local y Mailpit. Esta decisión evoluciona el uso inicial de Neon descrito en [ADR-002](ADR-002-neon-postgresql.md). El backend espera a PostGIS. El seed comprueba la salud del backend y el esquema V1 antes de cargar los datos. El cliente espera a que termine la carga.
+
+En `dev` y `backend` cada arranque con [run.ps1](../../scripts/run.ps1) renueva por separado los volúmenes de PostGIS, auditoría y RabbitMQ. Así se puede repetir la demostración desde los mismos datos iniciales. Se conservan las cachés de Maven y Node.
+
+Las comprobaciones de integración y k6 se ejecutan en proyectos desechables distintos con volúmenes separados. La CI comprueba también generación de contratos y las imágenes de despliegue de ambos servicios. Las pruebas que interrumpen dependencias o alteran estados de entrega se limitan a esos recursos aislados. [Configuración por entorno](../development.md) · [Pruebas locales](../../backend/README.md).
 
 ## Consecuencias
 
-Separar datos locales y producción evita conceder acceso SQL remoto a CI. Se consume memoria local y se pierde la BD al detener PostgreSQL. El bucket sigue siendo externo. [Operación local](../development.md).
+Separar datos locales y producción evita conceder acceso SQL remoto a CI. Los datos y las colas ocupan disco hasta que el responsable decida retirarlos. El bucket sigue siendo externo. [Operación local](../development.md).

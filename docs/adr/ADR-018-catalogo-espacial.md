@@ -24,7 +24,7 @@ El modelo de puntos con UUID limita geometrías y altera el identificador del co
 
 ## Decisión
 
-Guardar los activos en cartografia.contexto_urbano, con ID numérico, geometría EPSG:25830 e índices espacial y por origen. El cliente envía WGS84 y recibe WKT métrico. La colección expone hasta 500 filas a usuarios verificados, con los campos de contacto y dirección a null.
+Guardar los activos en cartografia.contexto_urbano, con ID numérico, geometría EPSG:25830 e índices espacial y por origen. El cliente envía WGS84 y recibe WKT métrico. Los usuarios verificados recorren el catálogo por cursor con ID ascendente. La búsqueda espacial se limita a las 500 coincidencias más próximas y comunica si hay más. En ambos casos se seleccionan exclusivamente los campos públicos. [Contrato y combinaciones](../api/README.md#activos-urbanos).
 
 ## Consecuencias
 

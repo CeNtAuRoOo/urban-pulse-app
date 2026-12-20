@@ -24,8 +24,8 @@ Se valoraron sesiones de servidor, JWT con roles incrustados como autoridad hast
 
 ## Decisión
 
-Firmar JWT de acceso y revalidar versión, actividad, correo y roles actuales en PostgreSQL. El cambio de contraseña revoca los tokens anteriores y la verificación o el canje se reflejan en la petición siguiente.
+Firmar JWT de acceso y revalidar versión, actividad, correo y roles actuales en PostgreSQL. El login calcula BCrypt fuera de la transacción y revalida el estado antes de emitir. El cambio de contraseña revoca los tokens anteriores y la verificación o el canje se reflejan en la petición siguiente.
 
 ## Consecuencias
 
-La revocación y los nuevos permisos surten efecto sin mantener sesiones de servidor. La consulta de seguridad añade latencia y necesita PostgreSQL disponible. Códigos con HMAC independiente y entrega SMTP tras commit separan persistencia de entrega. [Diseño de identidad](../design-docs/DD-001-identidad.md).
+La revocación y los nuevos permisos surten efecto sin mantener sesiones de servidor. La consulta de seguridad añade latencia y necesita PostgreSQL disponible. La lectura en auditoría delega en el backend la decisión y su revalidación según [ADR-019](ADR-019-auditoria-integrada.md). Códigos con HMAC independiente y entrega SMTP tras commit separan persistencia de entrega. [Diseño de identidad](../design-docs/DD-001-identidad.md).

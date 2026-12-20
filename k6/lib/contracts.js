@@ -1,9 +1,12 @@
 // Tipos compartidos sin configuración ni imports de k6: verificables completamente offline.
-export const states = [
+export const reportStates = [
   "REPORTED",
   "AWAITING_INFORMATION",
   "VALIDATED",
   "REJECTED",
+];
+export const incidentStates = [
+  "PENDING",
   "ASSIGNED_TO_DEPARTMENT",
   "WORK_ASSIGNED",
   "IN_PROGRESS",

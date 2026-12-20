@@ -4,11 +4,13 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -22,24 +24,20 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * Real Neon Object Storage integration test: PUT -> GET -> DELETE against the configured S3-compatible endpoint.
- *
- * Requires explicit NEON_STORAGE_TEST_AUTHORIZED=true for a non-production test endpoint, and all of
- * AWS_ENDPOINT_URL_S3, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION and STORAGE_BUCKET to be present and
- * non-empty in the environment. The class is skipped entirely otherwise, so it can live in the repo without breaking CI
- * or a plain `mvn verify -Pneon-storage` on a machine with no creds.
- */
+/** Ensayo manual de escritura en un bucket desechable. Requiere perfil, consentimiento y destino explícitos. */
+@EnabledIfSystemProperty(named = "urbanpulse.neon.profile", matches = "storage")
 @EnabledIfEnvironmentVariable(named = "NEON_STORAGE_TEST_AUTHORIZED", matches = "true")
-@EnabledIfEnvironmentVariable(named = "AWS_ENDPOINT_URL_S3", matches = ".+")
-@EnabledIfEnvironmentVariable(named = "AWS_ACCESS_KEY_ID", matches = ".+")
-@EnabledIfEnvironmentVariable(named = "AWS_SECRET_ACCESS_KEY", matches = ".+")
-@EnabledIfEnvironmentVariable(named = "AWS_REGION", matches = ".+")
-@EnabledIfEnvironmentVariable(named = "STORAGE_BUCKET", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "NEON_TEST_ENVIRONMENT", matches = "disposable")
+@EnabledIfEnvironmentVariable(named = "AWS_ENDPOINT_URL_S3", matches = "https://\\S+")
+@EnabledIfEnvironmentVariable(named = "AWS_REGION", matches = "\\S+")
+@EnabledIfEnvironmentVariable(named = "AWS_ACCESS_KEY_ID", matches = "\\S+")
+@EnabledIfEnvironmentVariable(named = "AWS_SECRET_ACCESS_KEY", matches = "\\S+")
+@EnabledIfEnvironmentVariable(named = "STORAGE_BUCKET", matches = "\\S+")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
         "security.email-verification.cleanup-cron=-", "spring.mail.port=2525" })
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 @Testcontainers
+@DirtiesContext
 class NeonAttachmentStorageIT {
 
     @Container
@@ -72,8 +70,13 @@ class NeonAttachmentStorageIT {
             storage.delete(storageKey);
         }
 
-        // S3 GET on a deleted key throws NoSuchKeyException (subclass of S3Exception),
-        // it does not return null.
-        assertThatThrownBy(() -> storage.download(storageKey)).isInstanceOf(S3Exception.class);
+        assertThatThrownBy(() -> storage.download(storageKey))
+                .isInstanceOfSatisfying(S3Exception.class, NeonAttachmentStorageIT::assertMissingKey);
+    }
+
+    static void assertMissingKey(S3Exception error) {
+        assertThat(error.statusCode()).isEqualTo(404);
+        assertThat(error.awsErrorDetails()).isNotNull();
+        assertThat(error.awsErrorDetails().errorCode()).isEqualTo("NoSuchKey");
     }
 }

@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -54,8 +55,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
-@TestPropertySource("classpath:auth-test.properties")
+@TestPropertySource("classpath:application-test.properties")
 @Testcontainers
+@DirtiesContext
 class MapPostgresIT {
     @Container
     static final PostgreSQLContainer POSTGRES = PostgisDePruebas.nuevo();
@@ -478,18 +480,29 @@ class MapPostgresIT {
         jdbc.update("delete from incidents where id=?", second);
         var markerHttp = http(reader, CLOSE);
         assertThat(json.readTree(markerHttp)).isEqualTo(json.readTree(marker));
+
+        // Solo el reloj y el UUID dependen de la ejecución. El resto se comparte con los dobles de k6.
+        for (var entry : java.util.Map.of("maps-incident", markerHttp, "maps-owner", http(author, CLOSE)).entrySet()) {
+            var example = json.readTree(java.nio.file.Files.readString(
+                    java.nio.file.Path.of("../k6/fixtures", entry.getKey() + ".json")));
+            var item = (tools.jackson.databind.node.ObjectNode) example.at("/items/0");
+            item.put("incidentId", id.toString()).put("title", "Incidencia " + id);
+            var actual = json.readTree(entry.getValue());
+            item.put("createdAt", actual.at("/items/0/createdAt").asString());
+            assertThat(actual).isEqualTo(example);
+        }
     }
 
     @Test
-    void mapMigrationAndBothSpatialIndexesAreInstalled() {
+    void mapHasOnlyTheIndexOfTheSpatialPredicate() {
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history " + "where success and version='1'",
                 Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForList("select indexname from pg_indexes where indexname like 'maps_%'", String.class))
-                .containsExactlyInAnyOrder("maps_exact_location_idx", "maps_public_location_idx");
+                .containsExactly("maps_exact_location_idx");
     }
 
     @Test
-    void consolidatedSchemaRebuildsIndexesOverImportedDataAndWorksOutsideItsSchemaSearchPath() {
+    void installationPreservesImportedDataAndWorksOutsideItsSchemaSearchPath() {
         // Una segunda instalación completa necesita otra base: cartografia tiene nombre
         // fijo.
         jdbc.execute("create database maps_schema_regression");
@@ -497,31 +510,33 @@ class MapPostgresIT {
         var isolated = new JdbcTemplate(
                 new DriverManagerDataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()));
         try {
-            var migration = org.flywaydb.core.Flyway.configure()
-                    .dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()).schemas("map_upgrade")
-                    .defaultSchema("map_upgrade").load();
-            assertThat(migration.migrate().migrationsExecuted).isEqualTo(4);
+            var config = org.flywaydb.core.Flyway.configure()
+                    .dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword()).schemas("map_isolated")
+                    .defaultSchema("map_isolated");
+            var migration = config.load();
+            assertThat(migration.migrate().migrationsExecuted).isOne();
             UUID author = UUID.randomUUID(), id = UUID.randomUUID();
             isolated.update(
-                    "insert into map_upgrade.users(id,display_name,email,password_hash,created_at,updated_at) "
+                    "insert into map_isolated.users(id,display_name,email,password_hash,created_at,updated_at) "
                             + "values (?,'Usuario sintético','map-schema@example.test',repeat('x',60),now(),now())",
                     author);
-            isolated.update("insert into map_upgrade.incidents(id,latitude,longitude,status,created_at,updated_at) "
+            isolated.update("insert into map_isolated.incidents(id,latitude,longitude,status,created_at,updated_at) "
                     + "values (?,36.7213,-4.4214,'PENDING',now(),now())", id);
             assertThat(migration.migrate().migrationsExecuted).isZero();
             migration.validate();
-            isolated.execute("reindex index map_upgrade.maps_exact_location_idx");
-            isolated.execute("reindex index map_upgrade.maps_public_location_idx");
-            assertThat(isolated.queryForList("select version from map_upgrade.flyway_schema_history "
+            isolated.execute("reindex index map_isolated.maps_exact_location_idx");
+            assertThat(isolated.queryForObject("select to_regclass('map_isolated.maps_public_location_idx') is null",
+                    Boolean.class)).isTrue();
+            assertThat(isolated.queryForList("select version from map_isolated.flyway_schema_history "
                     + "where success and version is not null order by installed_rank", String.class))
-                            .containsExactly("1", "2", "3", "4");
+                            .containsExactlyElementsOf(PostgisDePruebas.MIGRACIONES);
             assertThat(
-                    isolated.queryForObject("select latitude from map_upgrade.incidents where id=?", Double.class, id))
+                    isolated.queryForObject("select latitude from map_isolated.incidents where id=?", Double.class, id))
                             .isEqualTo(36.7213);
-            assertThat(isolated.queryForObject("select map_upgrade.map_in_malaga_v1(36.7213,-4.4214)", Boolean.class))
+            assertThat(isolated.queryForObject("select map_isolated.map_in_malaga_v1(36.7213,-4.4214)", Boolean.class))
                     .isTrue();
             assertThat(isolated.queryForObject(
-                    "select map_upgrade.map_public_point_v1(36.7213,-4.4214) " + "<@ map_upgrade.map_outline_v1()",
+                    "select map_isolated.map_public_point_v1(36.7213,-4.4214) " + "<@ map_isolated.map_outline_v1()",
                     Boolean.class)).isTrue();
         } finally {
             jdbc.execute("drop database maps_schema_regression with (force)");

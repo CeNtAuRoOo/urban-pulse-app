@@ -8,22 +8,24 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.3</version>
+        <version>4.1.4</version>
         <relativePath />
     </parent>
 
     <groupId>es.grupo18</groupId>
     <artifactId>urban-pulse</artifactId>
     <version>0.1.0</version>
+    <packaging>jar</packaging>
+
     <name>UrbanPulse</name>
     <description>Plataforma cloud para la gestión inteligente de incidencias urbanas mediante una API REST.</description>
-    <packaging>jar</packaging>
 
     <properties>
         <java.version>25</java.version>
         <aws.sdk.version>2.56.0</aws.sdk.version>
     </properties>
 
+    <!-- Una versión común para los clientes del SDK de AWS. -->
     <dependencyManagement>
         <dependencies>
             <dependency>
@@ -37,43 +39,35 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- Transporte asíncrono de la Outbox; no participa en las escrituras HTTP. -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-amqp</artifactId>
-        </dependency>
-        <!-- Spring Web MVC -->
+        <!-- API REST, validación y control de acceso. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
-
-        <!-- Validación -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
 
-        <!-- JPA / Hibernate -->
+        <!-- Persistencia municipal y tipos espaciales de PostGIS. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa</artifactId>
         </dependency>
-
-        <!-- PostgreSQL Driver -->
+        <dependency>
+            <groupId>org.hibernate.orm</groupId>
+            <artifactId>hibernate-spatial</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
         </dependency>
 
-        <!-- AWS S3 (Object Storage) -->
-        <dependency>
-            <groupId>software.amazon.awssdk</groupId>
-            <artifactId>s3</artifactId>
-        </dependency>
-
-        <!-- Flyway -->
+        <!-- Migraciones de PostgreSQL con Flyway. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-flyway</artifactId>
@@ -83,40 +77,39 @@
             <artifactId>flyway-database-postgresql</artifactId>
         </dependency>
 
-        <!-- Spring Security -->
+        <!-- Publicación de la Outbox en RabbitMQ. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
         </dependency>
 
-        <!-- Tipos JTS y enlace JDBC espacial, alineados con Hibernate de Spring Boot. -->
+        <!-- Sondas de salud del contenedor. -->
         <dependency>
-            <groupId>org.hibernate.orm</groupId>
-            <artifactId>hibernate-spatial</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
-        <!-- Lombok -->
+        <!-- Correo transaccional y almacenamiento privado de fotografías. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+        </dependency>
+
+        <!-- Generación de código en compilación. -->
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <scope>provided</scope>
         </dependency>
 
-        <!-- SMTP: autoconfiguración oficial de JavaMailSender -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-mail</artifactId>
-        </dependency>
-
-        <!-- Tests -->
+        <!-- Pruebas de Spring MVC y seguridad. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -125,8 +118,15 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- PostgreSQL y RabbitMQ desechables para integración. -->
+        <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>testcontainers-rabbitmq</artifactId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -136,12 +136,43 @@
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>testcontainers-junit-jupiter</artifactId>
+            <artifactId>testcontainers-rabbitmq</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
 
+    <build>
+        <!-- Empaquetado del JAR ejecutable. -->
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <!-- Procesadores de anotaciones del backend. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                        <path>
+                            <groupId>org.springframework.boot</groupId>
+                            <artifactId>spring-boot-configuration-processor</artifactId>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <!-- Failsafe ejecuta las pruebas de integración del perfil seleccionado. -->
     <profiles>
+        <!-- Integración local con PostGIS y RabbitMQ. -->
         <profile>
             <id>postgres-it</id>
             <build>
@@ -153,6 +184,7 @@
                             <includes>
                                 <include>**/AuditOutboxPostgresIT.java</include>
                                 <include>**/AuditPublisherIT.java</include>
+                                <include>**/OutboxSchedulingPostgresIT.java</include>
                                 <include>**/AuthenticationPostgresIT.java</include>
                                 <include>**/AuditAccessPostgresIT.java</include>
                                 <include>**/EmailVerificationPostgresIT.java</include>
@@ -162,6 +194,7 @@
                                 <include>**/CategoryPostgresIT.java</include>
                                 <include>**/DepartmentMembershipPostgresIT.java</include>
                                 <include>**/ReportPostgresIT.java</include>
+                                <include>**/DatabaseLimitsPostgresIT.java</include>
                                 <include>**/DuplicatePostgresIT.java</include>
                                 <include>**/MapPostgresIT.java</include>
                                 <include>**/UrbanAssetControllerIT.java</include>
@@ -185,6 +218,7 @@
             </build>
         </profile>
 
+        <!-- Prueba externa opcional sobre un bucket autorizado. -->
         <profile>
             <id>neon-storage</id>
             <build>
@@ -193,8 +227,40 @@
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-failsafe-plugin</artifactId>
                         <configuration>
+                            <systemPropertyVariables>
+                                <urbanpulse.neon.profile>storage</urbanpulse.neon.profile>
+                            </systemPropertyVariables>
                             <includes>
-                                <include>**/*StorageIT.java</include>
+                                <include>**/NeonAttachmentStorageIT.java</include>
+                            </includes>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>integration-test</goal>
+                                    <goal>verify</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!-- Conectividad opcional con los servicios de Neon. -->
+        <profile>
+            <id>neon-connectivity</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <configuration>
+                            <systemPropertyVariables>
+                                <urbanpulse.neon.profile>connectivity</urbanpulse.neon.profile>
+                            </systemPropertyVariables>
+                            <includes>
+                                <include>**/NeonConnectivityIT.java</include>
                             </includes>
                         </configuration>
                         <executions>
@@ -210,32 +276,5 @@
             </build>
         </profile>
     </profiles>
-
-
-    <build>
-        <plugins>
-            <plugin>
-                <groupId>org.springframework.boot</groupId>
-                <artifactId>spring-boot-maven-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-                <configuration>
-                    <annotationProcessorPaths>
-                        <path>
-                            <groupId>org.projectlombok</groupId>
-                            <artifactId>lombok</artifactId>
-                            <version>${lombok.version}</version>
-                        </path>
-                        <path>
-                            <groupId>org.springframework.boot</groupId>
-                            <artifactId>spring-boot-configuration-processor</artifactId>
-                        </path>
-                    </annotationProcessorPaths>
-                </configuration>
-            </plugin>
-        </plugins>
-    </build>
 
 </project>

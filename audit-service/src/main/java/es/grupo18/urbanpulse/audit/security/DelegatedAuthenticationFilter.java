@@ -16,6 +16,12 @@ import es.grupo18.urbanpulse.audit.exception.ProblemHandler;
 public class DelegatedAuthenticationFilter extends OncePerRequestFilter {
     private final BackendIdentityClient backend;
     private final ProblemHandler problems;
+    /**
+     * Comprueba la credencial contra el dominio antes de entrar al controlador.
+     *
+     * @param backend único servicio al que se puede remitir la credencial
+     * @param problems emisor de errores saneados de autorización
+     */
     public DelegatedAuthenticationFilter(BackendIdentityClient backend, ProblemHandler problems) {
         this.backend = backend; this.problems = problems;
     }

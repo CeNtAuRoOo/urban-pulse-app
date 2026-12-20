@@ -1,0 +1,20 @@
+---
+title: Incidencia municipal · Asignación y cierre
+config:
+  theme: neutral
+---
+stateDiagram-v2
+    [*] --> PENDING : Apertura
+    PENDING --> ASSIGNED_TO_DEPARTMENT : Derivar
+    ASSIGNED_TO_DEPARTMENT --> WORK_ASSIGNED : Asignar trabajo
+    WORK_ASSIGNED --> ASSIGNED_TO_DEPARTMENT : Retirar
+    WORK_ASSIGNED --> IN_PROGRESS : Iniciar
+    IN_PROGRESS --> WORK_ASSIGNED : Reasignar
+    IN_PROGRESS --> ASSIGNED_TO_DEPARTMENT : Retirar
+    IN_PROGRESS --> RESOLVED : Resolver
+    RESOLVED --> ASSIGNED_TO_DEPARTMENT : Reabrir
+    RESOLVED --> CLOSED : Verificar y cerrar
+    note right of RESOLVED
+        El cierre exige revisión completa
+        y otro responsable.
+    end note
