@@ -19,9 +19,6 @@ jobs:
     name: Backend
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,10 +33,9 @@ jobs:
         run: |
           mvn --version
           docker info
-      - name: Unit, MVC and PostgreSQL integration tests
-        run: mvn -B -ntp clean verify -Ppostgres-it
-      - name: Javadoc
-        run: mvn -B -ntp javadoc:javadoc -Ddoclint=all
+      - name: Pruebas Java, PostgreSQL y Javadoc
+        shell: pwsh
+        run: ./scripts/test.ps1 -Target backend
 
   frontend:
     name: Frontend
@@ -51,8 +47,7 @@ jobs:
     env:
       CI: "true"
       EXPO_NO_TELEMETRY: "1"
-      EXPO_PUBLIC_API_URL: http://localhost:8080
-      EXPO_PUBLIC_AUDIT_API_URL: http://localhost:8081
+      EXPO_NO_DOTENV: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,6 +58,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: Orígenes de prueba de Expo
+        run: grep '^EXPO_PUBLIC_' ../scripts/env/frontend.test.env >> "$GITHUB_ENV"
       - run: npm test
       - run: npx tsc --noEmit
       - run: npm run lint
@@ -83,14 +80,17 @@ jobs:
       - name: Install locked OpenAPI tooling
         working-directory: tools/openapi
         run: npm ci
-      - name: Lint and reproduce OpenAPI artifacts
-        run: npm --prefix tools/openapi run check
-      - name: Validate development Compose configuration
+      - name: Generar y validar el contrato YAML y sus ejemplos
+        shell: pwsh
+        run: ./scripts/openapi.ps1 -Validate
+      - name: Validar perfiles de desarrollo
+        shell: pwsh
         run: |
-          cp audit-service/.env.example .env
-          cp backend/.env.example backend/.env.development
-          cp frontend/.env.example frontend/.env
-          docker compose config --quiet
+          Copy-Item scripts/env/backend.integration.env backend/.env.development
+          Copy-Item scripts/env/audit.integration.env audit-service/.env.development
+          Get-Content scripts/env/frontend.test.env | Where-Object { $_ -like 'EXPO_PUBLIC_*' } | Set-Content frontend/.env.development
+          ./scripts/run.ps1 -Mode dev -Action config
+          ./scripts/run.ps1 -Mode backend -Action config
 
   k6:
     runs-on: ubuntu-24.04
@@ -103,9 +103,9 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - name: Comprobar sintaxis de los archivos versionados
-        shell: bash
-        run: |
-          git ls-files -z -- 'k6/*.js' 'k6/*.mjs' | xargs -0 -r -n 1 node --check
-      - name: Pruebas offline
-        run: node --experimental-vm-modules --test k6/tests/offline.test.mjs
+      - name: Sintaxis, escenarios sin red y métricas
+        shell: pwsh
+        run: ./scripts/k6.ps1 -Suite offline
+      - name: Binario k6 con respuestas sintéticas
+        shell: pwsh
+        run: ./scripts/k6.ps1 -Suite binary

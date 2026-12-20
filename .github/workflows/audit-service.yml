@@ -2,10 +2,36 @@ name: Audit Service
 on:
   pull_request:
     branches: [main]
-    paths: ['audit-service/**', 'compose.audit.yaml', 'compose.audit-integration.yaml', 'compose.yaml', 'backend/**', 'docs/api/audit-service/**', 'docs/api/audit-internal/**', 'backend/src/main/java/es/grupo18/urbanpulse/audit/**', '.github/workflows/audit-service.yml']
+    paths:
+      - 'audit-service/**'
+      - 'backend/**'
+      - 'compose.yaml'
+      - 'scripts/**'
+      - 'tools/contracts/**'
+      - 'tools/rabbitmq/**'
+      - 'docs/events/**'
+      - 'tools/integration/**'
+      - 'docs/api/backend/**'
+      - 'docs/api/audit-service/**'
+      - 'docs/api/internal/**'
+      - 'tools/openapi/**'
+      - '.github/workflows/audit-service.yml'
   push:
     branches: [main]
-    paths: ['audit-service/**', 'compose.audit.yaml', 'compose.audit-integration.yaml', 'compose.yaml', 'backend/**', 'docs/api/audit-service/**', 'docs/api/audit-internal/**', 'backend/src/main/java/es/grupo18/urbanpulse/audit/**', '.github/workflows/audit-service.yml']
+    paths:
+      - 'audit-service/**'
+      - 'backend/**'
+      - 'compose.yaml'
+      - 'scripts/**'
+      - 'tools/contracts/**'
+      - 'tools/rabbitmq/**'
+      - 'docs/events/**'
+      - 'tools/integration/**'
+      - 'docs/api/backend/**'
+      - 'docs/api/audit-service/**'
+      - 'docs/api/internal/**'
+      - 'tools/openapi/**'
+      - '.github/workflows/audit-service.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +41,7 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,22 +56,27 @@ jobs:
         with:
           node-version-file: tools/openapi/.node-version
           package-manager-cache: false
-      - name: Unit and PostgreSQL/RabbitMQ integration tests
-        run: mvn -B -ntp -f audit-service/pom.xml clean verify -Pintegration
-      - name: Check event schema and OpenAPI
+      - name: Pruebas Java, PostgreSQL, RabbitMQ y Javadoc
+        shell: pwsh
+        run: ./scripts/test.ps1 -Target audit
+      - name: Contratos de mensajería
+        shell: pwsh
+        run: ./scripts/events.ps1 -Check
+      - name: Preparar entorno Python
         run: |
-          node audit-service/scripts/generate-event-schema.mjs --check
-          node audit-service/scripts/generate-event-schema.mjs --v2 --check
-          node audit-service/scripts/sync-producer-contract.mjs --check
-          npm --prefix tools/openapi ci
-          node tools/openapi/node_modules/@redocly/cli/bin/cli.js lint docs/api/audit-service/openapi.yaml docs/api/audit-internal/openapi.yaml
-      - name: Validate independent Compose and image
+          python3 -m venv "$RUNNER_TEMP/audit-python"
+          "$RUNNER_TEMP/audit-python/bin/python" -m pip install -r tools/rabbitmq/requirements.txt
+      - name: Comprobar herramientas de integración y cuarentena
+        shell: pwsh
+        run: ./scripts/test.ps1 -Target tools -Python "$env:RUNNER_TEMP/audit-python/bin/python"
+      - name: Validar perfiles de auditoría e integración
+        shell: pwsh
         run: |
-          docker compose --env-file audit-service/.env.example -f compose.audit.yaml config --quiet
-          docker compose --env-file audit-service/.env.integration.example -f compose.audit-integration.yaml --profile demo config --quiet
-          docker build -t urbanpulse-audit:ci audit-service
-      - name: Real report, broker outage and recovery
-        run: |
-          mvn -B -ntp -f backend/pom.xml package -DskipTests
-          docker compose -p up-audit-check-ci --env-file audit-service/.env.integration.example -f compose.audit-integration.yaml up -d --build --wait --wait-timeout 180
-          node audit-service/scripts/integration-e2e.mjs up-audit-check-ci
+          ./scripts/run.ps1 -Mode audit -Action config
+          ./scripts/run.ps1 -Mode integration -Seed -Web -Action config
+      - name: Recepción sin dominio y recuperación de consultas
+        shell: pwsh
+        run: ./scripts/test.ps1 -Target independent -Python "$env:RUNNER_TEMP/audit-python/bin/python"
+      - name: Imágenes de despliegue, entrega y recuperación
+        shell: pwsh
+        run: ./scripts/test.ps1 -Target e2e
