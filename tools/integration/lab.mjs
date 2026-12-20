@@ -122,6 +122,15 @@ export function checkSeed(state) {
   assert.equal(state, "1|10000|9999|10000|1|9", "Carga de desarrollo incompleta.");
 }
 
+export function checkImageOwner(image, project, owner, currentId, builtId) {
+  // Compose 2.38.2 con Bake no añade la etiqueta del proyecto a la imagen construida.
+  assert.ok(owner ? owner === project : Boolean(currentId && currentId === builtId),
+    "Imagen distinta de la construida en este ensayo: " + image);
+  if (builtId) {
+    assert.equal(currentId, builtId, "Imagen distinta de la construida en este ensayo: " + image);
+  }
+}
+
 async function freePort(port = 0) {
   const server = createServer();
   await new Promise((ok, fail) => server.once("error", fail).listen(port, local, ok));
@@ -276,14 +285,16 @@ export async function withLab(run, { independent = false, envFile = "scripts/env
       assert.equal(sql("select count(*) from users"), "10");
     },
   };
+  let built = {};
+  let failed = false;
   console.log("Laboratorio local", project, backend, audit);
   const cleanup = independent ? [] : ["--profile", "seed"];
   try {
     compose(["build", ...images.map(tag => tag.slice(project.length + 1))], { stdio: "inherit", timeout: 1_800_000 });
+    built = Object.fromEntries(images.map(tag => [tag, docker(["image", "inspect", "-f", "{{.Id}}", tag])]));
     if (!independent) {
       execFileSync(process.execPath, ["tools/integration/check-images.mjs", ...images], { env, stdio: "inherit", timeout });
     }
-    const built = Object.fromEntries(images.map(tag => [tag, docker(["image", "inspect", "-f", "{{.Id}}", tag])]));
     compose(["up", "--no-build", "-d", "--wait", "--wait-timeout", "240"], { stdio: "inherit", timeout: 600_000 });
     await ready();
     for (const [service, container] of Object.entries(services)) {
@@ -291,16 +302,25 @@ export async function withLab(run, { independent = false, envFile = "scripts/env
       console.log(service, container.Image);
     }
     await run(attached, inputs);
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
-    verifyOwnership(false);
-    compose([...cleanup, "down", "--volumes", "--timeout", "35"], { stdio: "inherit", timeout: 180_000 });
-    for (const image of images) {
-      if (docker(["image", "ls", "-q", image])) {
-        const owner = docker(["image", "inspect", "-f", '{{index .Config.Labels "com.docker.compose.project"}}', image]);
-        assert.equal(owner, project);
-        docker(["image", "rm", image]);
+    try {
+      verifyOwnership(false);
+      compose([...cleanup, "down", "--volumes", "--timeout", "35"], { stdio: "inherit", timeout: 180_000 });
+      for (const image of images) {
+        if (docker(["image", "ls", "-q", image])) {
+          const [{ Id: currentId, Config }] = JSON.parse(docker(["image", "inspect", image]));
+          const owner = Config?.Labels?.[projectLabel] ?? "";
+          checkImageOwner(image, project, owner, currentId, built[image]);
+          docker(["image", "rm", image]);
+        }
       }
+      assert.ok(!ids().length && !names("volume").length && !names("network").length, "Limpieza incompleta.");
+    } catch (cleanupError) {
+      if (!failed) throw cleanupError;
+      console.error("Error durante la limpieza del laboratorio:", cleanupError);
     }
-    assert.ok(!ids().length && !names("volume").length && !names("network").length, "Limpieza incompleta.");
   }
 }

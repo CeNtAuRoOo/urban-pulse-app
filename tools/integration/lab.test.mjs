@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkContainers, checkSeed, requireLocal, childEnvironment } from "./lab.mjs";
+import { checkContainers, checkImageOwner, checkSeed, requireLocal, childEnvironment } from "./lab.mjs";
 
 const project = "up-audit-check-1234567890abcdef";
 const lab = { project, domainPort: 49152, auditPort: 49153 };
@@ -80,5 +80,25 @@ for (const [label, change] of Object.entries({
       requests++;
     });
     assert.equal(requests, 0);
+  });
+}
+
+test("acepta la imagen construida con o sin etiqueta de proyecto", () => {
+  const image = project + "-audit-service";
+  assert.doesNotThrow(() => checkImageOwner(image, project, project, "sha256:abc", "sha256:abc"));
+  assert.doesNotThrow(() => checkImageOwner(image, project, project, "sha256:abc", undefined));
+  assert.doesNotThrow(() => checkImageOwner(image, project, "", "sha256:abc", "sha256:abc"));
+});
+
+for (const [label, owner, currentId, builtId] of [
+  ["etiqueta de otro proyecto", "alien", "sha256:abc", "sha256:abc"],
+  ["imagen distinta sin etiqueta", "", "sha256:def", "sha256:abc"],
+  ["imagen sin etiqueta ni registro de build", "", "sha256:abc", undefined],
+  ["identificadores vacíos sin etiqueta", "", "", ""],
+  ["imagen reemplazada con la misma etiqueta", project, "sha256:def", "sha256:abc"],
+]) {
+  test("bloquea la eliminación: " + label, () => {
+    const image = project + "-audit-service";
+    assert.throws(() => checkImageOwner(image, project, owner, currentId, builtId));
   });
 }
