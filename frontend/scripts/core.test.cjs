@@ -1,35 +1,47 @@
 require("./load-source.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { incidentBody, incidentFields } = require("../src/features/incident-form.ts");
+const { updateReport, reportFields } = require("../src/features/reports/report-form.ts");
 const { request, ApiError } = require("../src/services/http.ts");
 const { textLength, password } = require("../src/services/validation.ts");
 const original = {
   title: "Farola averiada",
   description: "La farola no funciona desde ayer.",
-  category: { id: "category-1" },
+  category: { id: "019a0000-0000-7000-8000-000000000101" },
   location: { coordinates: { latitude: 36.7, longitude: -4.4, accuracyMeters: 2 } },
 };
-test("PATCH omite categoría conservada y solo transmite cambios", () => {
-  assert.deepEqual(
-    incidentBody({ ...incidentFields(original), title: "Farola reparada parcialmente" }, original),
-    { title: "Farola reparada parcialmente" }
-  );
-  assert.deepEqual(incidentBody({ ...incidentFields(original), categoryMode: "remove" }, original), {
-    categoryId: null,
+test("PATCH omite categoría conservada, respeta la categoría bloqueada y solo transmite cambios", () => {
+  const values = reportFields(original);
+  assert.deepEqual(updateReport({ ...values, title: "Farola reparada parcialmente" }, original, true), {
+    title: "Farola reparada parcialmente",
   });
-  assert.deepEqual(
-    incidentBody({ ...incidentFields(original), categoryMode: "change", categoryId: "category-2" }, original),
-    { categoryId: "category-2" }
-  );
-  assert.throws(() => incidentBody(incidentFields(original), original), /No hay cambios/);
+  assert.deepEqual(updateReport({ ...values, categoryId: "" }, original, true), { categoryId: null });
+  const categoryId = "019a0000-0000-7000-8000-000000000102";
+  assert.deepEqual(updateReport({ ...values, categoryId }, original, true), { categoryId });
+  assert.deepEqual(updateReport({ ...values, categoryId, title: "Otra farola" }, original, false), {
+    title: "Otra farola",
+  });
+  assert.throws(() => updateReport(values, original, true), /No hay cambios/);
 });
 test("Coordenadas completas, números y precisión opcional", () => {
-  assert.deepEqual(incidentBody({ ...incidentFields(original), latitude: "37", accuracy: "" }, original), {
+  const values = reportFields(original);
+  const moved = (fields) =>
+    updateReport({ ...values, position: { ...values.position, ...fields } }, original, true);
+  assert.deepEqual(moved({ latitude: "37", accuracy: "" }), {
     coordinates: { latitude: 37, longitude: -4.4 },
   });
-  for (const fields of [{ latitude: "" }, { latitude: "91" }, { longitude: "Infinity" }, { accuracy: "-1" }])
-    assert.throws(() => incidentBody({ ...incidentFields(original), ...fields }, original));
+  assert.deepEqual(moved({ longitude: "-4,38" }), {
+    coordinates: { latitude: 36.7, longitude: -4.38, accuracyMeters: 2 },
+  });
+  for (const fields of [
+    { latitude: "" },
+    { latitude: "91" },
+    { longitude: "Infinity" },
+    { accuracy: "-1" },
+    { accuracy: "0x11" },
+    { longitude: "1.2.3" },
+  ])
+    assert.throws(() => moved(fields));
 });
 test("Límites Unicode y contraseña BCrypt en bytes", () => {
   assert.equal(textLength("😀".repeat(150), 5, 150, "Título").length, 300);
@@ -44,11 +56,11 @@ test("Cliente conserva ETag literal, query segura y cabeceras de respuesta", asy
     assert.equal(options.headers.get("Authorization"), "Bearer test-only-token");
     return new Response('{"id":"1"}', {
       status: 200,
-      headers: { ETag: '"sha256-next"', Location: "/api/v1/incidents/1" },
+      headers: { ETag: '"sha256-next"', Location: "/api/v1/reports/1" },
     });
   });
   const result = await request(
-    "/incidents/1",
+    "/reports/1",
     {
       method: "PATCH",
       body: { title: "Corregido" },
@@ -58,7 +70,7 @@ test("Cliente conserva ETag literal, query segura y cabeceras de respuesta", asy
     "test-only-token"
   );
   assert.equal(result.etag, '"sha256-next"');
-  assert.equal(result.location, "/api/v1/incidents/1");
+  assert.equal(result.location, "/api/v1/reports/1");
 });
 test("204 y 202 vacíos, POST sin cuerpo, 412 sin reintento y Retry-After", async (t) => {
   let calls = 0;
@@ -79,17 +91,36 @@ test("204 y 202 vacíos, POST sin cuerpo, 412 sin reintento y Retry-After", asyn
   await assert.rejects(request("/example"), (error) => error.status === 429 && error.retryAfter === "60");
 });
 
-const { returnTarget, routeKey, incidentHref } = require("../src/services/navigation.ts");
+const {
+  returnTarget,
+  incidentHref,
+  saveView,
+  savedView,
+  clearNavigation,
+} = require("../src/services/navigation.ts");
 const { permissions } = require("../src/services/permissions.ts");
 const { normalizeViewport } = require("../src/maps/types.ts");
-test("Retorno contextual conserva filtros y rechaza destinos externos o desconocidos", () => {
-  const source = routeKey("/incidents/all", { page: "3", status: "REPORTED", categoryId: "category-1" });
+test("Retorno contextual sin exponer filtros o cursores en la URL", () => {
+  const source = "/departmental";
+  saveView(source, { page: 3, priority: "HIGH" });
   const url = new URL(incidentHref("incident-1", source), "https://urbanpulse.test");
   assert.equal(returnTarget(url.searchParams.get("from")).href, source);
-  assert.equal(returnTarget("/map?selected=incident-1&zoom=14").label, "Volver al mapa");
-  assert.equal(returnTarget("/").label, "Volver al inicio");
-  for (const path of ["https://example.org", "//example.org", "/profile", "/map\\evil"])
-    assert.equal(returnTarget(path).href, "/incidents");
+  assert.deepEqual(savedView(source, {}), { page: 3, priority: "HIGH" });
+  assert.equal(url.searchParams.has("priority"), false);
+  assert.equal(returnTarget("/map").label, "Mapa de incidencias");
+  assert.equal(returnTarget("/reports/019a0000-0000-7000-8000-000000000101").label, "Reporte");
+  for (const path of [
+    "https://example.org",
+    "//example.org",
+    "/map/../reports",
+    "/map\\evil",
+    "/map?x=1",
+    "/reports/invalid",
+    "toString",
+  ])
+    assert.equal(returnTarget(path).href, "/reports");
+  clearNavigation();
+  assert.equal(savedView(source, 1), 1);
 });
 test("Permisos globales, titularidad y estados se mantienen separados", () => {
   const citizen = {
@@ -97,7 +128,7 @@ test("Permisos globales, titularidad y estados se mantienen separados", () => {
     active: true,
     emailVerified: true,
     roles: ["CITIZEN"],
-    departmentMemberships: [{ role: "TECHNICIAN", leftAt: null }],
+    memberships: [{ role: "TECHNICIAN", department: { id: "unit", active: true }, leftAt: null }],
   };
   const reported = { reporter: { id: "a" }, status: "REPORTED" };
   assert.equal(permissions(citizen, reported).staff, false);
@@ -130,13 +161,13 @@ test("Evidencias utilizan multipart sin Content-Type manual y descarga autentica
     assert.match(options.headers.get("Accept"), /image\/png/);
     return new Response(new Blob(["image"], { type: "image/png" }), { status: 200 });
   });
-  await request("/incidents/1/attachments", { method: "POST", body: form }, "test-token");
-  const result = await request("/incidents/1/attachments/1/content", { responseType: "blob" }, "test-token");
+  await request("/reports/1/attachments", { method: "POST", body: form }, "test-token");
+  const result = await request("/reports/1/attachments/1/content", { responseType: "blob" }, "test-token");
   assert.equal(await result.data.text(), "image");
 });
 
 const { UnsavedChanges } = require("../src/services/unsaved-changes.ts");
-const { createIncidentHref, returnTarget: formReturn } = require("../src/services/navigation.ts");
+const { createReportHref, returnTarget: formReturn } = require("../src/services/navigation.ts");
 test("Cancelación de un formulario conserva los otros borradores de la pantalla", () => {
   const changes = new UnsavedChanges();
   assert.equal(changes.has(), false);
@@ -151,15 +182,15 @@ test("Cancelación de un formulario conserva los otros borradores de la pantalla
   changes.clear();
   assert.equal(changes.has(), false);
 });
-test("Crear incidencia conserva origen, filtros y paginación y rechaza destinos externos", () => {
-  const source = "/incidents/all?page=3&status=REPORTED";
-  const link = new URL(createIncidentHref(source), "https://urbanpulse.test");
-  assert.equal(link.pathname, "/incidents/new");
+test("Crear reporte recupera solo orígenes permitidos", () => {
+  const source = "/review";
+  const link = new URL(createReportHref(source), "https://urbanpulse.test");
+  assert.equal(link.pathname, "/reports/new");
   assert.equal(formReturn(link.searchParams.get("from")).href, source);
-  assert.equal(formReturn(undefined).href, "/incidents");
+  assert.equal(formReturn(undefined).href, "/reports");
   assert.equal(
-    new URL(createIncidentHref("https://external.test"), "https://urbanpulse.test").searchParams.get("from"),
-    "/incidents"
+    new URL(createReportHref("https://external.test"), "https://urbanpulse.test").searchParams.get("from"),
+    "/reports"
   );
 });
 
@@ -207,13 +238,13 @@ test("Atrás y Adelante conservan el historial y permiten continuar editando", (
     },
   });
   const changes = new UnsavedChanges();
-  const cleanup = installBrowserNavigationGuard({
+  const cleanup = installBrowserNavigationGuard(() => ({
     changes,
     request(action) {
       pending = action;
     },
-  });
-  history.pushState({ id: "form" }, "", "/incidents/new");
+  }));
+  history.pushState({ id: "form" }, "", "/reports/new");
   changes.update("form", true);
   history.go(-1);
   assert.equal(index, 1);
@@ -310,20 +341,26 @@ test("Limpieza nativa: únicamente borra el archivo temporal adoptado; no direct
     inspected = [];
   const cache = "file:///private/app/cache/";
   const uri = cache + "DocumentPicker/11111111-2222-4333-8444-555555555555.png";
+  let directory = false;
   const fakeFs = {
-    cacheDirectory: cache,
-    getInfoAsync: async (path) => {
-      inspected.push(path);
-      return { exists: true, isDirectory: false };
-    },
-    deleteAsync: async (path) => {
-      deleted.push(path);
+    Paths: { cache: { uri: cache } },
+    File: class {
+      constructor(path) {
+        inspected.push(path);
+        this.uri = path;
+      }
+      get exists() {
+        return !directory;
+      }
+      delete() {
+        deleted.push(this.uri);
+      }
     },
   };
   const module = { exports: {} };
   new Function("require", "module", "exports", compiled)(
     (name) =>
-      name === "expo-file-system/legacy"
+      name === "expo-file-system"
         ? fakeFs
         : name === "expo-sharing"
           ? {}
@@ -338,7 +375,7 @@ test("Limpieza nativa: únicamente borra el archivo temporal adoptado; no direct
   await owned.dispose();
   await owned.dispose();
   assert.deepEqual(deleted, [uri]);
-  fakeFs.getInfoAsync = async () => ({ exists: true, isDirectory: true });
+  directory = true;
   await module.exports.pickerTemporaryFile(uri).dispose();
   assert.deepEqual(deleted, [uri]);
 });
@@ -348,19 +385,19 @@ test("AUDITOR solo añade lectura general y se combina con OPERATOR", () => {
   const auditor = { id: "a", emailVerified: true, active: true, roles: ["CITIZEN", "AUDITOR"] };
   const access = permissions(auditor, { reporter: { id: "b" }, status: "REPORTED" });
   assert.equal(access.audit, true);
-  assert.equal(access.staff || access.admin || access.visible || access.edit || access.review, false);
+  assert.equal(access.staff || access.admin || access.edit || access.review, false);
   assert.equal(permissions({ ...auditor, emailVerified: false }).audit, false);
   assert.equal(permissions({ ...auditor, roles: ["CITIZEN", "OPERATOR"] }).audit, false);
   assert.equal(permissions({ ...auditor, roles: [...auditor.roles, "OPERATOR"] }).staff, true);
 });
 test("Auditoría limita las estadísticas a 31 fechas UTC inclusivas", () => {
-  const { auditDates, auditRangeError } = require("../src/services/audit-dates.ts");
-  const dates = auditDates(new Date("2026-03-01T00:15:00Z"));
+  const { recentRange, dateRange } = require("../src/services/dates.ts");
+  const dates = recentRange(new Date("2026-03-01T00:15:00Z"));
   assert.deepEqual(dates, { fromDate: "2026-01-30", toDate: "2026-03-01" });
-  assert.equal(auditRangeError(dates.fromDate, dates.toDate), undefined);
-  assert.ok(auditRangeError("2026-01-29", dates.toDate));
-  assert.ok(auditRangeError(dates.toDate, dates.fromDate));
-  assert.ok(auditRangeError(undefined, dates.toDate));
+  assert.doesNotThrow(() => dateRange(dates.fromDate, dates.toDate, true));
+  assert.throws(() => dateRange("2026-01-29", dates.toDate, true));
+  assert.throws(() => dateRange(dates.toDate, dates.fromDate, true));
+  assert.throws(() => dateRange(undefined, dates.toDate, true));
 });
 test("El cliente de auditoría usa su origen y solo envía el Bearer de usuario", async (t) => {
   const { AUDIT_API_URL } = require("../src/config/api.ts");
@@ -368,8 +405,14 @@ test("El cliente de auditoría usa su origen y solo envía el Bearer de usuario"
     assert.equal(url.href, AUDIT_API_URL + "/audit-events?pageSize=10&cursor=next");
     assert.deepEqual([...options.headers.keys()], ["accept", "authorization"]);
     assert.equal(options.headers.get("Authorization"), "Bearer synthetic");
-    return new Response("{}", {status: 503});
+    return new Response("{}", { status: 503 });
   });
-  await assert.rejects(request("/audit-events", {service:"audit",query:{pageSize:10,cursor:"next"}}, "synthetic"), {status:503});
-  await assert.rejects(request("/audit-events", {service:"audit",method:"POST"}), /solo permite consultas/);
+  await assert.rejects(
+    request("/audit-events", { service: "audit", query: { pageSize: 10, cursor: "next" } }, "synthetic"),
+    { status: 503 }
+  );
+  await assert.rejects(
+    request("/audit-events", { service: "audit", method: "POST" }),
+    /solo permite consultas/
+  );
 });
