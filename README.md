@@ -1,6 +1,6 @@
 # UrbanPulse
 
-UrbanPulse permite comunicar problemas urbanos y seguir su tramitación municipal. Cada reporte ciudadano conserva sus datos, fotografías y revisiones. La incidencia agrupa los reportes del mismo problema y conserva la ubicación operativa y la prioridad. La API permite asignar tareas, aceptar el trabajo, documentar la ejecución y verificar el cierre. El backend ofrece también identidad, catálogos, Mapas y consulta de activos urbanos. El cliente Expo requiere adaptación al contrato de reportes. [Pruebas k6 del backend](k6/README.md).
+UrbanPulse permite comunicar problemas urbanos y seguir su tramitación municipal. Cada reporte ciudadano conserva sus datos, fotografías y revisiones. La incidencia agrupa los reportes del mismo problema y conserva la ubicación operativa y la prioridad. La API permite asignar tareas, aceptar el trabajo, documentar la ejecución y verificar el cierre. El backend ofrece también identidad, catálogos, Mapas y consulta de activos urbanos. El cliente Expo reúne estos recorridos en una [interfaz adaptada a cada cuenta](docs/development.md#recorridos-del-cliente), con bandejas de gestión, trabajo técnico y auditoría. [Pruebas k6 del backend](k6/README.md).
 
 ## Desarrollo local
 
@@ -16,7 +16,7 @@ Detén el entorno con `./scripts/run.ps1 -Action stop`. **Cada arranque de desar
 
 ## Proyecto
 
-La [entrega de eventos](docs/architecture.md#entrega-de-eventos) conecta el backend con Audit Service mediante Outbox y RabbitMQ. Incluye autorización delegada, rol `AUDITOR`, historial por reporte y panel de consulta. El modo `integration` construye ambas imágenes de despliegue con el almacenamiento de fotos inactivo. El modo `audit` usa un doble HTTP. Para reproducir las comprobaciones sin utilizar datos de desarrollo, sigue la [guía del backend](backend/README.md). [Pruebas integradas y resultados históricos](docs/testing.md#verificación-automática).
+La [entrega de eventos](docs/architecture.md#entrega-de-eventos) conecta el backend con Audit Service mediante Outbox y RabbitMQ. Incluye autorización delegada, rol `AUDITOR`, historial por reporte y panel de consulta. Para probar la interfaz y las dos API con datos sintéticos, ejecuta `./scripts/run.ps1 -Mode integration -Seed -Web -Build` en un entorno libre. Este modo mantiene el almacenamiento de fotos inactivo. El modo `audit` usa un doble HTTP. Para reproducir las comprobaciones sin utilizar datos de desarrollo, sigue la [guía del backend](backend/README.md). [Pruebas integradas y resultados históricos](docs/testing.md#verificación-automática).
 
 - [Documentación](docs/README.md), [API REST](docs/api/README.md), [eventos](docs/events/README.md) y [diagramas](docs/diagrams/README.md).
 - [Pruebas](docs/testing.md) y [operación](docs/operations.md).

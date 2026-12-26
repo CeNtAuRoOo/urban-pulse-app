@@ -1,8 +1,18 @@
 # Despliegue
 
-Las imágenes de despliegue se construyen desde [backend](../backend/Dockerfile) y [auditoría](../audit-service/Dockerfile), la primera con contexto en el módulo y la segunda desde la raíz para incluir los ejemplos de eventos en las pruebas de compilación. El cliente web se exporta como SPA y se sirve con Nginx. La API y su origen CORS deben configurarse para las URL públicas de ese entorno. El [Compose](../compose.yaml), Mailpit y el dataset sintético pertenecen exclusivamente al desarrollo.
+Las imágenes de despliegue se construyen desde [backend](../backend/Dockerfile) y [auditoría](../audit-service/Dockerfile), la primera con contexto en el módulo y la segunda desde la raíz para incluir los ejemplos de eventos en las pruebas de compilación. El cliente web se exporta como SPA y se sirve con Nginx. Las dos API deben admitir el origen público de la web mediante CORS. El [Compose](../compose.yaml), Mailpit y el dataset sintético pertenecen exclusivamente al desarrollo.
 
-El contrato 0.10.0 conserva el prefijo /api/v1 y cambia el contrato de reportes. La exportación web del cliente actual verifica la compilación. La adaptación de sus rutas, estados y permisos debe completarse antes de validar el despliegue conjunto.
+## Aplicación web
+
+El [Dockerfile multietapa](../frontend/Dockerfile) instala el lockfile con Node 24, exporta la SPA con Metro y copia los recursos a la [imagen Nginx](../frontend/nginx.conf). Los orígenes públicos se incorporan al JavaScript al construirla. El cliente utiliza el prefijo `/api/v1` en ambos servicios.
+
+```powershell
+docker build --build-arg EXPO_PUBLIC_API_URL=https://api.urbanpulse.test --build-arg EXPO_PUBLIC_AUDIT_API_URL=https://audit.urbanpulse.test -t urbanpulse-web frontend
+```
+
+Sustituye los dominios de ejemplo por los dos orígenes HTTPS públicos, sin credenciales ni parámetros. Si cambia un origen, reconstruye la imagen. Las variables del proceso de Nginx no modifican el paquete. El origen HTTPS de la web debe figurar en `CORS_ALLOWED_ORIGINS` de ambos servicios.
+
+El contenedor escucha en el puerto 8888. En un ensayo local con el puerto libre, `docker run --rm -p 127.0.0.1:8888:8888 urbanpulse-web` permite comprobar la entrega de la SPA. Al abrir o recargar `/reports/new`, `/incidents` y `/audit`, Nginx devuelve `index.html`. Expo Router resuelve la vista y el cliente comprueba la sesión y los permisos. Una ruta inexistente bajo `/assets/` o `/_expo/static/` debe devolver 404. Para probar los recorridos con API locales, sigue el [laboratorio de pruebas](testing.md#laboratorio-en-navegador).
 
 ## Instalación y actualización de las bases
 
@@ -48,5 +58,3 @@ CI utiliza dobles S3 y PostgreSQL efímero. La preparación productiva incluye c
 ## Alcance del ensayo
 
 El [modo `integration`](../scripts/README.md) construye las dos imágenes con dependencias locales. El modo `audit` sustituye la autorización municipal por un doble. El [procedimiento](operations.md) describe sus diferencias y la recuperación de entregas. El proveedor de cómputo, TLS, rotación, copias, alta disponibilidad y retención en un entorno externo requieren validación propia.
-
-La imagen web estática requiere los dos orígenes en la construcción: `docker build --build-arg EXPO_PUBLIC_API_URL=https://api.urbanpulse.test --build-arg EXPO_PUBLIC_AUDIT_API_URL=https://audit.urbanpulse.test -t urbanpulse-web frontend`. Sustituir estos dominios de ejemplo por los públicos. El origen HTTPS de la web debe figurar en CORS_ALLOWED_ORIGINS de ambas API. Cambiar variables al iniciar nginx no modifica el bundle.

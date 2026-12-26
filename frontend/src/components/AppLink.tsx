@@ -1,6 +1,19 @@
 import { Link, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
+import { Pressable, type PressableProps } from "react-native";
 import { useFormNavigation } from "../services/form-guard";
+
+// Expo compone la prop style de asChild. Diferir el cálculo conserva el estado hover en web.
+export function LinkSurface({
+  appearance,
+  onClick,
+  ...props
+}: ComponentProps<typeof Pressable> & {
+  appearance: PressableProps["style"];
+  onClick?: PressableProps["onPress"];
+}) {
+  return <Pressable {...props} onPress={onClick ?? props.onPress} style={appearance} />;
+}
 
 /** Keeps real links (including open-in-new-tab) while guarding current-screen navigation. */
 export function AppLink({ onPress, ...props }: ComponentProps<typeof Link>) {

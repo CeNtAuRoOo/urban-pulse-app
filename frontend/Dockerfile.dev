@@ -10,4 +10,5 @@ RUN npm ci
 EXPOSE 8888
 
 # Limitar los procesos de Metro al compartir memoria con los dos servicios Java.
-CMD ["npx", "expo", "start", "--web", "--port", "8888", "--max-workers", "2"]
+ENV EXPO_NO_TELEMETRY=1
+CMD ["npx", "--no-install", "expo", "start", "--web", "--port", "8888", "--max-workers", "2"]

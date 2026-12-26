@@ -177,12 +177,12 @@ services:
     environment:
       EXPO_NO_DOTENV: ${EXPO_NO_DOTENV:?required}
     ports: ['127.0.0.1:8888:8888']
+    # La capa de npm ci pertenece a la imagen. Un volumen persistente ocultaría cambios del lockfile.
     volumes: &web-volumes
       - ./frontend/src:/app/src
       - ./frontend/assets:/app/assets
       - ./frontend/app.json:/app/app.json:ro
       - ./frontend/tsconfig.json:/app/tsconfig.json:ro
-      - node-modules:/app/node_modules
 
   # Auditoría independiente e integración manual.
   audit-postgres:
@@ -297,5 +297,4 @@ volumes:
   audit-data:
   rabbit-data:
   maven-cache:
-  node-modules:
   audit-maven-cache:

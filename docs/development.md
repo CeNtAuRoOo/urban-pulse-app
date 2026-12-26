@@ -49,7 +49,7 @@ Completar también `JWT_ISSUER`. No reutilizar claves de tests ni productivas. N
 
 El modo predeterminado `dev` incluye Expo. Para trabajar solo con los servicios, añade `-Mode backend` en cada comando. El arranque se realiza en segundo plano. Para seguir los registros usa `-Action logs` y para detener los contenedores, `-Action stop`.
 
-**Cada arranque de desarrollo empieza con datos nuevos.** El lanzador elimina los contenedores y volúmenes anónimos del modo elegido y crea un volumen para PostGIS, otro para auditoría y otro para RabbitMQ. Las cachés de Maven y Node se conservan. Los objetos de un bucket externo quedan fuera de este ciclo.
+**Cada arranque de desarrollo empieza con datos nuevos.** El lanzador elimina los contenedores y volúmenes anónimos del modo elegido y crea un volumen para PostGIS, otro para auditoría y otro para RabbitMQ. Se conservan las cachés de Maven. Docker reutiliza la capa de instalación de Node mientras no cambien los archivos de dependencias. Al modificar `package.json` o su lockfile, reconstruye la imagen con `-Build`. La imagen aporta `/app/node_modules` para evitar que un volumen anterior oculte el SDK instalado. Los objetos de un bucket externo quedan fuera de este ciclo.
 
 ## Comprobar el arranque
 
@@ -70,13 +70,32 @@ Remove-Variable login
 
 Mailpit recibe SMTP en el puerto 1025 y muestra los correos en `http://localhost:9999`. Las cuentas de pruebas de frontend mantienen sus UUID y sus pertenencias. Los expedientes de referencia de rendimiento se describen en [fixtures k6](../k6/fixtures/README.md).
 
-En «Mis reportes» el titular puede abrir el detalle y actualizar el historial. Si Docker Desktop tiene poca memoria, detén la aplicación con `./scripts/run.ps1 -Action stop` antes de lanzar las pruebas Java en Docker. Metro utiliza dos procesos de transformación. Si Windows no notifica a Metro un cambio en los archivos montados, reinicia solo el contenedor de Expo con `docker restart urban-pulse-dev-frontend-1` y recarga el navegador cuando esté disponible.
+Si Docker Desktop tiene poca memoria, detén la aplicación con `./scripts/run.ps1 -Action stop` antes de lanzar las pruebas Java en Docker. Metro utiliza dos procesos de transformación. Si Windows no notifica a Metro un cambio en los archivos montados, reinicia solo el contenedor de Expo con `docker restart urban-pulse-dev-frontend-1` y recarga el navegador cuando esté disponible.
+
+## Recorridos del cliente
+
+Abre [UrbanPulse](http://localhost:8888) cuando haya terminado el seed. La cuenta conserva todos sus permisos. Si tiene varios, el inicio prioriza revisión, coordinación, trabajo asignado, auditoría y finalmente reportes propios. La barra lateral o «Menú» permite cambiar de ámbito. «Mi perfil» reúne el nombre, las pertenencias, el canje de invitaciones, la contraseña y la actualización de permisos.
+
+| Cuenta del seed | Recorrido |
+| --- | --- |
+| `demo.citizen@urbanpulse.test` | Envía un reporte con un punto del mapa, coordenadas o ubicación del dispositivo. En el detalle puedes corregirlo mientras siga sin revisar, responder a una solicitud de información y consultar el historial. Las fotos se añaden después del alta. |
+| `demo.operator@urbanpulse.test` | Busca el reporte en «Revisar reportes». Comprueba los posibles duplicados y revisa el contenido. Tras la primera validación, abre la incidencia, fija la prioridad y derívala a Mantenimiento. |
+| `demo.coordinator@urbanpulse.test` | Desde «Mi departamento» asigna el trabajo a una persona elegible o a un equipo. En «Departamentos» puedes consultar el personal y gestionar equipos de la unidad. |
+| `demo.technician@urbanpulse.test` | En «Mi trabajo» acepta la asignación, inicia la intervención, añade un comentario interno y registra la resolución. Al terminar el trabajo puedes perder el acceso al expediente. |
+| `demo.admin@urbanpulse.test` | Supervisa la resolución y el cierre. Consulta usuarios, invitaciones, catálogos y pertenencias. Los códigos de verificación e invitación llegan a Mailpit. |
+| `demo.auditor@urbanpulse.test` | Consulta eventos, detalle y estadísticas de auditoría. El historial individual requiere además permiso de lectura sobre el reporte. |
+
+En «Mapa de incidencias» acerca las agrupaciones o explora la lista equivalente. Los símbolos distinguen puntos exactos y aproximados. La ficha solo enlaza al expediente si la API lo permite. El callejero es opcional. En «Activos urbanos» puedes buscar por origen o por proximidad. La población sintética puede devolver una colección vacía.
+
+Para comprobar estos recorridos sin configurar proveedores, utiliza el [laboratorio del cliente](testing.md#cliente-expo). Las URL de loopback del laboratorio son para el navegador local. En un teléfono cada `localhost` se refiere al propio dispositivo. Una prueba nativa requiere orígenes de ambas API accesibles desde ese dispositivo y un entorno de prueba autorizado. Los comandos de exportación solo comprueban el empaquetado.
+
+La [configuración de Expo](../frontend/app.json) usa `es.grupo18.urbanpulse` como identificador de aplicación para Android e iOS. Se ha elegido para el desarrollo, siguiendo el espacio de nombres del proyecto. Antes de distribuir una compilación, confirma su disponibilidad y configura la firma en cada plataforma. La ubicación se solicita en primer plano al pulsar el control correspondiente. También se puede elegir el punto en el mapa o escribir las coordenadas.
 
 ## Auditoría en desarrollo y modos de ensayo
 
 Acceder a Auditoría con `demo.auditor@urbanpulse.test` o `demo.admin@urbanpulse.test`, contraseña local `demo-password`. La API pública de auditoría escucha en 8081, su base en 5433 y RabbitMQ en 5673 con consola en 15673. Los puertos se enlazan a loopback. El aprovisionador crea las colas v1, v2 y de mensajes fallidos. La firma JWT permanece en el backend.
 
-El panel muestra inicialmente las últimas 31 fechas UTC, incluida la actual. Puedes cambiar el intervalo en «Filtros» para consultar otro periodo. Las estadísticas y el registro comparten los filtros. «Siguiente» utiliza el cursor que devuelve el servidor.
+El panel muestra inicialmente las últimas 31 fechas UTC, incluida la actual. Las filas de eventos, el detalle y los agregados diarios de auditoría usan UTC. Las bandejas de reportes e incidencias muestran y filtran por los días de la zona local del dispositivo. Puedes cambiar las fechas y acotar las horas UTC en «Más filtros». El registro admite consultas más amplias. Para las estadísticas se necesitan ambas fechas y un máximo de 31 días inclusivos. «Siguiente» utiliza el cursor que devuelve el servidor.
 
 Para ensayar con datos sintéticos, consulta los [modos de auditoría e integración](operations.md). Detén el modo anterior para liberar los puertos compartidos.
 

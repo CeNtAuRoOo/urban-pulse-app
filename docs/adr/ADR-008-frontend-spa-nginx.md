@@ -4,7 +4,9 @@ ADR-008: Exportación web SPA y contenedor Nginx independiente
 
 ## Estado
 
-Aceptado (estrategia), validación de imagen de producción pendiente
+Aceptado (estrategia), validación de imagen de producción pendiente en la fecha de la decisión.
+
+El 24 y el 25/12/2026 se comprobó [la imagen en local](../testing.md#verificación-local-de-diciembre-de-2026) con orígenes HTTPS de prueba, enlaces directos y recargas en el navegador. Sigue pendiente la validación del [entorno de destino](../pending.md#o01).
 
 ## Fecha
 
