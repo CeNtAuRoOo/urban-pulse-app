@@ -1,0 +1,9 @@
+# Requerimientos Python para microservicio urbano_context
+# Instalación: pip install -r requirements.txt
+
+pandas>=2.1.0
+psycopg2-binary>=2.9.9
+geoalchemy2>=0.14.3
+shapely>=2.0.0
+python-dotenv>=1.0.0
+argparse>=1.4.0
