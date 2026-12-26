@@ -15,7 +15,7 @@ UrbanPulse ya dispone de un mapa provincial, listados y filtros, pero no de una 
 
 ## 2. Contexto y problema
 
-El [inicio actual](<../../frontend/src/app/(demo)/index.tsx>) muestra cinco avisos recientes o pendientes y un acceso al mapa. El [visor](../../frontend/src/features/Map.tsx) utiliza teselas OSM ([document.ts](../../frontend/src/maps/document.ts)), incluye filtros de estado y categoría, agrupaciones, selección, ficha, contador y listado. Los listados disponen de filtros adicionales y las estadísticas de OpenAPI siguen marcadas como `future`. La PR #34 introdujo la separación entre `Report` e `Incident` en el backend; el frontend todavía debe adaptarse al nuevo contrato.
+Al redactar la propuesta, la pantalla de demostración mostraba cinco avisos recientes o pendientes. Tras adaptar el cliente a la separación de `Report` e `Incident` introducida por la PR #34, el [inicio](../../frontend/src/app/index.tsx) abre la bandeja correspondiente a los permisos. El [visor](../../frontend/src/features/territory/map.tsx) combina contorno local y [callejero opcional](../../frontend/src/maps/document.ts), filtros de estado y categoría, agrupaciones, ficha, contador y listado. Las estadísticas operativas de esta propuesta siguen marcadas como `future`. Las de auditoría pertenecen a otro servicio.
 
 La información operativa está repartida entre pantallas. El dashboard permitirá consultar en una misma vista la carga de trabajo, su distribución y evolución. La ampliación solicitada por el profesor incluye a operadores y técnicos. Debemos respetar la distinción entre reportes y expedientes, la privacidad del mapa y el ámbito de cada perfil. La bandeja técnica ya aplica la autorización del trabajo. Los filtros de distrito siguen sujetos a [F03](../pending.md#f03).
 
@@ -102,7 +102,7 @@ flowchart LR
   P --> DB[(PostgreSQL)]
 ```
 
-**Flujo y navegación:** sustituiremos el inicio del personal municipal en `frontend/src/app/(demo)/index.tsx`; mantendremos el inicio ciudadano, el visor `/map` y los enlaces existentes. El ámbito se determinará a partir de los permisos vigentes en el servidor; el booleano `staff` del cliente solo identifica roles globales y no es suficiente. Una cuenta con roles múltiples no pierde su condición ciudadana. Los datos se cargarán al entrar, cambiar los filtros o pulsar «Actualizar». No habrá sondeo periódico, SSE ni WebSockets. Un cambio de filtros reiniciará la paginación y actualizará el listado, mapa y agregados; mover únicamente el mapa no modificará los indicadores globales. La interfaz distinguirá el área visible del ámbito filtrado.
+**Flujo y navegación:** si se aprueba la propuesta, adaptaremos el inicio del personal municipal en [Expo Router](../../frontend/src/app/index.tsx); mantendremos el inicio ciudadano, el visor `/map` y los enlaces existentes. El ámbito se determinará a partir de los permisos vigentes en el servidor; el booleano `staff` del cliente solo identifica roles globales y no es suficiente. Una cuenta con roles múltiples no pierde su condición ciudadana. Los datos se cargarán al entrar, cambiar los filtros o pulsar «Actualizar». No habrá sondeo periódico, SSE ni WebSockets. Un cambio de filtros reiniciará la paginación y actualizará el listado, mapa y agregados; mover únicamente el mapa no modificará los indicadores globales. La interfaz distinguirá el área visible del ámbito filtrado.
 
 | Perfil                             | Ámbito del dashboard operativo                                                                                                                                                                              |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -196,7 +196,7 @@ Los ADR-009 y ADR-017 recogen las decisiones vigentes sobre autorización y mapa
 4. Incorporar vista de coordinador y, con la bandeja vigente, técnico; probar denegación y cambios de asignación.
 5. Desplegar incrementalmente y evaluar k6/uso de teselas; revertir interfaz y cambios aditivos si falla, conservar endpoints actuales.
 
-**Dependencias:** F01/F03/F08, adaptación del frontend a la PR #34, [DD-005](DD-005-contexto-urbano.md) para territorio, [DD-006](DD-006-duplicados.md) para selección de activos y política de acceso. Las consultas de estadísticas no dependen de DD-009. **Compatibilidad:** cambios aditivos, sin migración obligatoria prevista; cualquier índice/migración requerirá revisión Flyway y datos existentes.
+**Dependencias:** F01/F03/F08, contrato de reportes de la PR #34, [DD-005](DD-005-contexto-urbano.md) para territorio, [DD-006](DD-006-duplicados.md) para selección de activos y política de acceso. Las consultas de estadísticas no dependen de DD-009. **Compatibilidad:** cambios aditivos, sin migración obligatoria prevista; cualquier índice/migración requerirá revisión Flyway y datos existentes.
 
 ## 10. Estrategia de verificación y evaluación
 
