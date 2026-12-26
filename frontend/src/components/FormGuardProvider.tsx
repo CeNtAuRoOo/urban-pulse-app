@@ -1,11 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { installBrowserNavigationGuard } from "../platform/navigation-guard";
-import { FormGuardContext } from "../services/form-guard";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { FormGuardContext, type FormGuard } from "../services/form-guard";
+import { useSession } from "../services/session";
 import { UnsavedChanges } from "../services/unsaved-changes";
 import { ConfirmationDialog } from "./ui";
 import { Modal, View, ActivityIndicator, Text } from "react-native";
 
-export function FormGuardProvider({ children }: { children: ReactNode }) {
+type Props = { children: ReactNode; activeGuardRef: RefObject<FormGuard | null> };
+
+export function FormGuardProvider(props: Props) {
+  const { epoch } = useSession();
+  return <SessionForms key={epoch} {...props} />;
+}
+
+function SessionForms({ children, activeGuardRef }: Props) {
   const [changes] = useState(() => new UnsavedChanges());
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -42,7 +49,7 @@ export function FormGuardProvider({ children }: { children: ReactNode }) {
           void execute();
           return;
         }
-        // Keep every dirty registration until the write succeeds and its owner resets the forms.
+        // Conserva cada borrador hasta que se confirme la escritura.
         pending.current = {
           action: () => {
             void execute();
@@ -55,7 +62,12 @@ export function FormGuardProvider({ children }: { children: ReactNode }) {
     }),
     [changes]
   );
-  useEffect(() => installBrowserNavigationGuard(guard), [guard]);
+  useLayoutEffect(() => {
+    activeGuardRef.current = guard;
+    return () => {
+      activeGuardRef.current = null;
+    };
+  }, [guard, activeGuardRef]);
   return (
     <FormGuardContext.Provider value={guard}>
       {children}
@@ -84,13 +96,18 @@ export function FormGuardProvider({ children }: { children: ReactNode }) {
           }
         }}
       />
-      <Modal visible={saving} transparent onRequestClose={() => {}}>
+      <Modal
+        accessibilityLabel="Guardando el expediente"
+        visible={saving}
+        transparent
+        onRequestClose={() => {}}
+      >
         <View
           accessibilityViewIsModal
           style={{ flex: 1, backgroundColor: "#102C3A88", alignItems: "center", justifyContent: "center" }}
         >
           <View style={{ padding: 24, gap: 16, borderRadius: 20, backgroundColor: "white" }}>
-            <ActivityIndicator />
+            <ActivityIndicator accessibilityLabel="Guardando" />
             <Text role="status" accessibilityLiveRegion="polite">
               Guardando el expediente…
             </Text>

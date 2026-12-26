@@ -1,6 +1,6 @@
 # Documentación de UrbanPulse
 
-El backend publica la API 0.10.0. El aviso ciudadano se tramita como reporte y el expediente municipal agrupa los reportes del mismo problema. El cliente Expo aún requiere adaptación. Los escenarios k6 ejercitan el dominio y auditoría en un proyecto desechable. [Inventario REST](api/README.md) · [Adaptaciones aprobadas](pending.md#adaptaciones-aprobadas).
+El backend publica la API 0.10.0. El aviso ciudadano se tramita como reporte y el expediente municipal agrupa los reportes del mismo problema. El [cliente Expo](development.md#recorridos-del-cliente) separa las bandejas de reportes, incidencias y trabajo técnico. Consulta [cómo se organiza](architecture.md#cliente-universal) y [cómo probarlo](testing.md#cliente-expo). Los escenarios k6 ejercitan el dominio y auditoría en un proyecto desechable. [Inventario REST](api/README.md) · [Adaptaciones aprobadas](pending.md#adaptaciones-aprobadas).
 
 | Pregunta                            | Referencia                                                                                             |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |

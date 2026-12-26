@@ -11,11 +11,48 @@ Las [instrucciones de ejecución](../scripts/README.md) y los [requisitos del en
 | Cliente | `npm test` desde `frontend/` | Cliente HTTP, permisos y formularios con datos simulados |
 | Rendimiento | [Baterías k6](../k6/README.md) | Checks, muestras y latencias por operación en un proyecto aislado |
 
-Las pruebas de Node del cliente usan [frontend.test.env](../scripts/env/frontend.test.env). La prueba HTTP manual de Expo opera sobre datos de demostración y modifica el entorno. Sus flujos antiguos de incidencias siguen sujetos a la [adaptación del cliente](pending.md#adaptaciones-aprobadas).
+Las [pruebas del cliente](#cliente-expo) distinguen los dobles aislados de los recorridos que escriben en el laboratorio integrado.
 
 En local puedes añadir `-Docker` a cualquiera de los dos comandos de pruebas Java para ejecutar Maven y el JDK en Docker. Los informes quedan en `target/surefire-reports` y `target/failsafe-reports` del módulo correspondiente. Para reproducir la secuencia completa sigue la [guía del backend](../backend/README.md).
 
 Cada módulo Java guarda los valores de prueba en `src/test/resources/application-test.properties`. Las direcciones y puertos de los contenedores los aporta `@DynamicPropertySource`. Los perfiles de [proveedores externos](../backend/README.md#pruebas-externas-excluidas) quedan fuera de la CI ordinaria.
+
+## Cliente Expo
+
+En PowerShell 7, desde la raíz y en una sesión de prueba, usa Node 24, el lockfile y los dos orígenes públicos de [frontend.test.env](../scripts/env/frontend.test.env). Las pruebas leen los demás datos sintéticos en Node. Mantén esas variables fuera del proceso de Expo.
+
+```powershell
+$env:EXPO_NO_DOTENV = '1'
+$env:EXPO_NO_TELEMETRY = '1'
+Get-Content scripts/env/frontend.test.env | Where-Object { $_ -like 'EXPO_PUBLIC_*' } | ForEach-Object {
+    $nombre, $valor = $_ -split '=', 2
+    [Environment]::SetEnvironmentVariable($nombre, $valor, 'Process')
+}
+Push-Location frontend
+npm ci
+npm test
+npx tsc --noEmit
+npm run lint
+npx expo install --check
+npx expo export --platform web
+npm audit
+npm audit --omit=dev
+Pop-Location
+```
+
+`npm test` comprueba la copia local de Leaflet, el contorno provincial y los avisos de licencia, y ejecuta las pruebas de Node de los servicios, permisos, formularios y recorridos con datos simulados. Para comprobar los paquetes nativos, ejecuta desde `frontend/` el mismo comando de exportación con `--platform android --output-dir "$env:TEMP/urbanpulse-android-test"` y `--platform ios --output-dir "$env:TEMP/urbanpulse-ios-test"`. Usa directorios distintos de la exportación destinada a Nginx. La exportación comprueba Metro y el código de cada plataforma. Las pruebas de permisos, almacenamiento, navegación, ficheros, ubicación y WebView en equipos reales requieren una compilación nativa.
+
+### Laboratorio en navegador
+
+Comprueba en Docker Desktop el proyecto, los puertos libres y los volúmenes según la [guía de ejecución](../scripts/README.md). Utiliza un laboratorio local de uso exclusivo con datos desechables. El modo `integration` conserva los datos entre arranques. En la raíz, ejecuta `./scripts/run.ps1 -Mode integration -Seed -Web -Build` y espera a que termine el seed, a que ambos servicios estén sanos y a que abra [Expo](http://localhost:8888). Se necesita Chrome instalado para Playwright o un ejecutable compatible indicado en `CHROME_EXECUTABLE`.
+
+| Desde `frontend/` | Alcance |
+| --- | --- |
+| `npm run test:integration` | Usa el cliente HTTP contra los dos servidores, además de Mailpit. Comprueba CORS, identidad, permisos, catálogos, invitaciones, ETag, eventos y estadísticas. |
+| `npm run test:browser` | Abre la aplicación en Chrome. Recorre las cuentas, la revisión, el trabajo individual y colectivo, los conflictos, la privacidad, el mapa y la auditoría. Comprueba peticiones, teclado, tamaños y accesibilidad con axe. La ubicación del navegador se controla en la prueba. |
+| `npm run test:isolated` | Intercepta ambas API en el navegador y bloquea los demás destinos externos. Prueba respuestas de error, pérdida de acceso, conflictos, caducidad, fotografías y límites del mapa con dobles. Comprueba los borradores al usar Atrás y Adelante y al recuperar la conexión. Solo necesita la web local con los orígenes sintéticos. |
+
+Las dos primeras baterías **escriben datos**. [El control de entorno](../frontend/scripts/test-lab.cjs) verifica el proyecto integrado, los servicios y el seed antes de comenzar. El límite de accesos por IP o cuenta se comparte entre baterías y recorridos a mano. Si llega un 429, respeta `Retry-After` antes de repetir la prueba. El almacén de objetos permanece deshabilitado. Las pruebas de fotografías con dobles y el tratamiento del fallo real del almacén no acreditan una subida a un proveedor. Para repetir los recorridos a mano, consulta [Desarrollo](development.md#recorridos-del-cliente). Al terminar, detén el laboratorio con `./scripts/run.ps1 -Mode integration -Seed -Web -Action stop` desde la raíz.
 
 ## Verificación automática
 
@@ -27,6 +64,27 @@ El [lanzador](../tools/integration/lab.mjs) usa el perfil `lab` de [Compose](../
 El [E2E](../tools/integration/integration-e2e.mjs) carga identidades mínimas en una base vacía. Con `-Seed` sustituye esa preparación por dos ejecuciones del seed completo y comprueba su idempotencia. Interrumpe el broker, reinicia el dominio, detiene el consumidor y prueba ingesta sin autorización disponible. Simula una reentrega cambiando el estado de publicación de hechos sintéticos ya confirmados. Comprueba la respuesta de las sondas ante la pérdida y recuperación del PostgreSQL municipal. Estas operaciones mutativas se limitan al proyecto efímero.
 
 La [conciliación](../tools/integration/reconcile.mjs) compara la cantidad y el SHA-256 de los cuerpos ordenados por UUID. Normaliza instantes y nulos opcionales y excluye metadatos de transporte y recepción. El ensayo contrasta también cada pareja de hechos de alta, reentrega sin segunda inserción, permisos, CORS, contexto y correlación HTTP. Al salir, el lanzador comprueba la pertenencia de recursos antes de retirarlos. Una interrupción externa puede dejar recursos que requieren identificación y revisión antes de su retirada.
+
+## Verificación local de diciembre de 2026
+
+La revisión del 23 al 26 de diciembre (UTC) se realizó en Windows con PowerShell 7, Node 24, Chrome y Docker Desktop con contenedores Linux. Los ensayos usaron credenciales sintéticas de laboratorio.
+
+| Ámbito | Resultado local |
+| --- | --- |
+| Cliente | Instalación limpia con `npm ci`, verificación de los recursos y sus licencias, 44 pruebas de Node sin omisiones, TypeScript, lint y compatibilidad del SDK correctos. En un contenedor Linux sin red se repitieron la instalación desde la caché de npm, las pruebas, TypeScript, lint y la exportación web. Los [avisos de npm](../SECURITY.md) siguen abiertos. |
+| Integración HTTP | 13 grupos superados con los dos orígenes, CORS, Mailpit, ETag y revocación de credenciales. |
+| Interfaz web | Los 15 grupos de pruebas en Chrome pasaron con los seis perfiles del seed y una cuenta con permisos acumulados. Se contrastaron respuestas, paginación, historial eventual, conflictos 409 y 412, conservación de borradores al retroceder o avanzar y pérdida del acceso tras resolver. Se revisaron móvil, tableta y escritorio a 360, 375, 390, 768 y 1440 px, ampliación al 200 %, teclado, foco, movimiento reducido y controles automáticos con axe. También se comprobó el ajuste de los filtros de auditoría a 320 px. |
+| Distribución web | Se construyó la imagen con dos orígenes HTTPS de prueba. Pasaron `nginx -t`, las rutas profundas, la recarga, gzip y el 404 de recursos ausentes. Se rechazaron orígenes omitidos, HTTP, loopback y una ruta no admitida. Se revisaron los dos orígenes, los avisos de licencia y 31 patrones de secretos y rutas internas en las exportaciones y en la imagen. Para las pruebas de navegador con las API de integración se montó en el mismo Nginx la exportación con orígenes locales en modo de solo lectura. |
+| Android e iOS | Se inspeccionaron permisos y configuración, se generó el proyecto Android en una copia desechable y se exportaron ambos paquetes Hermes. No hubo compilación nativa ni pruebas en dispositivo. |
+| Servicios | `test.ps1 -Docker` registró 248 unitarias y 350 de integración en dominio y 34 y 43 en auditoría. Los XML de Surefire y Failsafe no registraron errores, fallos ni omisiones. Javadoc terminó con 49 y 8 avisos, respectivamente. Pasaron el ensayo independiente y el integrado con doble carga del seed. Este último concilió 11.576 eventos tras las pruebas de caída y recuperación de servicios. |
+| Herramientas y contratos | 27 pruebas de Node, 6 de Python y 7 de contratos y ejemplos superadas. OpenAPI se validó con avisos de licencia de Redocly. La sincronización de eventos fue correcta. |
+| k6 | 91 pruebas sin red y 2 con respuestas sintéticas superadas. El smoke integrado completó siete escenarios con 52 peticiones y 197 comprobaciones. Se conciliaron 11.572 eventos antes y 11.575 después. No fue una prueba de carga. |
+
+Al cruzar las respuestas 2xx observadas en los recorridos web con el método y la ruta de OpenAPI, se identificaron 76 de las 84 operaciones municipales y las 4 de auditoría. El recuento distingue operaciones, sin pretender cubrir todas las combinaciones de permisos o parámetros. Las dos listas de fotografías respondieron en el laboratorio. El intento de subir una foto de reporte recibió 503 al faltar el almacén.
+
+En dos ejecuciones de navegador se observó un 422 inesperado al canjear una invitación y un 401 al consultar las categorías después de iniciar sesión. Ambos pasos se completaron en las repeticiones. No se pudo determinar la causa. Al concatenar varios recorridos también se alcanzó el límite de accesos por IP (429).
+
+En los 11 grupos de pruebas aisladas se usaron dobles. Fue el único entorno con respuestas satisfactorias para las ocho operaciones de subida, metadatos individuales, contenido y retirada de fotos de reporte y de trabajo. También se ensayaron con dobles los fallos de lectura al recuperar un borrador, la reanudación tras un 503 con permisos iguales, modificados o revocados, los límites del mapa, la caída del callejero y una ficha de activo con geometría. Con el seed se probaron las consultas de catálogo y proximidad vacías. Las [pruebas nativas y con proveedores](pending.md#f11) siguen pendientes.
 
 ## Verificación local del 20/12/2026
 

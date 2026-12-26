@@ -1,1 +1,94 @@
-html,body,#root{min-height:100%;margin:0;background:#F7F8F5}*{box-sizing:border-box}a{text-decoration:none}button,input,textarea,select{font:inherit}:focus-visible{outline:3px solid #00695F;outline-offset:3px}body{color:#172C42}::selection{background:#B8E8E1}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}.leaflet-container{font-family:system-ui,sans-serif;z-index:0}.leaflet-control-attribution a{color:#06655F}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: #f3f6fb;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  color: #10294a;
+  text-rendering: optimizeLegibility;
+}
+a {
+  text-decoration: none;
+}
+input,
+textarea,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+input,
+textarea {
+  caret-color: #124dc5;
+}
+input:not([type="date"]):focus,
+textarea:focus {
+  outline: 0;
+}
+:where(a, button, select, [tabindex]):focus-visible {
+  outline: 3px solid #124dc5 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #fff;
+}
+/* Al navegar, el título recibe el foco de lectura sin convertirse en un control. */
+#main-content :is(h1, [role="heading"])[tabindex="-1"]:focus {
+  outline: none !important;
+  box-shadow: none;
+}
+:where(a, button, [role="button"]) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+:where(div, span, a, [role="heading"]) {
+  overflow-wrap: anywhere;
+}
+[role="heading"],
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  scroll-margin-top: 12px;
+}
+::selection {
+  background: #d6e5ff;
+  color: #10294a;
+}
+[role="listitem"] a:focus-visible,
+[role="listitem"] [role="button"]:focus-visible {
+  outline-offset: -3px !important;
+}
+[role="dialog"] {
+  overscroll-behavior: contain;
+}
+.up-skip {
+  position: fixed;
+  top: -100px;
+  left: 8px;
+  z-index: 10000;
+  background: white;
+  color: #124dc5;
+  padding: 12px;
+  font: 600 16px system-ui;
+}
+.up-skip:focus {
+  top: 8px;
+}
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
