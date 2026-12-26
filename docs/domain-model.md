@@ -80,13 +80,9 @@ La resolución finaliza el trabajo y establece `resolvedAt`. Los reportes tardí
 
 La autorización para consultar coordenadas cartográficas es independiente del acceso al expediente completo.
 
-### 3.4. Territorio y contexto urbano — persistencia parcial
+### 3.4. Territorio y contexto urbano
 
-La migración `V1__initial_schema.sql` habilita PostGIS, crea el esquema `cartografia`, la tabla `contexto_urbano` y sus índices GiST/B-tree. `UrbanAsset` es una entidad JPA implementada que representa filas de esa tabla. El módulo `urban_context` dispone de `GET /api/v1/urban-assets`, catálogo por cursor con filtro opcional `type` sobre `source_table` y búsqueda de los 500 más próximos como máximo con `ST_DWithin`/`ST_Distance`; la geometría se serializa como WKT en SRID 25830. Véase [PostGIS y contexto urbano](design-docs/DD-004-territorio.md).
-
-Esta implementación es un catálogo unificado que se instala vacío: no es todavía una integración con proveedores. `UrbanAssetAssociation`, `ExternalSource`, `ExternalObservation` y `UrbanContextViewDTO` continúan siendo conceptos de diseño para vincular activos, fuentes y datos contextuales con incidencias o zonas. `UrbanContextViewDTO` es una **vista**, no una tabla. No hay endpoints implementados de asociación, observaciones externas ni contexto agregado por incidencia. Los ámbitos IA, clasificación, predicción, hotspots y RAG siguen siendo mejoras futuras.
-
-Compose y Testcontainers utilizan PostgreSQL 18 con PostGIS 3.6. La suite `UrbanAssetControllerIT` recorre HTTP, seguridad, Hibernate Spatial y la tabla calificada en `cartografia` con datos sintéticos.
+El catálogo espacial `cartografia.contexto_urbano` del monolito permanece para la detección de duplicados. El módulo `urban_context` se ha extraído al microservicio `urban-context` (ADR-020), con base propia y esquema `urban_context`. Tablas: `datasets`, `contexto_urbano` (entidad `Feature`, con `geom` EPSG:25830 y `attributes` JSONB) y `observations` (AEMET). La API REST `/api/v1/urban-context/*` y el servicio gRPC `UrbanContextService` sustituyen las consultas del monolito. La ingesta de conjuntos municipales y barrios/distritos sigue siendo un proceso Python pendiente. `UrbanAssetAssociation`, `ExternalSource`, `ExternalObservation` y `UrbanContextViewDTO` siguen siendo conceptos de diseño; no hay endpoints implementados de asociación, observaciones externas ni contexto agregado. [ADR-020](adr/ADR-020-contexto-urbano-microservicio.md) · [DD-005](design-docs/DD-005-contexto-urbano.md).
 
 ## 4. Invitaciones y concesión de permisos
 

@@ -11,3 +11,4 @@ El backend publica la API 0.10.0. El aviso ciudadano se tramita como reporte y e
 | ¿Cómo arranco y pruebo el sistema?  | [Comandos](../scripts/README.md), [desarrollo](development.md), [CI local del backend](../backend/README.md), [pruebas de carga](../k6/README.md) y [despliegue](deployment.md)        |
 | ¿Qué decisiones explican el diseño? | [ADR](adr/README.md), [documentos de diseño](design-docs/README.md) y [diagramas](diagrams/README.md)  |
 | ¿Qué queda por resolver? | [Registro de pendientes](pending.md) y [cobertura de RF01–RF26](pending.md#trazabilidad-de-requisitos) |
+| ¿Dónde vive el contexto urbano? | [ADR-020](adr/ADR-020-contexto-urbano-microservicio.md), [DD-005](design-docs/DD-005-contexto-urbano.md) |

@@ -1,0 +1,74 @@
+name: urban-pulse-app
+
+services:
+  ofelia:
+    image: mcuadros/ofelia:latest
+    container_name: urban-context-scheduler
+    restart: unless-stopped
+    depends_on:
+      - urban-context-dev
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command: daemon --docker
+    labels:
+      ofelia.enabled: "false"
+
+  urban-context-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Carga .env.context (BD real). Si existe .env.context.local, lo
+    # sobreescribe — solo lo creas para tests manuales contra postgres-local.
+    env_file:
+      - path: ./.env.context
+        required: true
+      - path: ./.env.context.local
+        required: false
+    ports:
+      - '127.0.0.1:8082:8082'
+      - '127.0.0.1:9090:9090'
+      - '127.0.0.1:50051:50051'   # gRPC (opcional, para inspección)
+    networks:
+      default:
+        aliases:
+          - urban-context
+    healthcheck:
+      test: ["CMD", "bash", "-c", "timeout 2 bash -c '</dev/tcp/localhost/8082'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    labels:
+      ofelia.enabled: "true"
+      ofelia.job-exec.ingesta.schedule: "@every 240h"
+      ofelia.job-exec.ingesta.command: "python /app/ingesta_urban_context.py"
+      ofelia.job-exec.ingesta.container: "urban-pulse-app-urban-context-dev-1"
+
+  # Solo se levanta con `--profile local-db`. Puerta 5433 para no chocar
+  # con el postgres real que ya escucha en 5432.
+  postgres-local:
+    image: postgis/postgis:18-3.6-alpine
+    container_name: urban-context-postgres-local
+    profiles: ["local-db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: urban_context
+      POSTGRES_USER: urban
+      POSTGRES_PASSWORD: urban
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - urban-context-pgdata-local:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U urban -d urban_context"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      default:
+        aliases:
+          - postgres-local
+
+volumes:
+  urban-context-pgdata-local: {}

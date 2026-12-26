@@ -165,3 +165,7 @@ Con 10.000 reportes se conciliaron 11.572 UUID distintos en ambos almacenes, sin
 | RQ-A05    | Build y migraciones separados, salud, métricas de pendientes y DLQ | Ambas suites, parada individual de listeners y reenvío v1/v2                                                                        | Diagnóstico local comprobado. Observabilidad avanzada y alertas pendientes.                             |
 | RC-A01    | Servicio y PostgreSQL propios, UUID y paginación                   | Compose, OpenAPI, pruebas de privilegios y de proyección                                                                            | Verificado en desarrollo. Sin acceso SQL al dominio desde Audit Service.                                |
 | RC-A02    | Java, Spring, PostgreSQL, RabbitMQ y Expo en desarrollo            | Ambos modos Compose y k6                                                                                                            | Acreditado en local, sin ensayo cloud.                                                                  |
+
+## Contexto urbano
+
+`mvn -B clean test` en `urban-context/` ejecuta unitarios, `@WebMvcTest` y `UrbanContextServiceImplTest` (mock). `mvn -B verify` ejecuta `UrbanContextIntegrationTest` con Testcontainers PostGIS efímero. `spring.grpc.server.port=0` evita colisión con el contenedor local. El secreto JWT de test está en `src/test/resources/application-test.properties` y no se reutiliza en producción. [ADR-020](adr/ADR-020-contexto-urbano-microservicio.md).

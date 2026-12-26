@@ -1,0 +1,157 @@
+syntax = "proto3";
+
+package urban.context.v1;
+
+// ============================================
+// Mensajes base (features)
+// ============================================
+
+message FeatureId {
+    string id = 1;
+}
+
+message Feature {
+    FeatureId id = 1;
+    string name = 2;
+    string type = 3;
+    string category = 4;
+
+    // Geometría: POINT en EPSG:4326 (WGS84)
+    repeated double lat = 5;
+    repeated double lon = 6;
+
+    map<string, string> attributes = 7;
+
+    string source_version = 8;
+    string data_validity_start = 9;
+    string data_validity_end = 10;
+}
+
+message SearchFeaturesResponse {
+    repeated Feature features = 1;
+    int32 total = 2;
+    int32 page = 3;
+    int32 page_size = 4;
+}
+
+message SearchFeaturesByGeomRequest {
+    repeated double lat = 1;
+    repeated double lon = 2;
+    int32 max_distance_meters = 3; // default: 100
+}
+
+message LookupAdminAreaRequest {
+    repeated double lat = 1;
+    repeated double lon = 2;
+    string target_type = 3; // 'barrio' | 'distrito'
+}
+
+message LookupAdminAreaResponse {
+    bool found = 1;
+    Feature admin_area = 2;
+}
+
+// ============================================
+// Datasets
+// ============================================
+
+message Dataset {
+    int32 id = 1;
+    string dataset_id = 2;
+    string name = 3;
+    string description = 4;
+    string source_type = 5; // 'MALAGA_OPEN_DATA' | 'AEMET'
+    string data_type = 6;   // 'CSV' | 'JSON' | 'GeoJSON'
+    bool is_active = 7;
+    string version = 8;
+}
+
+message ListDatasetsRequest {
+    int32 min_id = 1;
+    bool include_inactive = 2;
+}
+
+message ListDatasetsResponse {
+    repeated Dataset datasets = 1;
+    int32 total = 2;
+}
+
+// ============================================
+// Observations (AEMET weather data)
+// ============================================
+
+message Observation {
+    int32 id = 1;
+    string feature_id = 2;
+    int32 dataset_id = 3;
+    string timestamp = 4;                       // ISO-8601
+    optional double temperature_celsius = 5;
+    optional double humidity_percent = 6;
+    optional double wind_speed_kmh = 7;
+    optional double wind_direction_degrees = 8;
+    optional double precipitation_mm = 9;
+    optional double pressure_hpa = 10;
+    string created_at = 11;                     // ISO-8601
+}
+
+message GetObservationsRequest {
+    string feature_id = 1;                      // optional
+    string from_timestamp = 2;                  // optional, ISO-8601
+    string to_timestamp = 3;                    // optional, ISO-8601
+    int32 page = 4;                             // 0-indexed
+    int32 page_size = 5;                        // default 20, max 500
+}
+
+message GetObservationsResponse {
+    repeated Observation observations = 1;
+    int32 total = 2;
+    int32 page = 3;
+    int32 page_size = 4;
+}
+
+message GetLatestObservationRequest {
+    string feature_id = 1;
+}
+
+// ============================================
+// Requests que ya existían
+// ============================================
+
+message GetFeatureRequest {
+    FeatureId feature_id = 1;
+}
+
+message UpdateFeatureRequest {
+    FeatureId feature_id = 1;
+    Feature update_data = 2;
+}
+
+message DeleteFeatureRequest {
+    FeatureId feature_id = 1;
+}
+
+message BatchInsertFeaturesRequest {
+    repeated Feature features = 1;
+}
+
+message BatchUpdateFeaturesRequest {
+    repeated Feature update_data = 1;
+}
+
+message BulkObservationsRequest {
+    repeated Observation observations = 1;
+}
+
+// ============================================
+// Servicio
+// ============================================
+
+service UrbanContextService {
+    rpc GetFeature(GetFeatureRequest) returns (Feature) {}
+    rpc SearchFeaturesByGeom(SearchFeaturesByGeomRequest) returns (SearchFeaturesResponse) {}
+    rpc ListDatasets(ListDatasetsRequest) returns (ListDatasetsResponse) {}
+    rpc LookupAdminArea(LookupAdminAreaRequest) returns (LookupAdminAreaResponse) {}
+
+    rpc GetObservations(GetObservationsRequest) returns (GetObservationsResponse);
+    rpc GetLatestObservation(GetLatestObservationRequest) returns (Observation);
+}
