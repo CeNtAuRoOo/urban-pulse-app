@@ -1,6 +1,4 @@
-import { type Href } from "expo-router";
-import { AppLink as Link } from "./AppLink";
-import { useId, useState, type ReactNode } from "react";
+import { createContext, type PropsWithChildren, type ReactNode, use, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -8,628 +6,522 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
-  useWindowDimensions,
-  type TextInputProps,
-  type StyleProp,
+  type TextProps,
   type ViewStyle,
+  type StyleProp,
+  type PressableStateCallbackType,
 } from "react-native";
-import Feather from "@expo/vector-icons/Feather";
-import { colors as c, displayFont } from "../design/tokens";
-import type { Pagination } from "../types/api";
-import { ApiError } from "../services/http";
-export const styles = StyleSheet.create({
-  stack: { gap: 18 },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 12,
-  },
-  panel: {
-    backgroundColor: c.surface,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: 20,
-    padding: 24,
-    gap: 18,
-  },
-  text: { color: c.ink, fontSize: 15, lineHeight: 23 },
-  muted: { color: c.muted, fontSize: 14, lineHeight: 22 },
-  h1: {
-    color: c.ink,
-    fontSize: 38,
-    lineHeight: 44,
-    fontFamily: displayFont,
-    fontWeight: "700",
-    letterSpacing: -0.7,
-  },
-  h2: { color: c.ink, fontSize: 21, lineHeight: 29, fontWeight: "700" },
-  input: {
-    backgroundColor: c.surface,
-    color: c.ink,
-    borderWidth: 1,
-    borderColor: "#A9BCC5",
-    borderRadius: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 12,
-    minHeight: 46,
-    fontSize: 15,
-  },
-  button: {
-    backgroundColor: c.primary,
-    borderWidth: 1,
-    borderColor: c.primary,
-    minHeight: 46,
-    borderRadius: 12,
-    paddingHorizontal: 17,
-    paddingVertical: 11,
-    flexDirection: "row",
-    gap: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  divider: {
-    borderBottomWidth: 1,
-    borderBottomColor: c.border,
-    paddingVertical: 18,
-    gap: 10,
-  },
-});
-export function Body({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
-  return (
-    <Text selectable style={muted ? styles.muted : styles.text}>
-      {children}
-    </Text>
-  );
-}
-export function Heading({ children, level = 2 }: { children: ReactNode; level?: 1 | 2 | 3 }) {
-  return (
-    <Text role="heading" aria-level={level} style={level === 1 ? styles.h1 : styles.h2}>
-      {children}
-    </Text>
-  );
-}
-export function Stack({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.stack, style]}>{children}</View>;
-}
-export function Row({ children }: { children: ReactNode }) {
-  return <View style={styles.row}>{children}</View>;
-}
-export function Panel({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <View style={styles.panel}>
-      {title ? <Heading>{title}</Heading> : null}
-      {children}
-    </View>
-  );
-}
-export function PageHeading({
-  title,
-  description,
-  children,
+import { Image } from "expo-image";
+import { Lucide, type LucideIconName } from "@react-native-vector-icons/lucide";
+import type { Href } from "expo-router";
+import {
+  c,
+  font,
+  layout as l,
+  round,
+  space,
+  tone,
+  type Tone,
+  type Variant,
+  type as scale,
+  useSize,
+} from "@/design/tokens";
+import { AppLink, LinkSurface } from "./AppLink";
+
+export type IconName = LucideIconName;
+export function Icon({
+  name,
+  size = 19,
+  color = c.muted,
 }: {
-  title: string;
-  description?: string;
-  children?: ReactNode;
+  name: IconName;
+  size?: number;
+  color?: string;
 }) {
   return (
-    <View style={[styles.row, { justifyContent: "space-between", marginBottom: 12 }]}>
-      <View style={{ flexGrow: 1, flexBasis: 320, gap: 8 }}>
-        <Heading level={1}>{title}</Heading>
-        {description ? <Body muted>{description}</Body> : null}
-      </View>
-      {children}
-    </View>
+    <Lucide
+      name={name}
+      size={size}
+      color={color}
+      accessible={false}
+      aria-hidden
+      style={{ lineHeight: size + 3, includeFontPadding: false }}
+    />
   );
 }
-export function Button({
-  children,
-  onPress,
-  disabled = false,
-  secondary = false,
-  danger = false,
-  icon,
-}: {
-  children: ReactNode;
-  onPress: () => void;
-  disabled?: boolean;
-  secondary?: boolean;
-  danger?: boolean;
-  icon?: React.ComponentProps<typeof Feather>["name"];
-}) {
+export function Brand({ light = false, size = 34 }: { light?: boolean; size?: number }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={typeof children === "string" ? children : undefined}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-        styles.button,
-        secondary && { backgroundColor: c.surface, borderColor: c.border },
-        danger && { backgroundColor: c.danger, borderColor: c.danger },
-        (pressed || hovered) && { opacity: 0.8 },
-        disabled && { opacity: 0.5 },
-      ]}
-    >
-      {icon ? <Feather name={icon} size={18} color={secondary ? c.ink : "#fff"} /> : null}
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
+      <Image
+        source={
+          light ? require("../../assets/images/mark-light.png") : require("../../assets/images/mark.png")
+        }
+        style={{ height: size, width: size }}
+        accessible={false}
+        accessibilityLabel=""
+      />
       <Text
         style={{
-          fontSize: 14,
-          fontWeight: "600",
-          color: secondary ? c.ink : "#fff",
+          fontFamily: font.heavy,
+          color: light ? c.paper : c.ink,
+          fontSize: size * 0.68,
+          lineHeight: size,
+          letterSpacing: -0.85,
         }}
       >
-        {children}
+        UrbanPulse
       </Text>
+    </View>
+  );
+}
+type CopyProps = TextProps & { variant?: Variant; color?: string };
+export function Copy({ variant = "body", color = c.text, style, ...props }: CopyProps) {
+  return <Text {...props} style={[scale[variant], { color, flexShrink: 1 }, style]} />;
+}
+export function Heading({
+  level = 2,
+  children,
+  variant,
+  style,
+  ...props
+}: CopyProps & { level?: 1 | 2 | 3 | 4 }) {
+  const { compact } = useSize();
+  return (
+    <Copy
+      role="heading"
+      aria-level={level}
+      variant={
+        variant ?? (level === 1 ? (compact ? "title" : "display") : level === 2 ? "heading" : "subhead")
+      }
+      color={c.ink}
+      style={style}
+      {...props}
+    >
+      {children}
+    </Copy>
+  );
+}
+export function Caption({ children, ...props }: CopyProps) {
+  return (
+    <Copy color={c.muted} variant="small" {...props}>
+      {children}
+    </Copy>
+  );
+}
+export function Row({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[l.row, style]}>{children}</View>;
+}
+export function Group({
+  children,
+  gap = 16,
+  style,
+}: PropsWithChildren<{ gap?: number; style?: StyleProp<ViewStyle> }>) {
+  return <View style={[{ gap, minWidth: 0 }, style]}>{children}</View>;
+}
+export function Panel({
+  children,
+  style,
+  flush = false,
+}: PropsWithChildren<{ style?: StyleProp<ViewStyle>; flush?: boolean }>) {
+  const { compact } = useSize();
+  return <View style={[l.panel, !flush && { padding: compact ? 16 : 24, gap: 18 }, style]}>{children}</View>;
+}
+export function Badge({
+  children,
+  kind = "neutral",
+  icon,
+}: PropsWithChildren<{ kind?: Tone; icon?: IconName }>) {
+  const [ink, bg] = tone[kind];
+  return (
+    <View style={[s.badge, { backgroundColor: bg }]}>
+      {icon ? <Icon name={icon} color={ink} size={14} /> : null}
+      <Copy variant="caption" color={ink}>
+        {children}
+      </Copy>
+    </View>
+  );
+}
+type Kind = "primary" | "secondary" | "quiet" | "danger" | "sun" | "inverse";
+const buttons: Record<Kind, readonly [string, string, string, string]> = {
+  primary: [c.paper, c.blue, c.blueDark, c.blue],
+  secondary: [c.text, c.paper, c.blueWash, c.line],
+  quiet: [c.blue, c.transparent, c.blueWash, c.transparent],
+  danger: [c.paper, c.red, c.redDark, c.red],
+  sun: [c.rail, c.sun, c.sunLight, c.sun],
+  inverse: [c.paper, c.transparent, c.railHover, c.transparent],
+};
+type ActionProps = {
+  label: string;
+  icon?: IconName;
+  end?: IconName;
+  kind?: Kind;
+  style?: StyleProp<ViewStyle>;
+  onlyIcon?: boolean;
+};
+type ButtonProps = ActionProps & {
+  onPress: () => void;
+  busy?: boolean;
+  disabled?: boolean;
+  expanded?: boolean;
+};
+function appearance(kind: Kind, onlyIcon?: boolean, disabled?: boolean, style?: StyleProp<ViewStyle>) {
+  const [, bg, over, border] = buttons[kind];
+  return ({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
+    s.button,
+    onlyIcon && s.square,
+    kind === "quiet" && { paddingHorizontal: 8 },
+    {
+      backgroundColor: disabled ? c.wash : hovered || pressed ? over : bg,
+      borderColor: disabled ? c.line : border,
+    },
+    style,
+  ];
+}
+function Content({
+  label,
+  icon,
+  end,
+  onlyIcon,
+  busy,
+  disabled,
+  kind = "primary",
+}: ActionProps & { busy?: boolean; disabled?: boolean }) {
+  const ink = disabled ? c.muted : buttons[kind][0];
+  return (
+    <>
+      {busy ? (
+        <ActivityIndicator accessibilityLabel={label} size="small" color={ink} />
+      ) : icon ? (
+        <Icon name={icon} color={ink} />
+      ) : null}
+      {!onlyIcon ? (
+        <Copy variant="button" color={ink} style={{ textAlign: "center" }}>
+          {label}
+        </Copy>
+      ) : null}
+      {end && !busy ? <Icon name={end} color={ink} size={18} /> : null}
+    </>
+  );
+}
+export function Button({ onPress, busy = false, disabled = false, expanded, style, ...props }: ButtonProps) {
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={props.label}
+      accessibilityState={{ busy, disabled: disabled || busy, expanded }}
+      disabled={disabled || busy}
+      onPress={onPress}
+      style={appearance(props.kind ?? "primary", props.onlyIcon, disabled, style)}
+    >
+      <Content {...props} busy={busy} disabled={disabled} />
     </Pressable>
   );
 }
-export function NavLink({
-  href,
-  children,
-  button = false,
-}: {
-  href: string;
-  children: ReactNode;
-  button?: boolean;
-}) {
+export function Nav({ href, style, replace, ...props }: ActionProps & { href: Href; replace?: boolean }) {
   return (
-    <Link
-      href={href as Href}
-      style={
-        button
-          ? [
-              styles.button,
-              {
-                color: "#fff",
-                fontSize: 14,
-                fontWeight: "600",
-                textAlign: "center",
-              },
-            ]
-          : {
-              color: c.primaryDark,
-              fontSize: 15,
-              fontWeight: "600",
-              paddingVertical: 10,
-            }
-      }
-    >
-      {children}
-    </Link>
-  );
-}
-export function Field({
-  label,
-  hint,
-  error,
-  multiline,
-  ...props
-}: TextInputProps & { label: string; hint?: string; error?: string }) {
-  const id = useId();
-  return (
-    <View style={{ gap: 7, minWidth: 0 }}>
-      <Text nativeID={`${id}-label`} style={[styles.text, { fontWeight: "600" }]}>
-        {label}
-      </Text>
-      <TextInput
-        accessibilityLabel={label}
-        aria-labelledby={`${id}-label`}
-        aria-describedby={hint || error ? `${id}-hint` : undefined}
-        aria-invalid={!!error}
-        placeholderTextColor={c.muted}
-        autoCapitalize="none"
-        {...props}
-        multiline={multiline}
-        style={[styles.input, multiline && { minHeight: 120, textAlignVertical: "top" }, props.style]}
-      />
-      {hint || error ? (
-        <Text nativeID={`${id}-hint`} style={[styles.muted, error ? { color: c.danger } : {}]}>
-          {error || hint}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-export function Select({
-  label,
-  value,
-  onChange,
-  options,
-  disabled = false,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-  disabled?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <View style={{ gap: 7 }}>
-      <Text style={[styles.text, { fontWeight: "600" }]}>{label}</Text>
-      <Pressable
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={`${label}: ${options.find((x) => x.value === value)?.label || "Seleccionar"}`}
-        accessibilityState={{ expanded: open, disabled }}
-        onPress={() => setOpen(true)}
-        style={[styles.input, styles.row, { justifyContent: "space-between", opacity: disabled ? 0.5 : 1 }]}
+    <AppLink href={href} asChild replace={replace}>
+      <LinkSurface
+        accessibilityLabel={props.label}
+        appearance={appearance(props.kind ?? "secondary", props.onlyIcon, false, style)}
       >
-        <Text style={[styles.text, { flex: 1 }]}>
-          {options.find((x) => x.value === value)?.label || "Seleccionar"}
-        </Text>
-        <Feather name="chevron-down" size={18} color={c.muted} />
-      </Pressable>
-      <Modal visible={open} transparent animationType="none" onRequestClose={() => setOpen(false)}>
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: "#102C3A88",
-            justifyContent: "center",
-            alignItems: "center",
-            padding: 20,
-          }}
-        >
-          <View
-            accessibilityViewIsModal
-            style={[styles.panel, { width: "100%", maxWidth: 520, maxHeight: "80%" }]}
-          >
-            <Heading>{label}</Heading>
-            <ScrollView>
-              {options.map((o) => (
-                <Pressable
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: o.value === value }}
-                  key={o.value}
-                  onPress={() => {
-                    onChange(o.value);
-                    setOpen(false);
-                  }}
-                  style={[
-                    styles.divider,
-                    {
-                      paddingHorizontal: 12,
-                      backgroundColor: o.value === value ? c.tint : c.surface,
-                    },
-                  ]}
-                >
-                  <Text style={styles.text}>{o.label}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            <Button secondary onPress={() => setOpen(false)}>
-              Cerrar
-            </Button>
-          </View>
-        </View>
-      </Modal>
+        <Content {...props} kind={props.kind ?? "secondary"} />
+      </LinkSurface>
+    </AppLink>
+  );
+}
+export function Back({ href, label }: { href: Href; label: string }) {
+  return (
+    <Nav
+      href={href}
+      label={label}
+      kind="quiet"
+      icon="arrow-left"
+      style={{ alignSelf: "flex-start", marginLeft: -8 }}
+    />
+  );
+}
+export function Title({
+  children,
+  description,
+  action,
+}: PropsWithChildren<{ description?: string; action?: ReactNode }>) {
+  return (
+    <View style={l.spread}>
+      <Group gap={5} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 270 }}>
+        <Heading level={1}>{children}</Heading>
+        {description ? (
+          <Copy color={c.muted} style={{ maxWidth: 680 }}>
+            {description}
+          </Copy>
+        ) : null}
+      </Group>
+      {action}
     </View>
   );
 }
-export function Confirm({
-  title,
-  message,
-  onConfirm,
-  children,
-  danger = false,
-  disabled = false,
-}: {
-  title: string;
-  message: string;
-  onConfirm: () => void;
-  children: ReactNode;
-  danger?: boolean;
-  disabled?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
+export function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <>
-      <Button secondary={!danger} danger={danger} disabled={disabled} onPress={() => setOpen(true)}>
+    <Group gap={3} style={{ flexBasis: 172, flexGrow: 1, flexShrink: 1 }}>
+      <Caption>{label}</Caption>
+      {typeof value === "string" || typeof value === "number" ? (
+        <Copy selectable variant="label">
+          {value}
+        </Copy>
+      ) : (
+        value
+      )}
+    </Group>
+  );
+}
+export function Split({
+  children,
+  aside,
+  side = 330,
+}: PropsWithChildren<{ aside: ReactNode; side?: number }>) {
+  const { bodyWidth } = useSize();
+  const columns = bodyWidth >= side + 530;
+  return (
+    <View
+      style={{
+        flexDirection: columns ? "row" : "column",
+        gap: 24,
+        alignItems: columns ? "flex-start" : "stretch",
+      }}
+    >
+      <Group gap={24} style={columns ? l.fill : null}>
         {children}
-      </Button>
-      <ConfirmationDialog
-        visible={open}
-        title={title}
-        message={message}
-        danger={danger}
-        onCancel={() => setOpen(false)}
-        onConfirm={() => {
-          setOpen(false);
-          onConfirm();
-        }}
-      />
-    </>
+      </Group>
+      <Group gap={20} style={columns ? { width: side } : null}>
+        {aside}
+      </Group>
+    </View>
+  );
+}
+export function Notice({
+  children,
+  kind = "info",
+  action,
+}: PropsWithChildren<{ kind?: Tone; action?: ReactNode }>) {
+  const [color, backgroundColor] = tone[kind];
+  return (
+    <View
+      role={kind === "danger" ? "alert" : "status"}
+      accessibilityLiveRegion="polite"
+      style={{ padding: 14, backgroundColor, borderRadius: round.control, gap: 8 }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 9 }}>
+        <Icon
+          name={
+            kind === "success"
+              ? "circle-check"
+              : kind === "danger" || kind === "warning"
+                ? "circle-alert"
+                : "info"
+          }
+          color={color}
+        />
+        <Copy color={color} selectable>
+          {children}
+        </Copy>
+      </View>
+      {action}
+    </View>
+  );
+}
+export function Empty({
+  title,
+  hint,
+  icon = "inbox",
+  children,
+  level = 2,
+}: PropsWithChildren<{ title: string; hint?: string; icon?: IconName; level?: 1 | 2 | 3 }>) {
+  return (
+    <Group gap={9} style={s.empty}>
+      <Icon name={icon} size={32} color={c.blue} />
+      <Heading level={level} variant={level === 1 ? "heading" : "subhead"} style={{ textAlign: "center" }}>
+        {title}
+      </Heading>
+      {hint ? (
+        <Copy color={c.muted} style={{ textAlign: "center", maxWidth: 460 }}>
+          {hint}
+        </Copy>
+      ) : null}
+      {children}
+    </Group>
+  );
+}
+export function Loading({ label = "Cargando…" }: { label?: string }) {
+  return (
+    <Group gap={12} style={{ paddingVertical: 16 }}>
+      <Row>
+        <ActivityIndicator accessibilityLabel={label} color={c.blue} />
+        <Copy accessibilityLiveRegion="polite" role="status" color={c.muted}>
+          {label}
+        </Copy>
+      </Row>
+      <View style={[s.placeholder, { width: "82%" }]} />
+      <View style={[s.placeholder, { width: "57%" }]} />
+    </Group>
+  );
+}
+export function Disclosure({
+  title,
+  children,
+  initial = false,
+  icon,
+}: PropsWithChildren<{ title: string; initial?: boolean; icon?: IconName }>) {
+  const [open, setOpen] = useState(initial);
+  return (
+    <Group gap={8}>
+      <Pressable
+        role="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={({ pressed }) => [
+          l.row,
+          { paddingVertical: 10, minHeight: 48, backgroundColor: pressed ? c.blueWash : c.transparent },
+        ]}
+      >
+        {icon ? <Icon name={icon} color={c.blue} /> : null}
+        <Copy variant="button" color={c.ink} style={l.fill}>
+          {title}
+        </Copy>
+        <Icon name={open ? "chevron-up" : "chevron-down"} />
+      </Pressable>
+      {open ? children : null}
+    </Group>
+  );
+}
+// Los Modal se presentan fuera de la vista. Ocultarlos también mientras se revalida el acceso.
+const Concealed = createContext(false);
+export function PrivateView({
+  hidden,
+  style,
+  children,
+}: PropsWithChildren<{ hidden: boolean; style?: StyleProp<ViewStyle> }>) {
+  const concealed = use(Concealed) || hidden;
+  return (
+    <Concealed value={concealed}>
+      <View aria-hidden={concealed} style={[style, concealed && { display: "none" }]}>
+        {children}
+      </View>
+    </Concealed>
+  );
+}
+
+export function Dialog({
+  visible,
+  onCancel,
+  title,
+  children,
+}: PropsWithChildren<{ visible: boolean; onCancel: () => void; title: string }>) {
+  const first = useRef<React.ComponentRef<typeof View>>(null);
+  const hidden = use(Concealed);
+  return (
+    <Modal
+      visible={visible && !hidden}
+      accessibilityLabel={title}
+      transparent
+      onRequestClose={onCancel}
+      onShow={() => first.current?.focus()}
+      statusBarTranslucent
+    >
+      <View style={s.backdrop}>
+        <View accessibilityViewIsModal style={s.dialog}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, gap: 18 }}>
+            <View style={l.spread}>
+              <Heading style={l.fill}>{title}</Heading>
+              <Pressable
+                ref={first}
+                role="button"
+                accessibilityLabel="Cerrar ventana"
+                style={[s.button, s.square]}
+                onPress={onCancel}
+              >
+                <Icon name="x" />
+              </Pressable>
+            </View>
+            {children}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }
 export function ConfirmationDialog({
   visible,
   title,
   message,
-  onConfirm,
   onCancel,
-  danger = false,
-  confirmLabel = "Confirmar",
+  onConfirm,
+  confirmLabel,
   cancelLabel = "Cancelar",
+  danger,
 }: {
   visible: boolean;
   title: string;
   message: string;
-  onConfirm: () => void;
   onCancel: () => void;
-  danger?: boolean;
-  confirmLabel?: string;
+  onConfirm: () => void;
+  confirmLabel: string;
   cancelLabel?: string;
+  danger?: boolean;
 }) {
   return (
-    <Modal visible={visible} transparent onRequestClose={() => onCancel()}>
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: "#102C3A88",
-          justifyContent: "center",
-          alignItems: "center",
-          padding: 20,
-        }}
-      >
-        <View
-          role="dialog"
-          accessibilityLabel={title}
-          accessibilityViewIsModal
-          style={[styles.panel, { width: "100%", maxWidth: 500 }]}
-        >
-          <Heading>{title}</Heading>
-          <Body>{message}</Body>
-          <Row>
-            <Button
-              danger={danger}
-              onPress={() => {
-                onConfirm();
-              }}
-            >
-              {confirmLabel}
-            </Button>
-            <Button secondary onPress={() => onCancel()}>
-              {cancelLabel}
-            </Button>
-          </Row>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-export function Feedback({ error, success }: { error?: unknown; success?: string }) {
-  return (
-    <>
-      {error != null ? (
-        <View
-          role="alert"
-          style={{
-            padding: 16,
-            borderRadius: 12,
-            backgroundColor: c.dangerTint,
-            gap: 4,
-          }}
-        >
-          <Text style={[styles.text, { color: c.danger }]}>
-            {error instanceof Error ? error.message : "No se pudo completar la operación."}
-          </Text>
-          {error instanceof ApiError && error.retryAfter ? (
-            <Body>Espera {error.retryAfter} segundos antes de reintentar.</Body>
-          ) : null}
-        </View>
-      ) : null}
-      {success ? (
-        <View
-          role="status"
-          accessibilityLiveRegion="polite"
-          style={{ padding: 16, borderRadius: 12, backgroundColor: c.tint }}
-        >
-          <Text style={styles.text}>{success}</Text>
-        </View>
-      ) : null}
-    </>
-  );
-}
-export function QueryState({
-  loading,
-  error,
-  empty,
-  reload,
-}: {
-  loading: boolean;
-  error?: unknown;
-  empty?: boolean;
-  reload: () => void;
-}) {
-  return (
-    <>
-      {loading ? (
-        <Row>
-          <ActivityIndicator color={c.primary} />
-          <Text role="status" style={styles.muted}>
-            Cargando…
-          </Text>
-        </Row>
-      ) : null}
-      <Feedback error={error} />
-      {error != null ? (
-        <Button secondary onPress={reload}>
-          Reintentar
-        </Button>
-      ) : null}
-      {!loading && !error && empty ? (
-        <View style={{ paddingVertical: 32, gap: 8 }}>
-          <Heading>No hay resultados</Heading>
-          <Body muted>Prueba con otros filtros o vuelve más tarde.</Body>
-        </View>
-      ) : null}
-    </>
-  );
-}
-export function CursorPager({ previous, next }: { previous?: () => void; next?: () => void }) {
-  if (!previous && !next) return null;
-  return (
-    <Row>
-      {previous && <Button secondary onPress={previous}>Anterior</Button>}
-      {next && <Button secondary onPress={next}>Siguiente</Button>}
-    </Row>
-  );
-}
-
-export function Pager({ pagination, onPage }: { pagination: Pagination; onPage: (v: number) => void }) {
-  return (
-    <View style={[styles.row, { justifyContent: "space-between", paddingTop: 16 }]}>
-      <Body muted>
-        {pagination.totalItems.toLocaleString("es-ES")} {pagination.totalItems === 1 ? "resultado" : "resultados"} · {pagination.page} /{" "}
-        {Math.max(1, pagination.totalPages)}
-      </Body>
-      <Row>
-        <Button secondary disabled={pagination.page <= 1} onPress={() => onPage(pagination.page - 1)}>
-          Anterior
-        </Button>
-        <Button
-          secondary
-          disabled={pagination.page >= pagination.totalPages}
-          onPress={() => onPage(pagination.page + 1)}
-        >
-          Siguiente
-        </Button>
+    <Dialog visible={visible} title={title} onCancel={onCancel}>
+      <Copy>{message}</Copy>
+      <Row style={{ justifyContent: "flex-end" }}>
+        <Button label={cancelLabel} kind="secondary" onPress={onCancel} />
+        <Button label={confirmLabel} kind={danger ? "danger" : "primary"} onPress={onConfirm} />
       </Row>
-    </View>
+    </Dialog>
   );
 }
-export function Badge({
-  children,
-  tone = "normal",
-}: {
-  children: ReactNode;
-  tone?: "normal" | "danger" | "warning";
-}) {
-  return (
-    <View
-      style={{
-        alignSelf: "flex-start",
-        paddingVertical: 5,
-        paddingHorizontal: 10,
-        borderRadius: 6,
-        backgroundColor: tone === "danger" ? c.dangerTint : tone === "warning" ? c.warningTint : c.tint,
-      }}
-    >
-      <Text
-        style={{
-          fontSize: 12,
-          fontWeight: "700",
-          color: tone === "danger" ? c.danger : tone === "warning" ? c.warning : c.primaryDark,
-        }}
-      >
-        {children}
-      </Text>
-    </View>
-  );
-}
-export function Details({ entries }: { entries: [string, ReactNode][] }) {
-  return (
-    <View style={{ gap: 14 }}>
-      {entries.map(([label, value]) => (
-        <View key={label} style={{ gap: 3 }}>
-          <Text style={styles.muted}>{label}</Text>
-          {typeof value === "object" && value !== null ? value : <Body>{value ?? "—"}</Body>}
-        </View>
-      ))}
-    </View>
-  );
-}
-export function DataList<T extends { id: string | number }>({
-  items,
-  columns,
-  expanded,
-}: {
-  expanded?: (item: T) => ReactNode;
-  items: T[];
-  columns: { label: string; render: (item: T) => ReactNode; grow?: number }[];
-}) {
-  const wide = useWindowDimensions().width >= 1100;
-  return (
-    <View>
-      {wide ? (
-        <View style={[styles.row, { backgroundColor: c.canvas, padding: 14, borderRadius: 8 }]}>
-          {columns.map((col) => (
-            <Text key={col.label} style={[styles.text, { fontWeight: "600", flex: col.grow || 1 }]}>
-              {col.label}
-            </Text>
-          ))}
-        </View>
-      ) : null}
-      {items.map((item) => (
-        <View key={item.id}>
-          <View
-            key={item.id}
-            style={[
-              styles.divider,
-              wide
-                ? {
-                    flexDirection: "row",
-                    alignItems: "center",
-                    paddingHorizontal: 14,
-                    gap: 12,
-                  }
-                : {},
-            ]}
-          >
-            {columns.map((col) => (
-              <View key={col.label} style={wide ? { flex: col.grow || 1, minWidth: 0 } : { gap: 2 }}>
-                {!wide ? <Text style={[styles.muted, { fontSize: 12 }]}>{col.label}</Text> : null}
-                {col.render(item)}
-              </View>
-            ))}
-          </View>
-          {expanded?.(item)}
-        </View>
-      ))}
-    </View>
-  );
-}
-export const date = (value?: string | null) =>
-  value
-    ? new Intl.DateTimeFormat("es-ES", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(new Date(value))
-    : "—";
-export const roleNames: Record<string, string> = {
-  CITIZEN: "Ciudadano",
-  ADMIN: "Administrador",
-  AUDITOR: "Auditor",
-  OPERATOR: "Operador",
-  TECHNICIAN: "Técnico",
-  DEPARTMENT_COORDINATOR: "Coordinador departamental",
-};
-export const statusNames: Record<string, string> = {
-  REPORTED: "Reportada",
-  AWAITING_INFORMATION: "Información pendiente",
-  VALIDATED: "Validada",
-  REJECTED: "Rechazada",
-  ASSIGNED_TO_DEPARTMENT: "Asignada a departamento",
-  WORK_ASSIGNED: "Trabajo asignado",
-  IN_PROGRESS: "En curso",
-  RESOLVED: "Resuelta",
-  CLOSED: "Cerrada",
-  ACTIVE: "Activa",
-  REDEEMED: "Canjeada",
-  REVOKED: "Revocada",
-  EXPIRED: "Caducada",
-};
-export const priorities: Record<string, string> = {
-  LOW: "Baja",
-  MEDIUM: "Media",
-  HIGH: "Alta",
-  CRITICAL: "Crítica",
-};
-export const options = (values: Record<string, string>, all?: string) => [
-  ...(all ? [{ value: "", label: all }] : []),
-  ...Object.entries(values).map(([value, label]) => ({ value, label })),
-];
+const s = StyleSheet.create({
+  button: {
+    borderRadius: round.control,
+    minHeight: 46,
+    minWidth: 44,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    maxWidth: "100%",
+  },
+  square: { width: 46, paddingHorizontal: 0, borderColor: c.transparent },
+  badge: {
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: round.sm,
+    flexDirection: "row",
+    gap: 6,
+    alignItems: "center",
+    maxWidth: "100%",
+  },
+  empty: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: space.section,
+    paddingHorizontal: 16,
+  },
+  placeholder: { height: 10, borderRadius: 5, backgroundColor: c.line },
+  backdrop: {
+    flex: 1,
+    backgroundColor: c.shade,
+    padding: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dialog: {
+    width: "100%",
+    maxWidth: 500,
+    maxHeight: "85%",
+    borderRadius: round.panel,
+    backgroundColor: c.paper,
+    overflow: "hidden",
+  },
+});

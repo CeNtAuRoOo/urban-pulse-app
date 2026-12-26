@@ -1,9 +1,9 @@
-// Explicitly mutates only the isolated local demo API using real HTTP and SMTP.
+// Integración HTTP y correo con servicios reales y cuentas sintéticas.
 const assert = require("node:assert/strict");
-const { DEMO_TEST_PASSWORD: secret, MAILPIT_URL } = require("./load-source.cjs");
+const { secret, checkLab, emailCode, pause } = require("./test-lab.cjs");
 const { request, ApiError } = require("../src/services/http.ts");
-const { incidentBody, incidentFields } = require("../src/features/incident-form.ts");
-if (!secret) throw new Error("Falta DEMO_TEST_PASSWORD para las cuentas del SQL local.");
+const { newReport, reportFields, updateReport } = require("../src/features/reports/report-form.ts");
+const { loadIdentity } = require("../src/services/identity.ts");
 const stamp = Date.now();
 let checks = 0;
 const ok = (label) => {
@@ -16,20 +16,8 @@ const client = (token) => (route, options) => request(route, options, token.acce
 const fails = async (work, status) => {
   await assert.rejects(work, (error) => error instanceof ApiError && error.status === status);
 };
-async function emailCode(email, pattern) {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const inbox = await (await fetch(`${MAILPIT_URL}/api/v1/messages`)).json();
-    for (const entry of inbox.messages || []) {
-      if (!entry.To?.some((to) => to.Address === email)) continue;
-      const message = await (await fetch(`${MAILPIT_URL}/api/v1/message/${entry.ID}`)).json();
-      const match = message.Text?.match(pattern);
-      if (match) return match[0];
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error("No llegó el correo esperado a Mailpit.");
-}
 async function main() {
+  checkLab();
   const citizen = await login("demo.citizen@urbanpulse.test");
   const admin = await login("demo.admin@urbanpulse.test");
   const operator = await login("demo.operator@urbanpulse.test");
@@ -42,14 +30,15 @@ async function main() {
     stranger = client(other);
   assert(citizen.user.emailVerified);
   assert(!technician.user.roles.includes("OPERATOR"));
-  assert.equal(technician.user.departmentMemberships.length, 1);
+  assert.ok((await loadIdentity(t)).memberships.some((m) => m.role === "TECHNICIAN"));
+  assert.equal(technician.user.departmentMemberships, undefined);
   await fails(c("/users"), 403);
   await fails(c("/reports"), 403);
   await fails(t("/reports"), 403);
   assert.equal((await o("/reports")).status, 200);
   ok("Login y permisos globales frente a adscripciones departamentales");
   const preflight = await fetch(
-    `${process.env.EXPO_PUBLIC_API_URL}/api/v1/incidents/019a0000-0000-7000-8000-000000000001`,
+    `${process.env.EXPO_PUBLIC_API_URL}/api/v1/reports/019a0000-0000-7000-8000-000000000001`,
     {
       method: "OPTIONS",
       headers: {
@@ -89,21 +78,19 @@ async function main() {
   );
   ok("Alta, consulta y PATCH de departamentos");
   const fields = {
-    ...incidentFields(),
+    ...reportFields(),
     title: "Farola de prueba 😀",
     description: "Aviso real de integración local.",
-    latitude: "36.7213",
-    longitude: "-4.4214",
-    accuracy: "3",
+    position: { latitude: "36.7213", longitude: "-4.4214", accuracy: "3" },
     categoryId: category.data.id,
   };
-  const created = await c("/reports", { method: "POST", body: incidentBody(fields) });
+  const created = await c("/reports", { method: "POST", body: newReport(fields) });
   assert.equal(created.status, 201);
-  assert.match(created.etag, /^"sha256-[a-f0-9]+"$/);
+  assert.match(created.etag, /^"[^"]+"$/);
   assert(created.location);
   const route = `/reports/${created.data.reportId}`;
   assert(
-    (await c("/reports/mine", { query: { page: 1, pageSize: 100 } })).data.data.some(
+    (await c("/reports/mine", { query: { pageSize: 100 } })).data.data.some(
       (item) => item.reportId === created.data.reportId
     )
   );
@@ -128,7 +115,7 @@ async function main() {
   const updated = await c(route, {
     method: "PATCH",
     etag: detail.etag,
-    body: incidentBody({ ...incidentFields(detail.data), title: "Farola corregida 😀" }, detail.data),
+    body: updateReport({ ...reportFields(detail.data), title: "Farola corregida 😀" }, detail.data, true),
   });
   assert.equal(updated.data.category.id, category.data.id);
   assert.notEqual(updated.etag, detail.etag);
@@ -139,20 +126,35 @@ async function main() {
   ok("PATCH real con ETag opaca y 412 sin sobrescritura");
   const removed = await c(route, { method: "PATCH", etag: updated.etag, body: { categoryId: null } });
   assert.equal(removed.data.category, undefined);
-  const historyPage = page => c(route + "/history", { service: "audit", query: { page, pageSize: 1 } });
-  let history = await historyPage(1);
-  for (let attempt = 0; history.data.pagination.totalItems < 3 && attempt < 30; attempt++) {
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    history = await historyPage(1);
+  const historyPage = (cursor) => c(route + "/history", { service: "audit", query: { cursor, pageSize: 1 } });
+  let events = [];
+  for (let attempt = 0; attempt < 30; attempt++) {
+    events = [];
+    let cursor;
+    do {
+      const history = await historyPage(cursor);
+      events.push(...history.data.data.map((event) => event.eventType));
+      cursor = history.data.pagination.nextCursor;
+    } while (cursor && events.length <= 3);
+    if (events.length >= 3) break;
+    await pause(500);
   }
-  assert.equal(history.data.pagination.page, 1);
-  assert.equal(history.data.pagination.totalItems, 3);
-  assert.equal(history.data.data[0].eventType, "CREATED");
-  assert.equal(
-    (await historyPage(2)).data.data[0].eventType,
-    "UPDATED"
-  );
-  ok("Desclasificación explícita e historial paginado");
+  assert.deepEqual(events, ["CREATED", "UPDATED", "UPDATED"]);
+  await fails(stranger(route + "/history", { service: "audit" }), 404);
+  await fails(c("/audit-events", { service: "audit" }), 403);
+  const auditor = client(await login("demo.auditor@urbanpulse.test"));
+  const query = { reportId: created.data.reportId };
+  const page = await auditor("/audit-events", { service: "audit", query: { ...query, pageSize: 1 } });
+  assert.ok(page.data.pagination.nextCursor);
+  const event = page.data.data[0];
+  const entry = await auditor("/audit-events/" + event.id, { service: "audit" });
+  assert.equal(entry.data.reportId, created.data.reportId);
+  const stats = await a("/audit-statistics", {
+    service: "audit",
+    query: { ...query, fromDate: new Date(stamp - 60000).toISOString(), toDate: new Date().toISOString() },
+  });
+  assert.ok(stats.data.totalEvents >= 3);
+  ok("Desclasificación, historial por cursor, permisos, eventos y estadísticas del segundo origen");
   await a(`/categories/${category.data.id}`, { method: "PATCH", body: { active: false } });
   await fails(c(route, { method: "PATCH", etag: removed.etag, body: { categoryId: category.data.id } }), 422);
   ok("Rechazo de reclasificación a categoría inactiva");
@@ -166,10 +168,7 @@ async function main() {
     2
   );
   assert.equal((await a(`/users/${other.user.id}`)).status, 200);
-  await a(`/users/${other.user.id}`, { method: "PATCH", body: { active: false } });
-  await fails(stranger("/users/me"), 401);
-  await a(`/users/${other.user.id}`, { method: "PATCH", body: { active: true } });
-  ok("Perfil y consulta/activación administrativa de usuarios");
+  ok("Perfil y consulta administrativa de usuarios");
   const invitedEmail = `flow.${stamp}@urbanpulse.test`;
   const registered = (
     await request("/auth/register", {
@@ -181,7 +180,7 @@ async function main() {
   assert.equal(registered.user.emailVerified, false);
   await fails(pending("/users/me"), 403);
   await fails(pending("/reports/mine"), 403);
-  const verificationCode = await emailCode(invitedEmail, /\b[0-9]{8}\b/);
+  const verificationCode = await emailCode(invitedEmail, "verify");
   const confirmed = await pending("/auth/email-verifications/confirm", {
     method: "POST",
     body: { code: verificationCode },
@@ -205,7 +204,7 @@ async function main() {
     ).data.data.length,
     1
   );
-  const invitationCode = await emailCode(invitedEmail, /\b[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]\b/);
+  const invitationCode = await emailCode(invitedEmail, "invite");
   assert.equal(
     (await pending("/users/me/staff-invitation-redemptions", { method: "POST", body: { invitationCode } }))
       .status,
@@ -245,14 +244,24 @@ async function main() {
     204
   );
   await fails(pending("/users/me"), 401);
-  ok("Cambio de contraseña invalida JWT anterior");
+  const active = client(
+    (await request("/auth/login", { method: "POST", body: { email: invitedEmail, password: secret + "x" } }))
+      .data
+  );
+  const userPath = "/users/" + registered.user.id;
+  await a(userPath, { method: "PATCH", body: { active: false } });
+  await fails(active("/users/me"), 401);
+  await a(userPath, { method: "PATCH", body: { active: true } });
+  await fails(active("/users/me"), 401);
+  ok("El cambio de contraseña y la desactivación revocan las credenciales anteriores");
   console.log(
     `Integración completada: ${checks} grupos de comprobaciones reales. Sin tokens ni códigos en salida.`
   );
 }
 main().catch((error) => {
   console.error(
-    error instanceof ApiError ? `HTTP ${error.status} ${error.code}: ${error.message}` : error.message
+    error instanceof ApiError ? `HTTP ${error.status} ${error.code}` : error.message.slice(0, 240),
+    error.stack?.split("\n").find((line) => line.includes("integration.cjs"))
   );
   process.exitCode = 1;
 });

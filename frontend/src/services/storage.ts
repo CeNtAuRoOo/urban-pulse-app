@@ -1,32 +1,19 @@
-import type { TokenDTO } from "../types/api";
-export interface Session extends TokenDTO {
-  expiresAt: number;
-}
-const key = "urbanpulse.session.v1";
-export function readSession(): Session | null {
+import { decodeCredential, sessionKey, type Credential } from "./credentials";
+
+export async function readSession() {
   try {
-    const raw = sessionStorage.getItem(key);
-    if (!raw) return null;
-    const value = JSON.parse(raw) as Session;
-    if (
-      !value.accessToken ||
-      !value.user?.id ||
-      !Array.isArray(value.user.roles) ||
-      !(value.expiresAt > Date.now())
-    ) {
-      sessionStorage.removeItem(key);
-      return null;
-    }
+    const value = decodeCredential(sessionStorage.getItem(sessionKey));
+    await saveSession(value);
     return value;
   } catch {
     return null;
   }
 }
-export function saveSession(value: Session | null) {
+export async function saveSession(value: Credential | null) {
   try {
-    if (value) sessionStorage.setItem(key, JSON.stringify(value));
-    else sessionStorage.removeItem(key);
+    if (value) sessionStorage.setItem(sessionKey, JSON.stringify(value));
+    else sessionStorage.removeItem(sessionKey);
   } catch {
-    /* La sesión continúa solo en memoria si el navegador bloquea el almacenamiento. */
+    /* El navegador puede impedir el almacenamiento. La sesión continúa en memoria. */
   }
 }

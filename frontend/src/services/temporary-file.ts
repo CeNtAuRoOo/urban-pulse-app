@@ -29,7 +29,7 @@ export class TemporaryFile {
   }
 }
 
-/** Expo SDK 57 copies picker results to cache/DocumentPicker/<generated UUID>.<extension>.
+/** Expo SDK 58 copies picker results to cache/DocumentPicker/<generated UUID>.<extension>.
  * Only adopt that exact layout from a copyToCacheDirectory:true result; never scan a directory.
  */
 export function isPickerCacheCopy(uri: string, cache: string | null): boolean {
