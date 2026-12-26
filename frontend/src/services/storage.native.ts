@@ -1,32 +1,27 @@
 import * as SecureStore from "expo-secure-store";
-import type { TokenDTO } from "../types/api";
-export interface Session extends TokenDTO {
-  expiresAt: number;
-}
-const key = "urbanpulse.session.v1";
+import { decodeCredential, sessionKey, type Credential } from "./credentials";
+
 let writes = Promise.resolve();
-export async function readSession(): Promise<Session | null> {
+export async function readSession() {
   try {
-    const raw = await SecureStore.getItemAsync(key);
-    if (!raw) return null;
-    const value = JSON.parse(raw) as Session;
-    if (!value.accessToken || !value.user?.id || !(value.expiresAt > Date.now())) {
-      await SecureStore.deleteItemAsync(key);
-      return null;
-    }
+    const value = decodeCredential(await SecureStore.getItemAsync(sessionKey));
+    await saveSession(value);
     return value;
   } catch {
     return null;
   }
 }
-export function saveSession(value: Session | null) {
+export function saveSession(value: Credential | null) {
   writes = writes
     .then(async () => {
-      if (value) await SecureStore.setItemAsync(key, JSON.stringify(value));
-      else await SecureStore.deleteItemAsync(key);
+      if (value)
+        await SecureStore.setItemAsync(sessionKey, JSON.stringify(value), {
+          keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+        });
+      else await SecureStore.deleteItemAsync(sessionKey);
     })
     .catch(() => {
-      /* Continúa en memoria si el almacén seguro no está disponible. */
+      /* La sesión continúa en memoria si no está disponible el almacén seguro. */
     });
   return writes;
 }

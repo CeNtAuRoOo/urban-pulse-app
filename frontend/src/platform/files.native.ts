@@ -1,6 +1,7 @@
-import { isPickerCacheCopy, TemporaryFile } from "../services/temporary-file";
-import * as FileSystem from "expo-file-system/legacy";
+import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import { isPickerCacheCopy, TemporaryFile } from "../services/temporary-file";
+
 export async function imageUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -9,27 +10,29 @@ export async function imageUrl(blob: Blob): Promise<string> {
     reader.readAsDataURL(blob);
   });
 }
-export function releaseImage(_uri: string) {}
+export function releaseImage(_uri: string) {
+  /* La URI data: se libera al desmontar la imagen. */
+}
 export async function saveImage(blob: Blob, name: string) {
   if (!(await Sharing.isAvailableAsync())) throw new Error("Este dispositivo no permite compartir archivos.");
   const data = await imageUrl(blob);
-  const uri = `${FileSystem.cacheDirectory}urbanpulse-${Date.now()}-${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+  const temporary = new File(
+    Paths.cache,
+    "urbanpulse-" + Date.now() + "-" + name.replace(/[^a-zA-Z0-9._-]/g, "_")
+  );
+  temporary.create({ overwrite: false });
   try {
-    await FileSystem.writeAsStringAsync(uri, data.slice(data.indexOf(",") + 1), {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    await Sharing.shareAsync(uri, { mimeType: blob.type });
+    temporary.write(data.slice(data.indexOf(",") + 1), { encoding: "base64" });
+    await Sharing.shareAsync(temporary.uri, { mimeType: blob.type });
   } finally {
-    await FileSystem.deleteAsync(uri, { idempotent: true });
+    if (temporary.exists) temporary.delete();
   }
 }
-
-/** Called only for fresh results from DocumentPicker with copyToCacheDirectory enabled. */
 export function pickerTemporaryFile(uri: string) {
-  const owned = isPickerCacheCopy(uri, FileSystem.cacheDirectory);
+  const owned = isPickerCacheCopy(uri, Paths.cache.uri);
   return new TemporaryFile(async () => {
     if (!owned) return;
-    const info = await FileSystem.getInfoAsync(uri);
-    if (info.exists && !info.isDirectory) await FileSystem.deleteAsync(uri, { idempotent: true });
+    const file = new File(uri);
+    if (file.exists) file.delete();
   });
 }
