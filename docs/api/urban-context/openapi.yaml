@@ -1,0 +1,472 @@
+openapi: 3.0.3
+info:
+  title: UrbanPulse Urban Context Service
+  version: 1.0.0
+  description: |-
+    Microservicio independiente de contexto urbano (DD-005). Expone el catálogo espacial
+    (datasets, features/contexto_urbano), barrios/distritos y observaciones AEMET.
+
+    Seguridad: JWT HMAC-SHA256 firmado por el emisor de la plataforma (JWT_SECRET compartido).
+    El servicio es solo validador (Resource Server); no emite tokens. REST acepta Bearer en
+    cabecera Authorization; gRPC acepta el mismo token en metadata `authorization`.
+
+    Las observaciones AEMET se consultan **on-demand** al peticionar. Si la caché local
+    de la estación está caducada (TTL configurable), se contacta con AEMET; si el
+    proveedor falla, se sirve la última versión válida almacenada (DD-005 §7.4).
+    Sin `featureId`, no se dispara fetch: solo se leen las observaciones almacenadas.
+
+    Paginación: `page` (0-indexada) y `size` (1..500) devuelven `PageDTO` con
+    `content`, `total`, `pageSize`, `page`. Los endpoints de barrios/distritos y
+    áreas devuelven los registros de `contexto_urbano` con `type = 'barrio'`/`'distrito'`;
+    si la ingesta no ha cargado esos datos, la respuesta es una página vacía o 204.
+
+    Errores: `ApiException` se mapea en `ErrorController` a `{error, message}` con el
+    código HTTP correspondiente. Las llamadas gRPC devuelven `Status` (`INVALID_ARGUMENT`,
+    `NOT_FOUND`, `INTERNAL`).
+  contact:
+    name: Equipo UrbanPulse
+servers:
+  - url: http://127.0.0.1:8082/api/v1/urban-context
+    description: Servicio de contexto urbano local (REST)
+security:
+  - bearerAuth: []
+tags:
+  - name: Datasets
+    description: Catálogo de conjuntos de datos disponibles.
+  - name: Features
+    description: Elementos urbanos (contexto_urbano) con geometría y atributos.
+  - name: Áreas administrativas
+    description: Barrios, distritos y lookup por posición.
+  - name: Observaciones
+    description: Observaciones meteorológicas AEMET con fetch on-demand y caché.
+paths:
+  /datasets:
+    get:
+      tags: [Datasets]
+      summary: Listar conjuntos de datos activos
+      operationId: listDatasets
+      description: >-
+        Listado paginado de `datasets` con `is_active = true`. Orden por id ascendente.
+        `size` debe estar entre 1 y 500.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de datasets
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatasetPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /datasets/{datasetId}:
+    get:
+      tags: [Datasets]
+      summary: Consultar un conjunto de datos por `datasetId`
+      operationId: getDatasetById
+      parameters:
+        - name: datasetId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      responses:
+        '200':
+          description: Dataset encontrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dataset' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /features:
+    get:
+      tags: [Features]
+      summary: Listar o buscar features con filtros combinables
+      operationId: listFeatures
+      description: >-
+        - Si llegan `lat`, `lon` y `radiusMeters`: búsqueda por proximidad usando
+          `ST_DWithin` sobre `geom` (EPSG:25830) tras transformar el punto de consulta
+          de EPSG:4326 a EPSG:25830.
+        - Si llega `source`: filtro por `source_table`.
+        - Si llega `type`: filtro por `type`.
+        - En otro caso: listado paginado.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: type
+          in: query
+          schema: { type: string }
+          description: Tipo de feature (`barrio`, `distrito`, `hidrante`, etc.).
+        - name: source
+          in: query
+          schema: { type: string }
+          description: Filtro por `source_table`.
+        - name: lat
+          in: query
+          schema: { type: number, format: double }
+          description: Latitud en EPSG:4326.
+        - name: lon
+          in: query
+          schema: { type: number, format: double }
+          description: Longitud en EPSG:4326.
+        - name: radiusMeters
+          in: query
+          schema: { type: integer, minimum: 1 }
+          description: Radio en metros (debe ser > 0 si se envía proximidad).
+      responses:
+        '200':
+          description: Página de features
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeaturePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /features/{featureId}:
+    get:
+      tags: [Features]
+      summary: Consultar un feature por `featureId`
+      operationId: getFeatureById
+      parameters:
+        - name: featureId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      responses:
+        '200':
+          description: Feature encontrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Feature' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /features/by-source:
+    get:
+      tags: [Features]
+      summary: Listar features por `source_table` (compatibilidad)
+      operationId: listFeaturesBySource
+      parameters:
+        - name: source
+          in: query
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de features
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeaturePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /features/nearest:
+    get:
+      tags: [Features]
+      summary: Buscar features próximos (compatibilidad)
+      operationId: findNearestFeatures
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema: { type: number, format: double }
+        - name: lon
+          in: query
+          required: true
+          schema: { type: number, format: double }
+        - name: radiusKm
+          in: query
+          schema: { type: integer, minimum: 1, default: 5 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de features próximos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeaturePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /neighborhoods:
+    get:
+      tags: [Áreas administrativas]
+      summary: Listar barrios
+      operationId: listNeighborhoods
+      description: >-
+        Filtra `contexto_urbano` por `type = 'barrio'`. Requiere que la ingesta haya
+        cargado los polígonos de barrios; si no, devuelve una página vacía.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de barrios
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeaturePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /districts:
+    get:
+      tags: [Áreas administrativas]
+      summary: Listar distritos
+      operationId: listDistricts
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de distritos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeaturePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /areas/lookup:
+    get:
+      tags: [Áreas administrativas]
+      summary: Obtener el área administrativa que contiene una posición
+      operationId: lookupArea
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema: { type: number, format: double }
+        - name: lon
+          in: query
+          required: true
+          schema: { type: number, format: double }
+        - name: type
+          in: query
+          schema: { type: string, enum: [barrio, distrito] }
+          description: Si se omite, busca cualquier área.
+      responses:
+        '200':
+          description: Área encontrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Feature' }
+        '204':
+          description: Ninguna área contiene la posición
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /observations:
+    get:
+      tags: [Observaciones]
+      summary: Listar observaciones AEMET
+      operationId: listObservations
+      description: >-
+        Si se informa `featureId`, se consulta AEMET cuando la caché de la estación
+        esté caducada (TTL configurable) antes de devolver la página. Sin `featureId`
+        solo se leen las observaciones ya almacenadas. `from`/`to` en ISO-8601.
+      parameters:
+        - name: featureId
+          in: query
+          schema: { type: string }
+          description: Identificador de estación AEMET (p. ej. `29067` Málaga).
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de observaciones
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ObservationPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Estación AEMET inexistente (cuando AEMET responde 404)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '502':
+          description: AEMET no disponible y no hay caché local
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /observations/{id}:
+    get:
+      tags: [Observaciones]
+      summary: Consultar una observación por id interno
+      operationId: getObservationById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int32 }
+      responses:
+        '200':
+          description: Observación encontrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Observation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /observations/latest:
+    get:
+      tags: [Observaciones]
+      summary: Última observación registrada para una estación
+      operationId: getLatestObservation
+      description: >-
+        Garantiza caché fresca (fetch on-demand si TTL caducado). Si no hay observaciones
+        para la estación devuelve 404. Si AEMET falla y hay caché stale, la devuelve.
+      parameters:
+        - name: featureId
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Última observación
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Observation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502':
+          description: AEMET no disponible y no hay caché local
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+      description: Índice de página (0-indexado).
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 20 }
+      description: Tamaño de página (1..500).
+  responses:
+    BadRequest:
+      description: Parámetros inválidos
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Token ausente, inválido o expirado
+      headers:
+        WWW-Authenticate: { schema: { type: string, example: Bearer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Recurso no encontrado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalError:
+      description: Error interno saneado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error, message]
+      properties:
+        error: { type: string }
+        message: { type: string }
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [total, pageSize, page]
+      properties:
+        total: { type: integer, format: int64, minimum: 0 }
+        pageSize: { type: integer, minimum: 1, maximum: 500 }
+        page: { type: integer, minimum: 0 }
+    Dataset:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: integer, format: int32 }
+        datasetId: { type: string, maxLength: 255 }
+        name: { type: string, maxLength: 255 }
+        description: { type: string, nullable: true }
+        sourceType: { type: string, enum: [MALAGA_OPEN_DATA, AEMET] }
+        dataType: { type: string, enum: [CSV, JSON, GeoJSON] }
+        isActive: { type: boolean }
+        version: { type: string, nullable: true, maxLength: 16 }
+        dataValidityStart: { type: string, format: date-time, nullable: true }
+        dataValidityEnd: { type: string, format: date-time, nullable: true }
+    DatasetPage:
+      allOf:
+        - type: object
+          additionalProperties: false
+          required: [content]
+          properties:
+            content: { type: array, items: { $ref: '#/components/schemas/Dataset' } }
+        - $ref: '#/components/schemas/PageMeta'
+    Feature:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: integer, format: int32 }
+        featureId: { type: string, maxLength: 255 }
+        sourceTable: { type: string, maxLength: 255 }
+        name: { type: string, nullable: true }
+        type: { type: string, nullable: true }
+        category: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        address: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        url: { type: string, nullable: true }
+        latitude: { type: array, items: { type: number, format: double }, nullable: true }
+        longitude: { type: array, items: { type: number, format: double }, nullable: true }
+        validationStatus: { type: string, nullable: true, maxLength: 32 }
+        attributes: { type: object, additionalProperties: { type: string, nullable: true } }
+    FeaturePage:
+      allOf:
+        - type: object
+          additionalProperties: false
+          required: [content]
+          properties:
+            content: { type: array, items: { $ref: '#/components/schemas/Feature' } }
+        - $ref: '#/components/schemas/PageMeta'
+    Observation:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: integer, format: int32 }
+        featureId: { type: string, maxLength: 255 }
+        datasetId: { type: integer, format: int32, nullable: true }
+        timestamp: { type: string, format: date-time }
+        temperatureCelsius: { type: number, format: double, nullable: true }
+        humidityPercent: { type: number, format: double, nullable: true }
+        windSpeedKmh: { type: number, format: double, nullable: true }
+        windDirectionDegrees: { type: number, format: double, nullable: true }
+        precipitationMm: { type: number, format: double, nullable: true }
+        pressureHpa: { type: number, format: double, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+    ObservationPage:
+      allOf:
+        - type: object
+          additionalProperties: false
+          required: [content]
+          properties:
+            content: { type: array, items: { $ref: '#/components/schemas/Observation' } }
+        - $ref: '#/components/schemas/PageMeta'

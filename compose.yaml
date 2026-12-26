@@ -160,6 +160,19 @@ services:
       audit-postgres-dev: {condition: service_healthy}
       rabbit-init-dev: {condition: service_completed_successfully}
 
+  urban-context-dev:
+    profiles: [dev]
+    networks: {default: {aliases: [urban-context]}}
+    build:
+      context: ./urban-context
+      dockerfile: Dockerfile
+    env_file: ./urban-context/.env.context
+    ports:
+      - '127.0.0.1:8082:8082'   # REST API
+      - '127.0.0.1:9090:9090'   # gRPC
+    depends_on:
+      postgres-dev: {condition: service_healthy}
+
   db-seed-dev:
     <<: *seed
     profiles: [dev, backend]

@@ -13,6 +13,7 @@ En `dev` espera la salida correcta de `db-seed-dev` y `rabbit-init-dev`. La prim
 | `8081/actuator/health/liveness` | Proceso de auditoría | Arranque del lector |
 | `8081/actuator/health/ingestion` | Base propia, escritura, broker y consumidores de ambas versiones | Privilegios, modo de la base, colas, permisos y consumidores |
 | `8081/actuator/health/queries` | Lectura local y disponibilidad de la autorización remota | Base de auditoría, conectividad y clave técnica compartida |
+| `8082/actuator/health` | Proceso de contexto urbano | Conexión a PostgreSQL/PostGIS, esquema `urban_context` y Flyway |
 
 Los puertos son locales. Actuator solo expone el estado de salud. La sonda interna `GET /internal/v1/audit-access/health` permanece protegida por la clave de servicio y verifica la disponibilidad del dominio para auditoría. El backend puede aceptar escrituras con RabbitMQ caído. El envío se controla con `AUDIT_PUBLISHER_ENABLED`. Si lo deshabilitas, los hechos siguen acumulándose en la Outbox. El consumidor puede recibir mientras la autorización no esté disponible. Consulta el [mapa de dependencias](diagrams/sistema-disponibilidad.mmd).
 

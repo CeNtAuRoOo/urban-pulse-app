@@ -11,6 +11,7 @@ El [contrato de dominio](backend/base-openapi.yaml) reúne las operaciones imple
 | [Dominio](backend/base-openapi.yaml) en `http://127.0.0.1:8080/api/v1` | Identidad, permisos, organización, catálogos, reportes, incidencias, trabajo, evidencias, mapa y activos | El dominio consulta cuenta, versión de credencial, roles y ámbito vigentes en su propia base |
 | [Auditoría](audit-service/openapi.yaml) en `http://127.0.0.1:8081/api/v1` | `GET /reports/{reportId}/history` y consulta general mediante `GET /audit-events`, `GET /audit-events/{eventId}` y `GET /audit-statistics` | El historial aplica el acceso al reporte. Solo ADMIN o AUDITOR pueden consultar el registro general y sus agregados |
 | [Canal interno](internal/openapi.yaml) en `http://127.0.0.1:8080/internal/v1/audit-access` | `GET /me`, `GET /reports/{reportId}/history-context` y `GET /health` | Servicio de auditoría con clave técnica y, salvo en la sonda, Bearer original. Red restringida, sin CORS |
+| [Contexto urbano](urban-context/openapi.yaml) en `http://127.0.0.1:8082/api/v1/urban-context` | Catálogo de datasets, features urbanos, áreas administrativas y observaciones AEMET | Bearer JWT HMAC-SHA256. El servicio es solo validador (Resource Server); no emite tokens. El backend principal también consume por gRPC (`UrbanContextService`) |
 
 El personal global que tramita expedientes comprende OPERATOR y ADMIN. AUDITOR por sí solo permite la lectura general de auditoría y no confiere acceso operativo. El titular ve sus reportes. La coordinación debe estar vigente en el departamento responsable. El técnico necesita una asignación individual o de equipo que siga siendo ejecutable. En estos dos últimos ámbitos solo se muestran los reportes validados ajenos y se oculta la identidad del informante. La [matriz de ejecución](#permisos-durante-la-ejecución) detalla las diferencias.
 
@@ -208,3 +209,39 @@ La [revalidación](../architecture.md#autorización-delegada) se realiza antes d
 ## Validar y regenerar
 
 Desde la raíz, ejecuta `./scripts/openapi.ps1 -Validate` para validar las fuentes, generar y validar `docs/api/openapi.yaml` y comprobar ejemplos y esquemas. Para generar también `docs/api/openapi.html` usa `./scripts/openapi.ps1`. Ambos archivos quedan fuera de Git. Consulta los [requisitos](../../tools/openapi/README.md) y las [pruebas HTTP con k6](../../k6/README.md).
+
+## Contexto urbano
+
+El microservicio `urban-context` (DD-005, [ADR-020](../adr/ADR-020-contexto-urbano-microservicio.md)) expone REST bajo `/api/v1/urban-context` y gRPC en el puerto 9090. Usa el mismo Bearer que el resto de la plataforma, validado por `SecurityConfig` (REST) y `GrpcJwtInterceptor` (gRPC) contra `JWT_SECRET` (HMAC-SHA256, Base64). El contrato completo está en [urban-context/openapi.yaml](urban-context/openapi.yaml).
+
+**Endpoints REST**
+
+| Método | Ruta bajo `/api/v1/urban-context` | Descripción |
+| --- | --- | --- |
+| `GET` | `/datasets` | Listado paginado (`page`, `size`, máx. 500). Filtra `is_active = true`. |
+| `GET` | `/datasets/{datasetId}` | Detalle por `dataset_id` (string). |
+| `GET` | `/features` | Filtros combinables: `type`, `source`, proximidad `lat`/`lon`/`radiusMeters`. |
+| `GET` | `/features/{featureId}` | Detalle por `feature_id`. |
+| `GET` | `/features/by-source` | Compatibilidad. Filtra por `source_table`. |
+| `GET` | `/features/nearest` | Compatibilidad. `lat`, `lon`, `radiusKm`. |
+| `GET` | `/neighborhoods` | Barrios (`type = 'barrio'`). Depende de la ingesta. |
+| `GET` | `/districts` | Distritos (`type = 'distrito'`). Depende de la ingesta. |
+| `GET` | `/areas/lookup` | Barrio/distrito que contiene una posición (`ST_Contains`). |
+| `GET` | `/observations` | Observaciones AEMET. Con `featureId`, fetch on-demand si la caché está caducada. |
+| `GET` | `/observations/{id}` | Detalle por id interno. |
+| `GET` | `/observations/latest` | Última observación de una estación AEMET. |
+
+**Comportamiento y límites**
+
+- **Seguridad**: `Authorization: Bearer <JWT>` en todos los endpoints salvo `/actuator/health`, `/actuator/info`. Un token ausente, inválido o expirado devuelve 401; un `iss` distinto de `urbanpulse` también se rechaza (`JwtValidators.createDefaultWithIssuer`).
+- **Paginación**: `page` (0-indexado) y `size` (1..500). Respuesta `PageDTO` con `content`, `total`, `pageSize`, `page`. Una página vacía es 200 con `content: []`.
+- **Proximidad**: si llegan `lat`, `lon` y `radiusMeters`, se ejecuta `ST_DWithin` tras transformar de EPSG:4326 a EPSG:25830. `radiusMeters <= 0` devuelve 400.
+- **Áreas administrativas**: `type` en `/areas/lookup` es opcional; `204` si ningún polígono contiene la posición. Los endpoints `/neighborhoods` y `/districts` devuelven las filas con `type = 'barrio'`/`'distrito'`; si la ingesta Python no ha cargado esos conjuntos, la respuesta es una página vacía.
+- **Observaciones AEMET**: con `featureId`, se consulta AEMET cuando la caché de la estación está caducada (`aemet.cache-ttl`, 30 min por defecto). Si AEMET falla y hay caché stale, se sirve la última versión válida. Sin `featureId`, solo se leen las observaciones ya almacenadas. `from`/`to` en ISO-8601. Estación inexistente en AEMET → 404.
+- **Errores**: `ErrorController` mapea `ApiException` a `{error, message}` con el código HTTP correspondiente. Los errores no saneados devuelven 500.
+
+**gRPC**
+
+El servicio `urban.context.v1.UrbanContextService` (puerto 9090) expone `GetFeature`, `SearchFeaturesByGeom`, `ListDatasets`, `LookupAdminArea`, `GetObservations`, `GetLatestObservation`. La autenticación se pasa por metadata `authorization: Bearer <token>`; `grpc.health.v1.Health/Check` es público. El 9090 **no** es HTTP; no debe sondearse con `curl` (sí con `grpcurl -plaintext`).
+
+**Fuera de este contrato**: `GET /actuator/health` y `/actuator/info` son públicos; no forman parte del contrato de negocio. La ingesta Python (barrios, distritos, conjuntos municipales) es un proceso externo (DD-005 §9 paso 2) y no está cubierta por esta API.
