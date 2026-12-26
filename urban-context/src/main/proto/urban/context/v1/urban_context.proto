@@ -2,123 +2,121 @@ syntax = "proto3";
 
 package urban.context.v1;
 
-// Identificador único de un elemento urbano
+// ============================================
+// Mensajes base (features)
+// ============================================
+
 message FeatureId {
     string id = 1;
 }
 
-// Elemento urbano completo con geometría
 message Feature {
     FeatureId id = 1;
     string name = 2;
-    string type = 3; // 'barrio', 'distrito', etc.
-    string category = 4; // 'administrativo', etc.
+    string type = 3;
+    string category = 4;
 
     // Geometría: POINT en EPSG:4326 (WGS84)
     repeated double lat = 5;
     repeated double lon = 6;
 
-    // Atributos variables como mapa {key -> value}
     map<string, string> attributes = 7;
 
-    // Metadatos del conjunto de datos original
-    string source_version = 8; // ej: "2024-12"
+    string source_version = 8;
     string data_validity_start = 9;
     string data_validity_end = 10;
 }
 
-// Resultado paginado de búsqueda
 message SearchFeaturesResponse {
     repeated Feature features = 1;
-    int32 total = 2; // número total sin paginar
+    int32 total = 2;
     int32 page = 3;
     int32 page_size = 4;
 }
 
-// Consultar features por geometría (distancia máxima en metros)
 message SearchFeaturesByGeomRequest {
-    // Coordenadas: lat, lon (EPSG:4326 -> se transformará a EPSG:25830)
     repeated double lat = 1;
     repeated double lon = 2;
-
     int32 max_distance_meters = 3; // default: 100
 }
 
-// Lookup administrativo por coordenadas (barrio o distrito cerca de esta posición)
 message LookupAdminAreaRequest {
-    // Coordenadas: lat, lon
     repeated double lat = 1;
     repeated double lon = 2;
-
     string target_type = 3; // 'barrio' | 'distrito'
 }
 
-// Respuesta lookup administrativo
 message LookupAdminAreaResponse {
     bool found = 1;
     Feature admin_area = 2;
 }
 
-// Conjunto de datos disponible
+// ============================================
+// Datasets
+// ============================================
+
 message Dataset {
-    int32 id = 1; // ID local en el microservicio
-    string dataset_id = 2; // identificador único desde fuente (ej: "malaga-2024-q4")
+    int32 id = 1;
+    string dataset_id = 2;
     string name = 3;
     string description = 4;
     string source_type = 5; // 'MALAGA_OPEN_DATA' | 'AEMET'
-    string data_type = 6; // 'CSV' | 'JSON' | 'GeoJSON'
-
-    // Metadatos de validación
+    string data_type = 6;   // 'CSV' | 'JSON' | 'GeoJSON'
     bool is_active = 7;
     string version = 8;
 }
 
-// Listado de conjuntos de datos
 message ListDatasetsRequest {
-    int32 min_id = 1; // dataset_id mínimo
+    int32 min_id = 1;
     bool include_inactive = 2;
 }
 
-// Respuesta listado datasets
 message ListDatasetsResponse {
     repeated Dataset datasets = 1;
     int32 total = 2;
 }
 
-// Observación meteorológica
+// ============================================
+// Observations (AEMET weather data)
+// ============================================
+
 message Observation {
-    FeatureId feature_id = 1;
-    int32 dataset_id = 2;
-
-    string timestamp = 3; // ISO 8601
-    double temperature_celsius = 4; // °C
-    double humidity_percent = 5; // %
-    double wind_speed_kmh = 6; // km/h
-    double pressure_hpa = 7;
-    double precipitation_mm = 8;
-    int32 weather_code = 9; // código WMO/ISO
-
-    // Ubicación en EPSG:4326
-    repeated double lat = 10;
-    repeated double lon = 11;
+    int32 id = 1;
+    string feature_id = 2;
+    int32 dataset_id = 3;
+    string timestamp = 4;                       // ISO-8601
+    optional double temperature_celsius = 5;
+    optional double humidity_percent = 6;
+    optional double wind_speed_kmh = 7;
+    optional double wind_direction_degrees = 8;
+    optional double precipitation_mm = 9;
+    optional double pressure_hpa = 10;
+    string created_at = 11;                     // ISO-8601
 }
 
-// Servicio gRPC para consultas del contexto urbano
-service UrbanContextService {
-    // Consultar feature por ID
-    rpc GetFeature(GetFeatureRequest) returns (Feature) {}
-
-    // Buscar features por geometría/coordenadas con filtros
-    rpc SearchFeaturesByGeom(SearchFeaturesByGeomRequest) returns (SearchFeaturesResponse) {}
-
-    // Listar conjuntos de datos disponibles
-    rpc ListDatasets(ListDatasetsRequest) returns (ListDatasetsResponse) {}
-
-    // Lookup administrativo: obtener barrio/district por coordenadas
-    rpc LookupAdminArea(LookupAdminAreaRequest) returns (LookupAdminAreaResponse) {}
+message GetObservationsRequest {
+    string feature_id = 1;                      // optional
+    string from_timestamp = 2;                  // optional, ISO-8601
+    string to_timestamp = 3;                    // optional, ISO-8601
+    int32 page = 4;                             // 0-indexed
+    int32 page_size = 5;                        // default 20, max 500
 }
 
-// Mensajes para operaciones CRUD
+message GetObservationsResponse {
+    repeated Observation observations = 1;
+    int32 total = 2;
+    int32 page = 3;
+    int32 page_size = 4;
+}
+
+message GetLatestObservationRequest {
+    string feature_id = 1;
+}
+
+// ============================================
+// Requests que ya existían
+// ============================================
+
 message GetFeatureRequest {
     FeatureId feature_id = 1;
 }
@@ -142,4 +140,18 @@ message BatchUpdateFeaturesRequest {
 
 message BulkObservationsRequest {
     repeated Observation observations = 1;
+}
+
+// ============================================
+// Servicio
+// ============================================
+
+service UrbanContextService {
+    rpc GetFeature(GetFeatureRequest) returns (Feature) {}
+    rpc SearchFeaturesByGeom(SearchFeaturesByGeomRequest) returns (SearchFeaturesResponse) {}
+    rpc ListDatasets(ListDatasetsRequest) returns (ListDatasetsResponse) {}
+    rpc LookupAdminArea(LookupAdminAreaRequest) returns (LookupAdminAreaResponse) {}
+
+    rpc GetObservations(GetObservationsRequest) returns (GetObservationsResponse);
+    rpc GetLatestObservation(GetLatestObservationRequest) returns (Observation);
 }
