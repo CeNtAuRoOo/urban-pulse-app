@@ -88,6 +88,7 @@ jobs:
         run: |
           Copy-Item scripts/env/backend.integration.env backend/.env.development
           Copy-Item scripts/env/audit.integration.env audit-service/.env.development
+          Copy-Item scripts/env/urban-context.integration.env urban-context/.env.context
           Get-Content scripts/env/frontend.test.env | Where-Object { $_ -like 'EXPO_PUBLIC_*' } | Set-Content frontend/.env.development
           ./scripts/run.ps1 -Mode dev -Action config
           ./scripts/run.ps1 -Mode backend -Action config
