@@ -100,20 +100,51 @@ suite(async (open) => {
   assert.ok(await page.evaluate(() => !!document.activeElement.closest('[role="dialog"]')));
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.activeElement?.textContent?.includes("Menú"));
-  await c.link("Activos").click();
+  const assets = "/urban-assets";
+  const catalog = await c.expectResponse(assets, "GET", 200, () => c.link("Activos").click(), "8083");
+  const { data, pagination } = await catalog.json();
+  assert.equal(data.length, 20);
+  assert.ok(pagination.nextCursor);
+  await c.expectResponse(assets, "GET", 200, () => c.click("Siguiente"), "8083", {
+    cursor: pagination.nextCursor,
+  });
+  await c.see("Página 2");
+  await c.click("Anterior");
+  const first = data[0];
+  assert.equal(first.name, "Fuente de prueba 00");
+  const detail = await c.expectResponse(
+    assets + "/" + first.id,
+    "GET",
+    200,
+    () => c.button(/Fuente de prueba 00/).click(),
+    "8083"
+  );
+  assert.deepEqual(await detail.json(), first);
+  await c.see(first.geom);
+  await c.click("Cerrar ventana");
+  await c.fill("Origen (opcional)", "sin-datos");
+  await c.click("Filtrar catálogo");
+  await c.see("No hay activos en esta consulta");
+  await c.fill("Origen (opcional)", "demo");
+  await c.click("Filtrar catálogo");
+  await c.see(first.name);
+  await c.accessibility("Catálogo de contexto");
+
   await c.click("Modo · Por proximidad");
   await ctx.setGeolocation({ latitude: 36.7213, longitude: -4.4214, accuracy: 3 });
   await ctx.grantPermissions(["geolocation"], { origin: web });
   await c.click("Usar mi ubicación");
   await page.waitForFunction(() => document.querySelector('[aria-label="Latitud"]').value === "36.7213");
-  const res = await c.expectResponse("/urban-assets", "GET", 200, () => c.click("Buscar cerca"));
+  const res = await c.expectResponse(assets, "GET", 200, () => c.click("Buscar cerca"), "8083", {
+    radiusMeters: "500",
+  });
   const query = new URL(res.url()).searchParams;
   assert.equal(query.has("accuracyMeters"), false);
   assert.equal(query.has("pageSize"), false);
   assert.equal(query.get("radiusMeters"), "500");
   await c.see(/Orden de proximidad/);
   await c.accessibility();
-  console.log("OK · menú, foco, teclado y proximidad con ubicación simulada y API municipal real");
+  console.log("OK · menú, foco, teclado y proximidad con ubicación simulada y API de contexto real");
 
   await c.click("Menú");
   await c.click("Cerrar sesión");

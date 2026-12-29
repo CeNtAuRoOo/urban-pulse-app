@@ -1,0 +1,25 @@
+---
+title: Contexto urbano · Autorización de una lectura
+config:
+  theme: neutral
+---
+sequenceDiagram
+    actor U as Expo
+    participant A as Contexto urbano
+    participant B as Dominio municipal
+    participant D as Base de contexto
+    U->>A: GET con Bearer original
+    A->>B: GET /internal/v1/context-access/me con Bearer y clave técnica
+    B->>B: Validar clave, firma, vigencia, cuenta, versión, rol y correo
+    alt Credencial inválida o correo sin verificar
+        B-->>A: 401 o 403 de usuario
+        A-->>U: Problema de autenticación o permiso
+    else Fallo técnico o decisión indeterminada
+        A-->>U: 503 sin consultar el catálogo
+    else Lector autorizado
+        B-->>A: 200 con userId
+        A->>A: Vincular el cursor al lector y la consulta
+        A->>D: Consultar datos propios
+        D-->>A: Proyección autorizada
+        A-->>U: 200 sin caché HTTP
+    end

@@ -223,7 +223,9 @@ suite(async (open) => {
   }, original.createdAt);
   await o.fill("Desde (hora local)", localDay);
   await o.fill("Hasta (hora local)", localDay);
-  const filtered = await o.expectResponse("/reports", "GET", 200, () => o.click("Aplicar filtros"));
+  const filtered = await o.expectResponse("/reports", "GET", 200, () => o.click("Aplicar filtros"), "8080", {
+    incidentId: original.incidentId,
+  });
   const dates = new URL(filtered.url()).searchParams;
   assert.ok(Date.parse(dates.get("createdFrom")) <= Date.parse(original.createdAt));
   assert.ok(Date.parse(dates.get("createdTo")) >= Date.parse(original.createdAt));

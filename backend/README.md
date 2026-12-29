@@ -1,6 +1,6 @@
 # Backend municipal de UrbanPulse
 
-El [monolito modular](../docs/architecture.md) ejecuta las órdenes de negocio y conserva sus acontecimientos en la Outbox. [Auditoría](../audit-service/README.md) ofrece el historial por reporte y las consultas generales. La [guía REST](../docs/api/README.md) indica qué servicio recibe cada petición. Para ejecutar la aplicación con datos de desarrollo, seguir [configuración y arranque](../docs/development.md). Para instalar en una base vacía consulta [Flyway y despliegue](../docs/deployment.md).
+El [monolito modular](../docs/architecture.md) ejecuta las órdenes de negocio y conserva sus acontecimientos en la Outbox. [Auditoría](../audit-service/README.md) ofrece el historial por reporte y las consultas generales. El dominio autoriza a [contexto](../urban-context-service/README.md) en `GET /internal/v1/context-access/me` con una clave separada de auditoría. La [guía REST](../docs/api/README.md) indica qué servicio recibe cada petición. Para ejecutar la aplicación con datos de desarrollo, seguir [configuración y arranque](../docs/development.md). Para instalar en una base vacía consulta [Flyway y despliegue](../docs/deployment.md).
 
 El arranque local se hace desde la raíz con `./scripts/run.ps1 -Mode backend -Build`. Compose usa [Dockerfile.dev](Dockerfile.dev) y el archivo privado `backend/.env.development`. [Dockerfile](Dockerfile) empaqueta el JAR en una imagen de ejecución independiente que también se utiliza en los ensayos de integración.
 
@@ -47,6 +47,7 @@ python -m venv tools/rabbitmq/.venv
 $py = if ($IsWindows) { 'tools/rabbitmq/.venv/Scripts/python.exe' } else { 'tools/rabbitmq/.venv/bin/python' }
 & $py -m pip install -r tools/rabbitmq/requirements.txt
 ./scripts/test.ps1 -Target tools
+./scripts/test.ps1 -Target context -Docker
 ./scripts/run.ps1 -Mode audit -Action config
 ./scripts/run.ps1 -Mode integration -Seed -Web -Action config
 ```

@@ -416,3 +416,41 @@ test("El cliente de auditoría usa su origen y solo envía el Bearer de usuario"
     /solo permite consultas/
   );
 });
+
+test("El cliente de contexto usa su origen y solo envía el Bearer de usuario", async (t) => {
+  const { CONTEXT_API_URL } = require("../src/config/api.ts");
+  t.mock.method(global, "fetch", async (url, options) => {
+    assert.equal(url.href, CONTEXT_API_URL + "/urban-assets?pageSize=10&cursor=next");
+    assert.deepEqual([...options.headers.keys()], ["accept", "authorization"]);
+    assert.equal(options.headers.get("Authorization"), "Bearer synthetic");
+    return new Response("{}", { status: 503 });
+  });
+  await assert.rejects(
+    request("/urban-assets", { service: "context", query: { pageSize: 10, cursor: "next" } }, "synthetic"),
+    { status: 503 }
+  );
+  await assert.rejects(
+    request("/urban-assets", { service: "context", method: "POST" }),
+    /solo permite consultas/
+  );
+});
+
+test("El DTO de activos coincide con el contrato publicado de contexto", () => {
+  const ts = require("typescript");
+  const spec = require("../../docs/api/urban-context-service/openapi.json");
+  const schema = spec.components.schemas.Asset;
+  const source = require("node:fs").readFileSync(require.resolve("../src/types/operations.ts"), "utf8");
+  const file = ts.createSourceFile("operations.ts", source, ts.ScriptTarget.Latest);
+  const asset = file.statements.find((node) => ts.isInterfaceDeclaration(node) && node.name.text === "Asset");
+  const fields = Object.fromEntries(
+    asset.members.map((field) => {
+      assert.equal(field.questionToken, undefined);
+      return [field.name.text, field.type.getText(file)];
+    })
+  );
+  assert.deepEqual(Object.keys(fields).sort(), [...schema.required].sort());
+  for (const [name, property] of Object.entries(schema.properties)) {
+    const types = (property.anyOf ?? [property]).map(({ type }) => (type === "integer" ? "number" : type));
+    assert.deepEqual(fields[name].split(" | ").sort(), types.sort(), name);
+  }
+});

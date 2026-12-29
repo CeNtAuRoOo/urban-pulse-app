@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('backend', 'audit', 'all', 'tools', 'independent', 'e2e')]
+    [ValidateSet('backend', 'audit', 'context', 'all', 'tools', 'independent', 'e2e')]
     [string]$Target = 'all',
     [switch]$Unit,
     [switch]$Integration,
@@ -15,8 +15,8 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/lib/common.ps1"
 
 if ($Unit -and $Integration) { throw 'Elige -Unit o -Integration.' }
-if (($Unit -or $Integration -or $Docker) -and $Target -notin 'backend', 'audit', 'all') {
-    throw '-Unit, -Integration y -Docker se aplican a las pruebas Java.'
+if (($Unit -or $Integration -or $Docker) -and $Target -notin 'backend', 'audit', 'context', 'all') {
+    throw '-Unit, -Integration y -Docker se aplican a backend, audit, context y all.'
 }
 if ($Seed -and $Target -ne 'e2e') { throw '-Seed requiere -Target e2e.' }
 if ($Target -in 'independent', 'tools') {
@@ -89,8 +89,13 @@ Invoke-UrbanPulse {
             Invoke-Tool node tools/integration/integration-e2e.mjs @options
         }
         default {
-            $modules = if ($Target -eq 'all') { 'backend', 'audit' } else { $Target }
+            $modules = if ($Target -eq 'all') { 'backend', 'audit', 'context' } else { $Target }
             foreach ($module in $modules) {
+                if ($module -eq 'context') {
+                    $scope = if ($Unit) { 'unit' } elseif ($Integration) { 'integration' } else { 'all' }
+                    Invoke-Tool node tools/integration/context.mjs $scope
+                    continue
+                }
                 $pom, $profile = if ($module -eq 'backend') {
                     'backend/pom.xml', 'postgres-it'
                 } else {

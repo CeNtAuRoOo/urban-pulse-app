@@ -101,7 +101,108 @@ x-seed: &seed
   volumes: ['./backend/dev/database/seed.sql:/seed.sql:ro']
   entrypoint: [psql, -X, -v, ON_ERROR_STOP=1, -h, postgres, -U, '${SPRING_DATASOURCE_USERNAME:?required}', -d, '${POSTGRES_DB:?required}', -f, /seed.sql]
 
+x-context: &context
+  image: ${COMPOSE_PROJECT_NAME}-urban-context-service
+  stop_grace_period: 35s
+
+x-context-db: &context-db
+  CONTEXT_DB_HOST: context-db
+  CONTEXT_DB_NAME: urban_context
+  CONTEXT_DB_SSLMODE: disable
+  CONTEXT_LOG_LEVEL: ${CONTEXT_LOG_LEVEL:-INFO}
+
 services:
+  # Volumen propio, fuera de la renovación del seed de dominio.
+  context-db:
+    image: *postgis
+    command: [postgres, -c, 'urbanpulse.project=${COMPOSE_PROJECT_NAME}']
+    profiles: [dev, backend, integration, context-test]
+    environment:
+      POSTGRES_DB: urban_context
+      POSTGRES_USER: context_owner
+      POSTGRES_PASSWORD: ${CONTEXT_OWNER_PASSWORD:-}
+      CONTEXT_API_PASSWORD: ${CONTEXT_API_PASSWORD:-}
+      CONTEXT_INGEST_PASSWORD: ${CONTEXT_INGEST_PASSWORD:-}
+    volumes:
+      - context-data:/var/lib/postgresql
+      - ./urban-context-service/dev/roles.sh:/docker-entrypoint-initdb.d/20-context.sh:ro
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, context_owner, -d, urban_context]
+      interval: 3s
+      timeout: 4s
+      retries: 25
+
+  context-migrate:
+    <<: *context
+    build: ./urban-context-service
+    profiles: [dev, backend, integration, context-test]
+    depends_on:
+      context-db: {condition: service_healthy}
+    environment:
+      <<: *context-db
+      CONTEXT_DB_USER: context_owner
+      CONTEXT_DB_PASSWORD: ${CONTEXT_OWNER_PASSWORD:-}
+    command: [alembic, upgrade, head]
+
+  urban-context-service:
+    <<: *context
+    pull_policy: never
+    profiles: [dev, backend, integration]
+    ports: ['127.0.0.1:8083:8083']
+    depends_on:
+      context-migrate: {condition: service_completed_successfully}
+    environment:
+      <<: *context-db
+      CONTEXT_DB_USER: context_api
+      CONTEXT_DB_PASSWORD: ${CONTEXT_API_PASSWORD:-}
+      CONTEXT_BACKEND_URL: ${CONTEXT_BACKEND_URL:-}
+      CONTEXT_CORS_ORIGINS: ${CONTEXT_CORS_ORIGINS:-}
+      CONTEXT_SERVICE_KEY: ${CONTEXT_SERVICE_KEY:-}
+      CONTEXT_CURSOR_SECRET: ${CONTEXT_CURSOR_SECRET:-}
+      CONTEXT_AEMET_KEY: ${CONTEXT_AEMET_KEY:-}
+      CONTEXT_TTL_SECONDS: ${CONTEXT_TTL_SECONDS:-1800}
+      CONTEXT_WEATHER_TIMEOUT: ${CONTEXT_WEATHER_TIMEOUT:-8}
+      CONTEXT_CONNECT_TIMEOUT: ${CONTEXT_CONNECT_TIMEOUT:-2}
+      CONTEXT_READ_TIMEOUT: ${CONTEXT_READ_TIMEOUT:-3}
+      CONTEXT_ATTEMPTS: ${CONTEXT_ATTEMPTS:-3}
+      CONTEXT_COOLDOWN_SECONDS: ${CONTEXT_COOLDOWN_SECONDS:-60}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8083/health/ready',timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  context-ingest:
+    <<: *context
+    pull_policy: never
+    profiles: [dev, backend, integration]
+    stop_grace_period: 130s
+    depends_on:
+      context-migrate: {condition: service_completed_successfully}
+    environment:
+      <<: *context-db
+      CONTEXT_DB_USER: context_ingest
+      CONTEXT_DB_PASSWORD: ${CONTEXT_INGEST_PASSWORD:-}
+      CONTEXT_SOURCES: ${CONTEXT_SOURCES:-}
+      CONTEXT_FIXTURES: ${CONTEXT_FIXTURES:-false}
+      CONTEXT_INTERVAL_SECONDS: ${CONTEXT_INTERVAL_SECONDS:-86400}
+      CONTEXT_RETRY_SECONDS: ${CONTEXT_RETRY_SECONDS:-900}
+    command: [python, -m, urban_context_service.ingestion, schedule]
+    restart: on-failure:3
+
+  context-tests:
+    profiles: [context-test]
+    build:
+      context: ./urban-context-service
+      target: checks
+    environment:
+      <<: *context-db
+      CONTEXT_DB_USER: context_owner
+      CONTEXT_DB_PASSWORD: ${CONTEXT_OWNER_PASSWORD:-}
+      CONTEXT_TEST_PROJECT: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - ./docs/api/urban-context-service/openapi.json:/app/openapi.json:ro
+
   # Desarrollo con código montado y tres volúmenes anónimos renovables.
   postgres-dev:
     <<: *postgres
@@ -144,6 +245,8 @@ services:
       context: ./backend
       dockerfile: Dockerfile.dev
     env_file: ./backend/.env.development
+    environment:
+      CONTEXT_SERVICE_KEY: ${CONTEXT_SERVICE_KEY:-}
     ports: ['127.0.0.1:8080:8080']
     volumes:
       - ./backend/src:/app/src
@@ -159,19 +262,6 @@ services:
     depends_on:
       audit-postgres-dev: {condition: service_healthy}
       rabbit-init-dev: {condition: service_completed_successfully}
-
-  urban-context-dev:
-    profiles: [dev]
-    networks: {default: {aliases: [urban-context]}}
-    build:
-      context: ./urban-context
-      dockerfile: Dockerfile
-    env_file: ./urban-context/.env.context
-    ports:
-      - '127.0.0.1:8082:8082'   # REST API
-      - '127.0.0.1:9090:9090'   # gRPC
-    depends_on:
-      postgres-dev: {condition: service_healthy}
 
   db-seed-dev:
     <<: *seed
@@ -253,6 +343,8 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
     env_file: ./scripts/env/backend.integration.env
+    environment:
+      CONTEXT_SERVICE_KEY: ${CONTEXT_SERVICE_KEY:-}
 
   db-seed:
     <<: *seed
@@ -266,6 +358,7 @@ services:
     environment:
       - EXPO_PUBLIC_API_URL
       - EXPO_PUBLIC_AUDIT_API_URL
+      - EXPO_PUBLIC_CONTEXT_API_URL
       - EXPO_NO_DOTENV
     ports: ['127.0.0.1:8888:8888']
     volumes: *web-volumes
@@ -306,6 +399,7 @@ services:
       rabbit-init-lab: {condition: service_completed_successfully}
 
 volumes:
+  context-data:
   domain-data:
   audit-data:
   rabbit-data:

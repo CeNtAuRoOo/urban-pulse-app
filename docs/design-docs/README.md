@@ -10,7 +10,7 @@ Los ADR conservan los motivos de elección. Para proponer un cambio se utiliza l
 | [DD-002 Expediente](DD-002-expediente.md)                              | Reporte y expediente, versiones, reasociación y derivación                                                                  |
 | [DD-003 Evidencias](DD-003-evidencias.md)                              | Fotografías del reporte, autorización y compensación SQL/S3                                                                 |
 | [DD-004 Territorio](DD-004-territorio.md)                              | Publicación del expediente, precisión por ámbito y consultas espaciales                                                     |
-| [DD-005 Contexto urbano](DD-005-contexto-urbano.md)                    | Microservicio de contexto urbano, catálogo de activos y datos externos                                                      |
+| [DD-005 Contexto urbano](DD-005-contexto-urbano.md)                    | Python y REST, catálogo, CKAN y AEMET. Implementación en revisión                                                      |
 | [DD-006 Duplicados y activos](DD-006-duplicados.md)                    | Asociación de incidencias con activos urbanos y trazabilidad                                                                |
 | [DD-007 Dashboard municipal](DD-007-dashboard-municipal.md)            | Mapa, indicadores y filtros con autorización técnica vigente en el backend                                                                        |
 | [DD-008 Almacenamiento de imágenes](DD-008-almacenamiento-imagenes.md) | Almacenamiento privado y evidencias técnicas por asignación implementados                                                       |

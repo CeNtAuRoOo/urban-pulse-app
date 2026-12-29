@@ -3,12 +3,18 @@ package es.grupo18.urbanpulse.audit.integration;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -39,10 +45,12 @@ import es.grupo18.urbanpulse.reports.service.ReportService;
 import es.grupo18.urbanpulse.shared.mail.EmailSender;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
 
-/** Comprueba la delegación del historial con la identidad y los permisos reales del backend. */
+/** Comprueba la delegación del historial y del catálogo con la identidad y los permisos reales del backend. */
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(locations = "classpath:application-test.properties", properties = "AUDIT_SERVICE_KEY=internal-test-technical-key-at-least-32")
+@TestPropertySource(locations = "classpath:application-test.properties", properties = {
+        "AUDIT_SERVICE_KEY=internal-test-technical-key-at-least-32",
+        "CONTEXT_SERVICE_KEY=only-test-context-technical-key-at-least-32" })
 @Testcontainers
 @DirtiesContext
 class AuditAccessPostgresIT {
@@ -53,6 +61,7 @@ class AuditAccessPostgresIT {
         r.add("spring.datasource.password", POSTGRES::getPassword);
     }
     @Autowired MockMvc mvc;
+    @Autowired JwtEncoder encoder;
     @Autowired JdbcTemplate jdbc;
     @Autowired AuthService auth;
     @Autowired ReportService reports;
@@ -63,6 +72,49 @@ class AuditAccessPostgresIT {
     @Autowired MunicipalOrganization organization;
     @Autowired DepartmentMembershipService memberships;
     @Autowired UserService users;
+
+    @Test void contextRevalidatesTheReaderAndIsolatesTechnicalKeys() throws Exception {
+        var path = "/internal/v1/context-access/me";
+        var headerName = "X-UrbanPulse-Service-Key";
+        var key = "only-test-context-technical-key-at-least-32";
+        var user = account(null);
+        var id = user.user().id();
+        var request = get(path).header(headerName, key).header("Authorization", bearer(user));
+        mvc.perform(get(path).header(headerName, KEY).header("Authorization", bearer(user)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SERVICE_FORBIDDEN"));
+        mvc.perform(get(BASE + "/me").header(headerName, key)).andExpect(status().isForbidden());
+        mvc.perform(get(path).header(headerName, key)).andExpect(status().isUnauthorized());
+        mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.userId").value(id.toString()))
+                .andExpect(jsonPath("$.roles").doesNotExist()).andExpect(header().string("Cache-Control", "no-store"));
+        jdbc.update("update users set email_verified=false where id=?", id);
+        mvc.perform(request).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+        jdbc.update("update users set email_verified=true, active=false where id=?", id);
+        mvc.perform(request).andExpect(status().isUnauthorized());
+        jdbc.update("update users set active=true where id=?", id);
+        jdbc.update("delete from user_roles where user_id=?", id);
+        mvc.perform(request).andExpect(status().isUnauthorized());
+        jdbc.update("insert into user_roles values (?, 'CITIZEN')", id);
+        jdbc.update("update users set token_version=token_version+1 where id=?", id);
+        mvc.perform(request).andExpect(status().isUnauthorized());
+    }
+
+    @Test void contextRejectsExpiredBearerDuplicateKeyAndBrowserPreflight() throws Exception {
+        var path = "/internal/v1/context-access/me";
+        var headerName = "X-UrbanPulse-Service-Key";
+        var key = "only-test-context-technical-key-at-least-32";
+        var user = account(null);
+        var now = Instant.now();
+        var claims = JwtClaimsSet.builder().issuer("urbanpulse-tests").subject(user.user().id().toString())
+                .issuedAt(now.minusSeconds(7500)).expiresAt(now.minusSeconds(300)).claim("ver", 0).build();
+        var expired = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
+        mvc.perform(get(path).header(headerName, key).header("Authorization", "Bearer " + expired.getTokenValue()))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header(headerName, key, key).header("Authorization", bearer(user)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SERVICE_FORBIDDEN"));
+        mvc.perform(options(path).header("Origin", "http://localhost:8888")
+                .header("Access-Control-Request-Method", "GET"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
 
     @Test void actuatorExposesOnlyProbeStatusWithoutServiceCredentials() throws Exception {
         for (String probe : java.util.List.of("liveness", "readiness")) {

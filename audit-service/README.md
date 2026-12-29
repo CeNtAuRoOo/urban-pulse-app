@@ -4,7 +4,7 @@ El servicio recibe acontecimientos de RabbitMQ y los registra en su propia base 
 
 ## Ejecución local
 
-Desde la raíz, ejecuta `./scripts/run.ps1 -Mode audit -Build` para trabajar con el doble de autorización. Usa `./scripts/run.ps1 -Mode backend -Build` para trabajar con ambos servicios de desarrollo. [Configuración local](../docs/development.md) · [Comandos](../scripts/README.md).
+Desde la raíz, ejecuta `./scripts/run.ps1 -Mode audit -Build` para trabajar con el doble de autorización. Usa `./scripts/run.ps1 -Mode backend -Build` para trabajar con el dominio y auditoría en desarrollo. Ese perfil también arranca [contexto urbano](../urban-context-service/README.md) y requiere su configuración local. [Configuración local](../docs/development.md) · [Comandos](../scripts/README.md).
 
 [Dockerfile.dev](Dockerfile.dev) monta el código y utiliza Maven dentro del contenedor. [Dockerfile](Dockerfile) genera la imagen optimizada desde la raíz para incluir los ejemplos publicados en las pruebas del lector.
 

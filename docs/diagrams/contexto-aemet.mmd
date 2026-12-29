@@ -1,0 +1,37 @@
+---
+title: Contexto urbano · Observaciones y sincronización
+config:
+  theme: neutral
+---
+sequenceDiagram
+    actor U as Lector autorizado
+    participant A as FastAPI
+    participant D as PostGIS de contexto
+    participant M as AEMET
+    U->>A: GET weather/observations
+    opt Primera página por estación sin fechas
+        A->>D: Comprobar estación, última sincronización y circuito
+        alt TTL vigente
+            D-->>A: Datos disponibles sin descarga
+        else Otro proceso refresca
+            A->>D: Esperar con límite y releer estado
+        else Circuito abierto
+            D-->>A: Usar histórico si existe
+        else Concesión disponible
+            A->>D: Confirmar reserva por estación
+            A->>M: Solicitar envoltorio con clave
+            M-->>A: URL temporal
+            A->>M: Descargar sin clave y validar la serie
+            alt Serie válida, incluso vacía
+                A->>D: Validar reserva y confirmar filas únicas y sincronización
+            else Fallo o plazo agotado
+                A->>D: Conservar datos y programar siguiente intento
+            end
+        end
+    end
+    A->>D: Filtrar, ordenar y limitar en SQL
+    alt Falló el refresco y no hay observaciones
+        A-->>U: 503
+    else Lectura disponible
+        A-->>U: Página, antigüedad y estado de recuperación
+    end

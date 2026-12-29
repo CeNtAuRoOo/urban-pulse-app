@@ -13,7 +13,8 @@ En `dev` espera la salida correcta de `db-seed-dev` y `rabbit-init-dev`. La prim
 | `8081/actuator/health/liveness` | Proceso de auditoría | Arranque del lector |
 | `8081/actuator/health/ingestion` | Base propia, escritura, broker y consumidores de ambas versiones | Privilegios, modo de la base, colas, permisos y consumidores |
 | `8081/actuator/health/queries` | Lectura local y disponibilidad de la autorización remota | Base de auditoría, conectividad y clave técnica compartida |
-| `8082/actuator/health` | Proceso de contexto urbano | Conexión a PostgreSQL/PostGIS, esquema `urban_context` y Flyway |
+| `8083/health/live` | Proceso de contexto urbano | Arranque de Uvicorn y configuración |
+| `8083/health/ready` | Acceso a PostGIS y a la tabla de estaciones | Rol de API, base propia y revisión de Alembic |
 
 Los puertos son locales. Actuator solo expone el estado de salud. La sonda interna `GET /internal/v1/audit-access/health` permanece protegida por la clave de servicio y verifica la disponibilidad del dominio para auditoría. El backend puede aceptar escrituras con RabbitMQ caído. El envío se controla con `AUDIT_PUBLISHER_ENABLED`. Si lo deshabilitas, los hechos siguen acumulándose en la Outbox. El consumidor puede recibir mientras la autorización no esté disponible. Consulta el [mapa de dependencias](diagrams/sistema-disponibilidad.mmd).
 
@@ -26,7 +27,7 @@ Arranca `./scripts/run.ps1 -Mode integration -Build -Seed`. Las [reglas de enví
 Ejecutar sobre el proyecto integrado de ejemplo, con el vhost de la plantilla. Las consultas excluyen cuerpos y datos de identidad.
 
 ~~~powershell
-$stack = @('compose','-p','urban-pulse-integration-v1','--env-file','scripts/env/compose.env','--env-file','scripts/env/backend.integration.env','--env-file','scripts/env/audit.integration.env','--profile','integration')
+$stack = @('compose','-p','urban-pulse-integration-context','--env-file','scripts/env/compose.env','--env-file','scripts/env/backend.integration.env','--env-file','scripts/env/audit.integration.env','--env-file','scripts/env/urban-context-service.integration.env','--env-file','scripts/env/frontend.test.env','--profile','integration')
 docker @stack ps -a
 docker @stack exec -T postgres psql -U urbanpulse -d urban-pulse -c "select state, failure_code, count(*), max(attempts), min(recorded_at) from audit_outbox where state <> 'PUBLISHED' group by state, failure_code"
 docker @stack exec -T rabbitmq rabbitmqctl list_queues -p urbanpulse name messages_ready messages_unacknowledged consumers
@@ -101,3 +102,27 @@ El historial por cursor puede estar vacío o incompleto aunque el GET esté auto
 ## Recuperación
 
 Antes de reabrir escrituras tras una interrupción, contrasta los UUID y el contenido de ambas bases, la antigüedad de pendientes y la cuarentena. Consulta el [orden de activación](deployment.md#orden-de-activación-y-comprobación) y los [límites operativos](pending.md#operación).
+
+## Contexto urbano
+
+Espera a que `context-migrate` termine con código 0 y comprueba ambas sondas. Una base preparada permite trabajar a la ingesta aunque el dominio esté detenido. Las lecturas de negocio necesitan el Bearer y autorización vigente en el dominio. Ante 503, comprueba la sonda local, el canal privado, la clave de contexto, la hora y el identificador de petición. No registres cabeceras, credenciales ni enlaces temporales del proveedor. Una respuesta 403 del dominio por clave técnica incorrecta tampoco autoriza la lectura.
+
+Con una cuenta de diagnóstico en la base de contexto, comprueba la antigüedad de cada lote confirmado y el último resultado, incluida una interrupción. Un conjunto sin publicar puede tener ejecuciones fallidas.
+
+```sql
+SELECT id, item_count, now() - checked_at AS since_check, now() - published_at AS since_change
+FROM urban_context.datasets ORDER BY id;
+
+SELECT DISTINCT ON (dataset_id) dataset_id, id, result, item_count, retired_count,
+       started_at, coalesce(finished_at, now()) - started_at AS duration, error_code
+FROM urban_context.ingestion_runs ORDER BY dataset_id, id DESC;
+
+SELECT id, synced_at, failures, retry_at, lease IS NOT NULL AS reserved
+FROM urban_context.stations ORDER BY id;
+```
+
+El programador revisa turnos cada 30 segundos. Si falla un conjunto, conserva la versión anterior y reintenta a los 15 minutos por defecto. Si se interrumpe, el siguiente proceso puede reclamar el turno tras cinco minutos. Comprueba licencia, recursos, tamaño, recuento y CRS antes de repetir. No borres la fila de coordinación. En el laboratorio usa `./scripts/run.ps1 -Mode integration -Action ingest` y compara resultados. La misma acción en desarrollo usa las fuentes configuradas y puede contactar con el portal real.
+
+Ante una incidencia de AEMET, distingue el instante de medida de la última sincronización. Comprueba `fallback`, `stale`, el circuito por estación y el plazo de reintento. Los filtros históricos consultan el almacén local. Si el proveedor falla y no hay observaciones utilizables, la lectura que requiere refresco devuelve 503. Revisa cuota, disponibilidad y configuración antes de volver a probar una vez vencida la pausa. [Política de refresco](../urban-context-service/README.md#tiempo-observado).
+
+Para restaurar, detener ambas unidades, preservar el volumen y recuperar una copia en una base independiente con roles y extensión compatibles. Verificar Alembic, recuentos, privilegios, identidades, geometrías, vigencia y observaciones antes de cambiar el destino. [Transición sin pérdida](../urban-context-service/README.md#transición-del-catálogo).

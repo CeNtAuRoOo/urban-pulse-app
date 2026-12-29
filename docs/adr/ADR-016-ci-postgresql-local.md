@@ -26,9 +26,9 @@ Una BD remota compartida mezcla los historiales. Testcontainers aísla las suite
 
 Desarrollo usa PostgreSQL local y Mailpit. Esta decisión evoluciona el uso inicial de Neon descrito en [ADR-002](ADR-002-neon-postgresql.md). El backend espera a PostGIS. El seed comprueba la salud del backend y el esquema V1 antes de cargar los datos. El cliente espera a que termine la carga.
 
-En `dev` y `backend` cada arranque con [run.ps1](../../scripts/run.ps1) renueva por separado los volúmenes de PostGIS, auditoría y RabbitMQ. Así se puede repetir la demostración desde los mismos datos iniciales. Se conservan las cachés de Maven y Node. En el cliente, Docker reutiliza la capa de instalación de la imagen según el lockfile. La actualización a Expo 58 retiró el montaje persistente de `node_modules` que podía ocultar una reconstrucción.
+En `dev` y `backend` cada arranque con [run.ps1](../../scripts/run.ps1) renueva por separado los volúmenes de PostGIS, auditoría y RabbitMQ. Así se puede repetir la demostración desde los mismos datos iniciales. Se conservan las cachés de Maven y Node y el volumen independiente del catálogo de [contexto](ADR-020-contexto-urbano-microservicio.md). En el cliente, Docker reutiliza la capa de instalación de la imagen según el lockfile. La actualización a Expo 58 retiró el montaje persistente de `node_modules` que podía ocultar una reconstrucción.
 
-Las comprobaciones de integración y k6 se ejecutan en proyectos desechables distintos con volúmenes separados. La CI comprueba también generación de contratos y las imágenes de despliegue de ambos servicios. Las pruebas que interrumpen dependencias o alteran estados de entrega se limitan a esos recursos aislados. [Configuración por entorno](../development.md) · [Pruebas locales](../../backend/README.md).
+Las comprobaciones de integración y k6 se ejecutan en proyectos desechables distintos con volúmenes separados. La CI comprueba también generación de contratos y las imágenes de despliegue de los servicios Java. El trabajo `context` construye la imagen Python, comprueba el contrato y ejecuta pytest y Alembic en PostGIS desechable. Las pruebas que interrumpen dependencias o alteran estados de entrega se limitan a esos recursos aislados. [Configuración por entorno](../development.md) · [Pruebas locales](../../backend/README.md).
 
 ## Consecuencias
 

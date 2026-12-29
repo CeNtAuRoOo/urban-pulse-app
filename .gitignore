@@ -67,3 +67,5 @@ repomix-output.xml
 # Contrato de dominio generado con Redocly
 /docs/api/openapi.yaml
 /docs/api/openapi.html
+**/.ruff_cache/
+**/.pytest_cache/

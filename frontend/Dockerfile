@@ -1,4 +1,4 @@
-# Exportación web con los dos orígenes públicos incorporados al bundle
+# Exportación web con los tres orígenes públicos incorporados al bundle
 FROM node:24-bookworm-slim AS build
 
 WORKDIR /app
@@ -8,9 +8,10 @@ RUN npm ci
 COPY . .
 ARG EXPO_PUBLIC_API_URL
 ARG EXPO_PUBLIC_AUDIT_API_URL
+ARG EXPO_PUBLIC_CONTEXT_API_URL
 
 # Un origen se fija en la compilación. No imprimir una URL inválida en el registro de Docker.
-RUN node -e 'for (const name of ["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_AUDIT_API_URL"]) { \
+RUN node -e 'for (const name of ["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_AUDIT_API_URL", "EXPO_PUBLIC_CONTEXT_API_URL"]) { \
     let u; try { u = new URL(process.env[name]) } catch {} \
     if (!u || u.protocol !== "https:" || u.username || u.password || u.search || u.hash || \
         !["/", "/api/v1", "/api/v1/"].includes(u.pathname) || /^(localhost\.?$|127\.|\[::1\]|0\.0\.0\.0$)/i.test(u.hostname)) \

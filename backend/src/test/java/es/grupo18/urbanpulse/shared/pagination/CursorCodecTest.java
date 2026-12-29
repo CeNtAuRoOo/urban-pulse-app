@@ -66,17 +66,6 @@ class CursorCodecTest {
     }
 
     @Test
-    void catalogUsesOnlyNumericAnchorAndItsOwnCeiling() {
-        assertThat(codec.catalog(null, 500, SUBJECT, null).limit()).isEqualTo(501);
-        var page = codec.catalog(null, 1, SUBJECT, "PARK").catalogPage(List.of(15L, 23L), value -> value);
-        String token = page.pagination().nextCursor();
-        assertThat(codec.catalog(token, 1, SUBJECT, "PARK").number()).isEqualTo(15L);
-        reject(() -> codec.catalog(token, 1, SUBJECT, null));
-        reject(() -> codec.catalog(null, 501, SUBJECT, null));
-        reject(() -> codec.open(token, 1, ORDER, SUBJECT));
-    }
-
-    @Test
     void rejectsMalformedOrShortKeysWithoutEchoingTheInput() {
         for (String key : List.of("not-a-secret", "QUJD", KEY + "AAA")) {
             assertThatThrownBy(() -> codec(NOW, key)).isInstanceOf(IllegalArgumentException.class)

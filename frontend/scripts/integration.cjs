@@ -5,6 +5,8 @@ const { request, ApiError } = require("../src/services/http.ts");
 const { newReport, reportFields, updateReport } = require("../src/features/reports/report-form.ts");
 const { loadIdentity } = require("../src/services/identity.ts");
 const stamp = Date.now();
+// La máquina de Docker y el navegador pueden tener relojes ligeramente desfasados.
+const upperBound = () => new Date(Date.now() + 60000).toISOString();
 let checks = 0;
 const ok = (label) => {
   checks++;
@@ -16,6 +18,35 @@ const client = (token) => (route, options) => request(route, options, token.acce
 const fails = async (work, status) => {
   await assert.rejects(work, (error) => error instanceof ApiError && error.status === status);
 };
+
+// El laboratorio publica exclusivamente los 25 puntos de demo. Las consultas meteorológicas
+// globales o con fechas deben resolverse sin descargar observaciones ni requerir una clave.
+async function checkContextSources(reader) {
+  const get = async (path, query) => (await reader(path, { service: "context", query })).data;
+  const datasets = await get("/datasets");
+  assert.deepEqual(datasets.data.map((item) => item.id), ["demo"]);
+  const demo = await get("/datasets/demo");
+  assert.equal(demo.version, datasets.data[0].version);
+  assert.equal(demo.itemCount, 25);
+  assert.equal(demo.kind, "asset");
+  for (const path of ["/neighborhoods", "/districts"]) {
+    assert.deepEqual((await get(path)).data, []);
+  }
+  const point = { latitude: 36.7213, longitude: -4.4214 };
+  assert.deepEqual(await get("/areas/lookup", point), { neighborhood: null, district: null });
+  const stations = await get("/weather/stations");
+  const station = stations.data.find((item) => item.id === "6155A");
+  assert.ok(station);
+  const date = "2026-01-01T00:00:00Z";
+  for (const query of [{}, { stationId: station.id, from: date }, { stationId: station.id, to: date }]) {
+    const history = await get("/weather/observations", query);
+    assert.deepEqual(history.data, []);
+    assert.equal(history.fallback, false);
+    assert.equal(history.syncedAt, query.stationId ? station.syncedAt : null);
+  }
+  ok("Conjunto publicado, áreas sin coincidencia, estaciones e histórico sin proveedor");
+}
+
 async function main() {
   checkLab();
   const citizen = await login("demo.citizen@urbanpulse.test");
@@ -37,6 +68,29 @@ async function main() {
   await fails(t("/reports"), 403);
   assert.equal((await o("/reports")).status, 200);
   ok("Login y permisos globales frente a adscripciones departamentales");
+  const context = { service: "context" };
+  const assets = "/urban-assets";
+  await fails(request(assets, context), 401);
+  await fails(request(assets, context, "invalid"), 401);
+  const first = (await c(assets, { ...context, query: { type: "demo", pageSize: 1 } })).data;
+  assert.equal(first.data.length, 1);
+  assert.match(first.data[0].geom, /^POINT\(/);
+  const assetPath = assets + "/" + first.data[0].id;
+  assert.deepEqual((await t(assetPath, context)).data, first.data[0]);
+  await fails(c(assets), 404);
+  await fails(c(assetPath), 404);
+  const next = { ...context, query: { type: "demo", pageSize: 1, cursor: first.pagination.nextCursor } };
+  await fails(a(assets, next), 400);
+  assert.ok((await c(assets, next)).data.data[0].id > first.data[0].id);
+  await fails(c(assets, { ...context, query: { latitude: 36.72 } }), 400);
+  const nearby = await c(assets, {
+    ...context,
+    query: { latitude: 36.7213, longitude: -4.4214, radiusMeters: 500, type: "demo" },
+  });
+  assert.equal(nearby.data.data.length, 25);
+  assert.equal(nearby.data.hasMore, false);
+  ok("Contexto, autorización por cuenta, ficha, cursor y proximidad");
+  await checkContextSources(c);
   const preflight = await fetch(
     `${process.env.EXPO_PUBLIC_API_URL}/api/v1/reports/019a0000-0000-7000-8000-000000000001`,
     {
@@ -100,7 +154,7 @@ async function main() {
         query: {
           status: "REPORTED",
           createdFrom: new Date(stamp - 60000).toISOString(),
-          createdTo: new Date().toISOString(),
+          createdTo: upperBound(),
           page: 1,
           pageSize: 100,
         },
@@ -151,7 +205,7 @@ async function main() {
   assert.equal(entry.data.reportId, created.data.reportId);
   const stats = await a("/audit-statistics", {
     service: "audit",
-    query: { ...query, fromDate: new Date(stamp - 60000).toISOString(), toDate: new Date().toISOString() },
+    query: { ...query, fromDate: new Date(stamp - 60000).toISOString(), toDate: upperBound() },
   });
   assert.ok(stats.data.totalEvents >= 3);
   ok("Desclasificación, historial por cursor, permisos, eventos y estadísticas del segundo origen");
@@ -179,6 +233,7 @@ async function main() {
   const pending = client(registered);
   assert.equal(registered.user.emailVerified, false);
   await fails(pending("/users/me"), 403);
+  await fails(pending(assets, context), 403);
   await fails(pending("/reports/mine"), 403);
   const verificationCode = await emailCode(invitedEmail, "verify");
   const confirmed = await pending("/auth/email-verifications/confirm", {
@@ -188,6 +243,7 @@ async function main() {
   assert.equal(confirmed.status, 204);
   assert.equal(confirmed.data, undefined);
   assert.equal((await pending("/users/me")).data.emailVerified, true);
+  assert.equal((await pending(assets, context)).status, 200);
   ok("Registro y verificación real por Mailpit con el mismo JWT");
   const invite = await a("/staff-invitations", {
     method: "POST",
@@ -244,6 +300,7 @@ async function main() {
     204
   );
   await fails(pending("/users/me"), 401);
+  await fails(pending(assets, context), 401);
   const active = client(
     (await request("/auth/login", { method: "POST", body: { email: invitedEmail, password: secret + "x" } }))
       .data
@@ -251,8 +308,10 @@ async function main() {
   const userPath = "/users/" + registered.user.id;
   await a(userPath, { method: "PATCH", body: { active: false } });
   await fails(active("/users/me"), 401);
+  await fails(active(assets, context), 401);
   await a(userPath, { method: "PATCH", body: { active: true } });
   await fails(active("/users/me"), 401);
+  await fails(active(assets, context), 401);
   ok("El cambio de contraseña y la desactivación revocan las credenciales anteriores");
   console.log(
     `Integración completada: ${checks} grupos de comprobaciones reales. Sin tokens ni códigos en salida.`

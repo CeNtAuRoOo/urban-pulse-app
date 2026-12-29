@@ -6,12 +6,14 @@ config:
 flowchart TB
     client["Cliente Expo"] -->|REST y Bearer| api
     audit["Audit Service"] -->|Autorización delegada| internal
+    context["Contexto urbano · FastAPI"] -->|Identidad de lectura| internal
+    client -->|Activos| context
     subgraph domain["Backend municipal · Spring Boot"]
         api["API pública · Spring MVC"] --> security["Identidad y permisos vigentes"]
-        internal["API interna · clave de servicio"] --> security
+        internal["API interna · claves por servicio"] --> security
         security --> org["Cuentas, invitaciones y organización"]
         security --> cases["Reportes, incidencias y trabajo"]
-        security --> geo["Mapas, contexto y duplicados"]
+        security --> geo["Mapas y duplicados"]
         security --> photos["Evidencias privadas"]
         org --> tx["Transacción municipal"]
         cases --> tx

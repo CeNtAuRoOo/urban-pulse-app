@@ -93,15 +93,6 @@ CursorMetadata:
     nextCursor:
       $ref: "#/NextCursor"
 
-AssetCursorMetadata:
-  type: object
-  additionalProperties: false
-  required: [pageSize, nextCursor]
-  properties:
-    pageSize: { type: integer, minimum: 1, maximum: 500 }
-    nextCursor:
-      $ref: "#/NextCursor"
-
 NextCursor:
   type: string
   nullable: true

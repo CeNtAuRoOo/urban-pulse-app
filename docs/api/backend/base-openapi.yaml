@@ -13,7 +13,7 @@ info:
     Revisiones, solicitudes de información y evidencias se consultan por reporte. El historial de cada reporte se consulta en Audit Service.
     La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia
     conservan un historial departamental de la incidencia. El mapa provincial
-    aplica precisión según el ámbito vigente. Contexto urbano conserva el catálogo de activos.
+    aplica precisión según el ámbito vigente.
 
     Solo se admiten los parámetros declarados, una vez cada uno. Los valores predeterminados se
     aplican cuando se omite el parámetro. Los nombres desconocidos, repeticiones, valores en blanco
@@ -49,8 +49,6 @@ tags:
     description: Fotografías privadas asociadas a reportes.
   - name: Tramitación
     description: Revisión, respuestas, reasociación de reportes, prioridad y derivación de expedientes.
-  - name: Contexto urbano
-    description: Datos geográficos, activos y observaciones externas.
   - name: Mapas
     description: Consulta provincial de Málaga con permisos vigentes, privacidad y agrupaciones por zoom.
 security:
@@ -128,8 +126,6 @@ paths:
     $ref: ./paths/tramitacion.yaml#/~1reports~1{reportId}~1reviews
   /incidents/{incidentId}/priority-decisions:
     $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1priority-decisions
-  /urban-assets:
-    $ref: ./paths/contexto-urbano.yaml#/~1urban-assets
   /map/incidents:
     $ref: ./paths/mapas.yaml#/~1map~1incidents
   /reports/{reportId}/reviews/{reviewId}:
@@ -193,8 +189,6 @@ components:
       $ref: ./components/schemas/comunes.yaml#/PageMetadata
     CursorMetadata:
       $ref: ./components/schemas/comunes.yaml#/CursorMetadata
-    AssetCursorMetadata:
-      $ref: ./components/schemas/comunes.yaml#/AssetCursorMetadata
     NextCursor:
       $ref: ./components/schemas/comunes.yaml#/NextCursor
     CoordinatesDTO:
@@ -301,12 +295,6 @@ components:
       $ref: ./components/schemas/tramitacion.yaml#/PriorityDecisionDTO
     AttachmentDTO:
       $ref: ./components/schemas/evidencias.yaml#/AttachmentDTO
-    AssetCatalog:
-      $ref: ./components/schemas/contexto-urbano.yaml#/AssetCatalog
-    NearbyAssets:
-      $ref: ./components/schemas/contexto-urbano.yaml#/NearbyAssets
-    UrbanAssetRecordDTO:
-      $ref: ./components/schemas/contexto-urbano.yaml#/UrbanAssetRecordDTO
     MapFeatureDTO:
       $ref: ./components/schemas/mapas.yaml#/MapFeatureDTO
     MapIncidentsDTO:

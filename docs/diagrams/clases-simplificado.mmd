@@ -4,7 +4,7 @@ config:
   theme: neutral
 ---
 classDiagram
-    %% Catálogo sin relaciones UML. Consultar ER01–ER06 para las claves y cardinalidades.
+    %% Selección de referencias de tipo. Consultar ER01–ER06 para las claves y cardinalidades.
     %% El signo ? indica que el dato puede faltar. Los DTO y las proyecciones no crean tablas.
     namespace Identidad {
         class User {
@@ -360,13 +360,53 @@ classDiagram
             <<interface>>
             %% Variantes IncidentFeature y ClusterFeature
         }
-        class UrbanAsset {
-            Long id
-            String sourceTable
-            String name?
-            String category?
-            String description?
-            Geometry geom
+    }
+
+    namespace ContextoPython {
+        class Asset {
+            <<DTO>>
+            int id
+            str sourceTable
+            str name?
+            str category?
+            str description?
+            str geom
+        }
+        class Dataset {
+            <<DTO>>
+            str id
+            str provider
+            str kind
+            str license
+            str version
+            datetime publishedAt
+            datetime checkedAt
+            int itemCount
+        }
+        class Station {
+            str id
+            str name
+            datetime syncedAt?
+        }
+        class Observation {
+            str stationId
+            datetime observedAt
+            datetime downloadedAt
+            datetime syncedAt
+            bool stale
+            float temperatureC?
+            float humidityPercent?
+            float windMps?
+            float directionDegrees?
+            float precipitationMm?
+            float pressureHpa?
+        }
+        class Snapshot {
+            <<Ingesta>>
+            str provider
+            str license
+            str version
+            list items
         }
     }
 
@@ -540,3 +580,53 @@ classDiagram
             Double confidence?
         }
     }
+
+    %% Trazos discontinuos para referencias por clave, proyecciones y resultados derivados.
+    UserRole --> User
+    EmailVerification --> User
+    UserRole --> Role
+    Role --> RoleCode
+    StaffInvitation --> Role
+    StaffInvitation ..> InvitationStatus
+    User --> NotificationPreferences
+    TeamMembership ..> Team
+    TeamMembership ..> DepartmentMembership
+    DepartmentMembership --> Department
+    DepartmentMembership --> User
+    Report --> User
+    Report --> Incident
+    Report --> ReportStatus
+    Incident --> Location
+    Location --> Coordinates
+    Incident --> IncidentStatus
+    Incident --> Category
+    ReportInformationResponse --> ReportReview
+    ReportReview --> Report
+    ReportReview --> ReviewDecision
+    ReportStatusChange --> ReportStatus
+    PriorityDecision --> IncidentPriority
+    PriorityDecision --> PrioritySource
+    DepartmentReferral --> Department
+    Assignment ..> Team
+    IncidentStatusChange ..> Assignment
+    WorkEvidence ..> Assignment
+    Comment --> Visibility
+    Attachment --> ContentType
+    MapIncidentsDTO --> MapFeatureDTO
+    Asset ..> Dataset : sourceTable
+    Observation ..> Station : stationId
+    Snapshot ..> Dataset : publicación
+    Notification --> NotificationChannel
+    Notification --> DeliveryStatus
+    Neighborhood --> District
+    ExternalSource --> ExternalSourceType
+    ExternalSource --> ExternalSourceStatus
+    UrbanAssetAssociation --> UrbanAssetPropuesto
+    UrbanAssetAssociation --> AssetAssociationMethod
+    UrbanAssetPropuesto --> ExternalSource
+    UrbanContextViewDTO --> ContextStatus
+    UrbanContextViewDTO --> ExternalObservationDTO
+    UrbanContextViewDTO --> UrbanAssetCandidateDTO
+    ExternalObservationDTO --> ObservationQuality
+    ExternalObservation --> ObservationQuality
+    ExternalObservation --> ExternalSource

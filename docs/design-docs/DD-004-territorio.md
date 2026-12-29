@@ -110,10 +110,9 @@ frontera. El GiST sobre la posición exacta sirve a ambas ramas con sus respecti
 **Este módulo `maps` no depende de PostGIS ni de JTS**: sus funciones e índices se
 implementan con PostgreSQL nativo.
 
-La base de datos del proyecto incorpora PostGIS por una decisión separada del módulo
-`urban_context`, mediante `V1__initial_schema.sql` para el catálogo
-`cartografia.contexto_urbano`. Esa extensión no se usa en el endpoint `/map/incidents`;
-véase el apartado de catálogo espacial de este documento. El GiST parcial
+La V1 municipal utiliza PostGIS para las búsquedas de duplicados sobre reportes e
+incidencias. El catálogo espacial tiene su propia base con PostGIS. El endpoint
+`/map/incidents` utiliza tipos y funciones nativas de PostgreSQL. Su GiST parcial
 solo incluye ubicaciones dentro de Málaga. Los índices de reportes permiten comprobar si el expediente tiene algún miembro validado y si pertenece al solicitante. Las funciones son IMMUTABLE y versionadas porque su contorno
 y proyección son constantes. No acceden a tablas externas ni redes.
 Las funciones compuestas fijan el search_path del esquema de instalación; funcionan
@@ -141,10 +140,10 @@ CREATE INDEX maps_public_location_idx ON incidents USING gist (map_public_point_
 
 ## Catálogo espacial
 
-La clave primaria es un BIGINT de identidad. La tabla exige origen, geometría válida, finita y bidimensional en SRID 25830. Admite puntos, líneas y polígonos. Un índice GiST cubre la geometría y otro índice ordena por origen e identidad. El SQL espacial califica la tabla con su esquema. Las siete funciones de Mapas y sus índices siguen usando tipos nativos de PostgreSQL.
+El [servicio de contexto](../../urban-context-service/README.md) gestiona el catálogo y su detalle. La clave primaria es un BIGINT de identidad limitado a enteros seguros para el cliente. La tabla exige origen, geometría válida, finita y bidimensional en SRID 25830. Admite puntos, líneas y polígonos. Un índice GiST cubre la geometría y otro índice ordena por origen e identidad. El SQL espacial califica la tabla con su esquema. Las siete funciones de Mapas y sus índices siguen usando tipos nativos de PostgreSQL.
 
-La búsqueda transforma el centro WGS84 a EPSG:25830, aplica `ST_DWithin` en metros y ordena por distancia e ID. Selecciona hasta 500 coincidencias y una fila de control para `hasMore`. Rechaza con 400 un punto no proyectable identificado por PostGIS. El catálogo sin centro recorre los ID ascendentes por cursor. Ambos modos admiten filtro `type` y proyectan únicamente los seis campos públicos, con geometría WKT. [Modos y límites](../api/README.md#activos-urbanos).
+La búsqueda transforma el centro WGS84 a EPSG:25830, aplica `ST_DWithin` en metros y ordena por distancia e ID. Selecciona hasta 500 coincidencias y una fila de control para `hasMore`. Rechaza con 400 un punto no proyectable identificado por PostGIS. El catálogo sin centro recorre los ID ascendentes por cursor. Ambos modos combinan `type` y `category`. Devuelven identidad, origen, nombre, categoría, descripción y geometría WKT. Las claves de contacto tienen valor nulo. [Modos y límites](../api/README.md#activos-urbanos).
 
 ## Verificación y evolución
 
-MapPostgresIT y MapPerformancePostgresIT ejercitan fronteras, filtros, visibilidad, centinela y evaluación por celda. UrbanAssetControllerIT contrasta consultas con PostGIS, geometrías y JSON reales. [ADR-017](../adr/ADR-017-mapas-provinciales-privacidad.md) · [ADR-018](../adr/ADR-018-catalogo-espacial.md) · [Contrato](../api/README.md) · [Decisiones abiertas](../pending.md#territorio).
+MapPostgresIT y MapPerformancePostgresIT ejercitan fronteras, filtros, visibilidad, centinela y evaluación por celda. La cobertura histórica de UrbanAssetControllerIT se traslada a [pytest con PostGIS](../../urban-context-service/tests/test_ingestion.py). La autorización se prueba también en el dominio. [ADR-017](../adr/ADR-017-mapas-provinciales-privacidad.md) · [ADR-018](../adr/ADR-018-catalogo-espacial.md) · [Contrato](../api/README.md) · [Decisiones abiertas](../pending.md#territorio).

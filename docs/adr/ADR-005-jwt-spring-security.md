@@ -29,3 +29,7 @@ Firmar JWT de acceso y revalidar versión, actividad, correo y roles actuales en
 ## Consecuencias
 
 La revocación y los nuevos permisos surten efecto sin mantener sesiones de servidor. La consulta de seguridad añade latencia y necesita PostgreSQL disponible. La lectura en auditoría delega en el backend la decisión y su revalidación según [ADR-019](ADR-019-auditoria-integrada.md). Códigos con HMAC independiente y entrega SMTP tras commit separan persistencia de entrega. [Diseño de identidad](../design-docs/DD-001-identidad.md).
+
+## Lectura delegada de contexto urbano
+
+[ADR-020](ADR-020-contexto-urbano-microservicio.md) mantiene firma, estado de cuenta, versión de token, correo y permisos en el dominio. La consulta de contexto reenvía el Bearer y usa una credencial propia para [la operación interna](../api/internal/openapi.yaml). La clave de auditoría no habilita esta ruta. No se conservan decisiones entre solicitudes.

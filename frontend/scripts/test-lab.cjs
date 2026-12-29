@@ -4,12 +4,14 @@ const { execFileSync } = require("node:child_process");
 const { setTimeout: pause } = require("node:timers/promises");
 const settings = require("./load-source.cjs");
 const { DEMO_TEST_PASSWORD: secret, MAILPIT_URL } = settings;
-const project = "urban-pulse-integration-v1";
+const project = process.env.UP_INTEGRATION_PROJECT || "urban-pulse-integration-context";
+assert.match(project, /^(?:urban-pulse-integration-context|up-context-[a-z0-9]{8,32})$/);
 const web = "http://localhost:8888";
 
 function checkLab() {
   assert.equal(settings.EXPO_PUBLIC_API_URL, "http://localhost:8080");
   assert.equal(settings.EXPO_PUBLIC_AUDIT_API_URL, "http://localhost:8081");
+  assert.equal(settings.EXPO_PUBLIC_CONTEXT_API_URL, "http://localhost:8083");
   assert.equal(MAILPIT_URL, "http://127.0.0.1:9999");
   assert.ok(secret, "Falta la contraseña sintética del seed.");
   const docker = (...args) => execFileSync("docker", args, { encoding: "utf8" }).trim();
@@ -27,6 +29,7 @@ function checkLab() {
   for (const [name, port, inside] of [
     ["backend", 8080, 8080],
     ["audit-service", 8081, 8081],
+    ["urban-context-service", 8083, 8083],
     ["mailpit", 9999, 8025],
   ]) {
     assert.ok(

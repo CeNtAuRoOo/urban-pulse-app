@@ -27,7 +27,7 @@ El proyecto universitario necesita un PostgreSQL remoto con coste inicial nulo, 
 
 ## Decisión
 
-Utilizar un proyecto PostgreSQL administrado en Neon. Los clientes web y móvil **no** se conectarán a PostgreSQL; todas las consultas y cambios pasarán por Spring Boot. La cadena JDBC y las credenciales se proporcionarán mediante variables de entorno sin almacenarlas en Git. La decisión sobre desarrollo evolucionó en [ADR-016](ADR-016-ci-postgresql-local.md).
+Utilizar un proyecto PostgreSQL administrado en Neon. Los clientes web y móvil **no** se conectarán a PostgreSQL; las API de cada servicio son responsables del acceso a sus datos. La cadena JDBC y las credenciales se proporcionarán mediante variables de entorno sin almacenarlas en Git. La decisión sobre desarrollo evolucionó en [ADR-016](ADR-016-ci-postgresql-local.md).
 
 ## Consecuencias
 
@@ -36,3 +36,7 @@ Utilizar un proyecto PostgreSQL administrado en Neon. Los clientes web y móvil 
 **Riesgos:** latencia de arranque después de inactividad, límites de almacenamiento/cómputo/conexiones y dependencia del proveedor. El backend debe manejar desconexiones de forma robusta. El grupo revisará periódicamente las cuotas vigentes.
 
 [Referencia relacionada](../deployment.md).
+
+## Contexto urbano
+
+Para la base independiente de [ADR-020](ADR-020-contexto-urbano-microservicio.md), la [matriz de extensiones de Neon](https://neon.com/docs/extensions/pg-extensions) recoge PostgreSQL 18 con PostGIS 3.6. Verificar `SELECT version(), public.postgis_full_version()` y los permisos efectivos en destino antes del cambio. Usar conexión directa con TLS y el pool acotado de SQLAlchemy. El [pool del proveedor](https://neon.com/docs/connect/connection-pooling) opera por transacción. No se presupone compatibilidad de opciones de sesión ni capacidad del plan sin un ensayo autorizado.

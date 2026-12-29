@@ -5,7 +5,9 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import tools.jackson.databind.json.JsonMapper;
 import es.grupo18.urbanpulse.audit.dto.HistoryEventDTO;
@@ -15,8 +17,10 @@ import es.grupo18.urbanpulse.audit.security.AuthorizedContext;
 final class BackendFixture implements AutoCloseable {
     static final String KEY = "integration-technical-key-at-least-32-characters";
     final HttpServer server;
+    private final JsonMapper json = JsonMapper.builder().build();
     private final java.util.concurrent.ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     final AtomicInteger calls = new AtomicInteger();
+    volatile CountDownLatch holdResponse;
     volatile String lastAuthorization, lastKey, lastPath, mode = "normal", status = "VALIDATED";
     volatile UUID incident = id(20);
     volatile long version;
@@ -51,11 +55,20 @@ final class BackendFixture implements AutoCloseable {
                             var h = history ? new AuthorizedContext.History(id(30), incident, Instant.parse("2026-11-30T10:00:00Z"), status,
                                 status.equals("VALIDATED"), identify, identify ? new HistoryEventDTO.Actor(id(1), "Titular") : null,
                                 version, 0L, Map.of(id(10), "Vías públicas")) : null;
-                            body = JsonMapper.builder().build().writeValueAsString(new AuthorizedContext(1, id(user),
+                            body = json.writeValueAsString(new AuthorizedContext(1, id(user),
                                 (user == 2 && admin) || (user == 3 && auditor), "revision-" + admin + auditor, h));
                         }
                     }
-                    if (mode.equals("timeout")) try { Thread.sleep(800); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+                    var gate = holdResponse;
+                    if (gate != null) {
+                        try {
+                            // El cliente debe agotar su plazo. Si no lo hace, la respuesta válida hace fallar el ensayo.
+                            if (gate.await(10, TimeUnit.SECONDS)) return;
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                    }
                     byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
                     exchange.sendResponseHeaders(code, bytes.length);

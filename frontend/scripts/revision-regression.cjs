@@ -1,4 +1,4 @@
-// Solo dobles de prueba. Todo el tráfico de ambas API se intercepta. No hay servidor de almacenamiento.
+// Solo dobles de prueba. Se intercepta el tráfico de las tres API. No hay servidor de almacenamiento.
 const assert = require("node:assert/strict");
 const { suite } = require("./browser-tools.cjs");
 const { web } = require("./test-lab.cjs");
@@ -110,7 +110,7 @@ async function fixture(open, tech = false) {
       release(url);
     };
   });
-  await page.route(/^http:\/\/localhost:808[01]\/api\/v1\//, async (route) => {
+  await page.route(/^http:\/\/localhost:808[013]\/api\/v1\//, async (route) => {
     const req = route.request(),
       url = new URL(req.url()),
       path = url.pathname.slice(7),
@@ -128,6 +128,29 @@ async function fixture(open, tech = false) {
       return state.historyUnavailable
         ? send(503, { code: "AUTHORIZATION_CHANGED" })
         : send(200, { data: [], pagination: cursor });
+    }
+    if (url.port === "8083") {
+      if (path === "/urban-assets" || path === "/urban-assets/5") {
+        const near = url.searchParams.has("radiusMeters");
+        if (near && (url.searchParams.has("cursor") || url.searchParams.has("pageSize")))
+          state.missed.push("Paginación espacial incorrecta");
+        const item = {
+          id: 5,
+          sourceTable: "equipamiento",
+          name: "Fuente del parque",
+          category: "Fuente",
+          description: "Acceso por la entrada norte.",
+          address: null,
+          phone: null,
+          email: null,
+          url: null,
+          geom: "POINT(372400 4064400)",
+        };
+        if (path === "/urban-assets/5" && state.contextUnavailable)
+          return send(503, { code: "SERVICE_UNAVAILABLE" });
+        if (path === "/urban-assets/5") return send(200, item);
+        return send(200, { data: [item], ...(near ? { hasMore: false } : { pagination: cursor }) });
+      }
     }
     if (url.port === "8080") {
       if (method !== "GET") state.writes.push({ path, method, etag: req.headers()["if-match"] });
@@ -230,24 +253,6 @@ async function fixture(open, tech = false) {
           body: png,
           headers: { ...headers, "content-type": "image/png" },
         });
-      if (path === "/urban-assets") {
-        const near = url.searchParams.has("radiusMeters");
-        if (near && (url.searchParams.has("cursor") || url.searchParams.has("pageSize")))
-          state.missed.push("Paginación espacial incorrecta");
-        const item = {
-          id: 5,
-          sourceTable: "equipamiento",
-          name: "Fuente del parque",
-          category: "Fuente",
-          description: "Acceso por la entrada norte.",
-          address: null,
-          phone: null,
-          email: null,
-          url: null,
-          geom: "POINT(372400 4064400)",
-        };
-        return send(200, { data: [item], ...(near ? { hasMore: false } : { pagination: cursor }) });
-      }
       if (path === "/map/incidents") {
         state.mapReads++;
         state.mapStatus = url.searchParams.get("status");
@@ -615,7 +620,11 @@ suite(
     );
     const territory = await fixture(open);
     await territory.visit("/urban-assets");
+    territory.state.contextUnavailable = true;
     await territory.button(/Fuente del parque/).click();
+    await territory.see(/El servicio no está disponible/);
+    territory.state.contextUnavailable = false;
+    await territory.click("Volver a consultar");
     await territory.see("POINT(372400 4064400)");
     await territory.click("Cerrar ventana");
     await territory.click("Modo · Por proximidad");

@@ -201,6 +201,16 @@ class ProcessingMigrationPostgresIT {
                 "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name not in ('flyway_schema_history','spatial_ref_sys')",
                 Integer.class)).isEqualTo(23);
         assertThat(jdbc.queryForObject(
+                "select to_regnamespace('cartografia') is null and to_regnamespace('urban_context') is null",
+                Boolean.class)).isTrue();
+        assertThat(jdbc.queryForObject(
+                "select extnamespace='public'::regnamespace from pg_extension where extname='postgis'",
+                Boolean.class)).isTrue();
+        assertThat(jdbc.queryForList("""
+                select indexname from pg_indexes where schemaname='public' and indexdef like '% USING gist %'
+                and tablename in ('reports', 'incidents') and indexname like 'duplicate_%'
+                """, String.class)).containsExactlyInAnyOrder("duplicate_report_positions", "duplicate_incident_positions");
+        assertThat(jdbc.queryForObject(
                 "select count(*) from pg_constraint where connamespace='public'::regnamespace and not convalidated",
                 Integer.class)).isZero();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",

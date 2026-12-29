@@ -7,7 +7,7 @@ Usa PowerShell 7 y Docker con contenedores Linux y Compose v2. Los [comandos del
 Cada componente tiene su propia plantilla vacía. Desde la raíz, crea las copias de desarrollo que falten y completa los campos antes de arrancar.
 
 ```powershell
-foreach ($service in 'backend', 'audit-service', 'frontend') {
+foreach ($service in 'backend', 'audit-service', 'urban-context-service', 'frontend') {
     if (!(Test-Path "$service/.env.development")) {
         Copy-Item "$service/.env.example" "$service/.env.development"
     }
@@ -18,21 +18,23 @@ foreach ($service in 'backend', 'audit-service', 'frontend') {
 | --- | --- |
 | [Backend](../backend/.env.example) | `SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/urban-pulse` y usuario `urbanpulse`. Elige la contraseña que usarán el backend, PostGIS y el seed. Activa `AUDIT_PUBLISHER_ENABLED=true`. El usuario `audit_producer` necesita su propia contraseña |
 | [Auditoría](../audit-service/.env.example) | `AUDIT_DB_URL=jdbc:postgresql://audit-postgres:5432/audit`, escritor `audit_writer` y migrador `audit_owner`. Usa contraseñas distintas. Configura `BACKEND_BASE_URL=http://backend:8080` y el usuario `audit_consumer` con su contraseña |
-| Ambos servidores | `RABBITMQ_HOST=rabbitmq`, `CORS_ALLOWED_ORIGINS=http://localhost:8888` e idéntica `AUDIT_SERVICE_KEY` de 32 a 1024 caracteres ASCII visibles. El aprovisionador crea las cuentas de publicación y consumo. Cada servicio define en sus propiedades el puerto 5672 y el vhost `urbanpulse` |
+| Ambos servidores Java | `RABBITMQ_HOST=rabbitmq`, `CORS_ALLOWED_ORIGINS=http://localhost:8888` e idéntica `AUDIT_SERVICE_KEY` de 32 a 1024 caracteres ASCII visibles. El aprovisionador crea las cuentas de publicación y consumo. Cada servicio define en sus propiedades el puerto 5672 y el vhost `urbanpulse` |
 | Correo del backend | `MAIL_HOST=mailpit`, `MAIL_PORT=1025`, `MAIL_SMTP_AUTH=false`, `MAIL_STARTTLS=false` y un remitente en `MAIL_FROM`. Solo el usuario y la contraseña de Mailpit admiten valores vacíos |
-| [Expo](../frontend/.env.example) | `EXPO_PUBLIC_API_URL=http://localhost:8080` y `EXPO_PUBLIC_AUDIT_API_URL=http://localhost:8081`. El navegador usa los puertos publicados. Expo integra estas URL públicas en el cliente |
+| [Contexto](../urban-context-service/.env.example) | Tres contraseñas independientes para propietario, API e ingesta. Define `CONTEXT_SERVICE_KEY` solo en esta plantilla privada. Compose la inyecta también en el backend. Usa 32 a 1024 caracteres ASCII visibles distintos de la clave de auditoría. Mantén `CONTEXT_BACKEND_URL=http://backend:8080` y `CONTEXT_CORS_ORIGINS=http://localhost:8888` |
+| [Expo](../frontend/.env.example) | `EXPO_PUBLIC_API_URL=http://localhost:8080`, `EXPO_PUBLIC_AUDIT_API_URL=http://localhost:8081` y `EXPO_PUBLIC_CONTEXT_API_URL=http://localhost:8083`. El navegador usa los puertos publicados. Expo integra estas URL públicas en el cliente |
 
 ### Procedencia de la configuración
 
-- En `dev` y `backend` se cargan los archivos privados de desarrollo de los dos servidores. Solo `dev` necesita también el de Expo. El lanzador comprueba cada plantilla por separado antes de renovar los datos.
+- En `dev` y `backend` se cargan los archivos privados de desarrollo de los tres servidores. Solo `dev` necesita también el de Expo. El lanzador comprueba cada plantilla por separado antes de renovar los datos. En [contexto](../urban-context-service/README.md#configuración-y-privilegios), completa los tiempos y límites indicados en la plantilla. La clave AEMET y la selección de fuentes pueden quedar vacías.
 - [compose.env](../scripts/env/compose.env) contiene los parámetros de infraestructura y la cuenta sintética de administración del broker. Solo RabbitMQ y su aprovisionador reciben las credenciales de administración.
 - `audit` usa [audit.independent.env](../scripts/env/audit.independent.env) con un doble HTTP de autorización y un emisor sintético. Compose también lee los parámetros sintéticos de PostGIS al interpolar el documento. No se inicia el backend.
-- `integration` y el laboratorio usan [backend.integration.env](../scripts/env/backend.integration.env) y [audit.integration.env](../scripts/env/audit.integration.env). El almacenamiento de imágenes está inactivo. [frontend.test.env](../scripts/env/frontend.test.env) aporta los orígenes para la demostración web y las cuentas sintéticas para las pruebas de Node. Solo los dos orígenes pasan a Expo. La cuenta de demostración utiliza la contraseña del seed. Los archivos `*.local.env` quedan fuera de Git y los lanzadores no los cargan.
+- `integration` y el laboratorio usan [backend.integration.env](../scripts/env/backend.integration.env) y [audit.integration.env](../scripts/env/audit.integration.env). El almacenamiento de imágenes está inactivo. [frontend.test.env](../scripts/env/frontend.test.env) aporta los orígenes para la demostración web y las cuentas sintéticas para las pruebas de Node. Solo los tres orígenes pasan a Expo. La cuenta de demostración utiliza la contraseña del seed. Los archivos `*.local.env` quedan fuera de Git y los lanzadores no los cargan.
+- `integration` usa el proyecto `urban-pulse-integration-context` y añade [urban-context-service.integration.env](../scripts/env/urban-context-service.integration.env). Publica el conjunto sintético `demo` sin contactar con Málaga ni AEMET. El laboratorio específico de mensajería y k6 sigue aislando dominio y auditoría.
 - Las pruebas Java tienen su propio `application-test.properties` en [backend](../backend/src/test/resources/application-test.properties) y [auditoría](../audit-service/src/test/resources/application-test.properties). Consulta la [estrategia de pruebas](testing.md).
 
 Los archivos privados `.env.production` conservan `#####` donde falta proveedor o destino. Ningún modo de ejecución ni prueba los carga. Compose se usa exclusivamente en local. Evita exportar variables de otros entornos en la misma terminal. Para revisar el modelo sin imprimir secretos usa `./scripts/run.ps1 -Action config`.
 
-Generar valores Base64 independientes para `JWT_SECRET`, `EMAIL_VERIFICATION_SECRET` y `STAFF_INVITATION_SECRET` (al menos 32 bytes aleatorios) y para `CURSOR_SECRET` y `AUDIT_CURSOR_SECRET` (exactamente 32 bytes antes de codificar). La rotación de una clave de cursor invalida las continuaciones de ese servicio. Generar cada valor por separado en una sesión privada sin registro y conservarlo únicamente en su archivo local.
+Generar valores Base64 independientes para `JWT_SECRET`, `EMAIL_VERIFICATION_SECRET` y `STAFF_INVITATION_SECRET` (al menos 32 bytes aleatorios) y para `CURSOR_SECRET`, `AUDIT_CURSOR_SECRET` y `CONTEXT_CURSOR_SECRET` (exactamente 32 bytes antes de codificar). La rotación de una clave de cursor invalida las continuaciones de ese servicio. Generar cada valor por separado en una sesión privada sin registro y conservarlo únicamente en su archivo local.
 
 ```bash
 docker run --rm node:24-bookworm-slim node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
@@ -49,13 +51,14 @@ Completar también `JWT_ISSUER`. No reutilizar claves de tests ni productivas. N
 
 El modo predeterminado `dev` incluye Expo. Para trabajar solo con los servicios, añade `-Mode backend` en cada comando. El arranque se realiza en segundo plano. Para seguir los registros usa `-Action logs` y para detener los contenedores, `-Action stop`.
 
-**Cada arranque de desarrollo empieza con datos nuevos.** El lanzador elimina los contenedores y volúmenes anónimos del modo elegido y crea un volumen para PostGIS, otro para auditoría y otro para RabbitMQ. Se conservan las cachés de Maven. Docker reutiliza la capa de instalación de Node mientras no cambien los archivos de dependencias. Al modificar `package.json` o su lockfile, reconstruye la imagen con `-Build`. La imagen aporta `/app/node_modules` para evitar que un volumen anterior oculte el SDK instalado. Los objetos de un bucket externo quedan fuera de este ciclo.
+**Cada arranque renueva los datos de dominio, auditoría y RabbitMQ.** El volumen con nombre `context-data` de cada proyecto conserva el catálogo independiente. El lanzador elimina los contenedores y volúmenes anónimos del modo elegido y crea un volumen para PostGIS, otro para auditoría y otro para RabbitMQ. Se conservan las cachés de Maven. Docker reutiliza la capa de instalación de Node mientras no cambien los archivos de dependencias. Al modificar `package.json` o su lockfile, reconstruye la imagen con `-Build`. La imagen aporta `/app/node_modules` para evitar que un volumen anterior oculte el SDK instalado. Los objetos de un bucket externo quedan fuera de este ciclo.
 
 ## Comprobar el arranque
 
-Espera a que `rabbit-init-dev` y `db-seed-dev` terminen con código 0. La [carga SQL](../backend/dev/database/seed.sql) exige un backend saludable y el esquema V1. Expo espera a que termine la carga. La entrega de eventos a auditoría continúa en segundo plano, por lo que el historial puede tardar varios minutos en completarse.
+Espera a que `context-migrate`, `rabbit-init-dev` y `db-seed-dev` terminen con código 0. La [carga SQL](../backend/dev/database/seed.sql) exige un backend saludable y el esquema V1. Expo espera a que termine la carga. La entrega de eventos a auditoría continúa en segundo plano, por lo que el historial puede tardar varios minutos en completarse.
 
 ```powershell
+Invoke-RestMethod http://localhost:8083/health/ready
 Invoke-RestMethod http://localhost:8081/actuator/health/ingestion
 Invoke-RestMethod http://localhost:8081/actuator/health/queries
 ```
@@ -85,9 +88,9 @@ Abre [UrbanPulse](http://localhost:8888) cuando haya terminado el seed. La cuent
 | `demo.admin@urbanpulse.test` | Supervisa la resolución y el cierre. Consulta usuarios, invitaciones, catálogos y pertenencias. Los códigos de verificación e invitación llegan a Mailpit. |
 | `demo.auditor@urbanpulse.test` | Consulta eventos, detalle y estadísticas de auditoría. El historial individual requiere además permiso de lectura sobre el reporte. |
 
-En «Mapa de incidencias» acerca las agrupaciones o explora la lista equivalente. Los símbolos distinguen puntos exactos y aproximados. La ficha solo enlaza al expediente si la API lo permite. El callejero es opcional. En «Activos urbanos» puedes buscar por origen o por proximidad. La población sintética puede devolver una colección vacía.
+En «Mapa de incidencias» acerca las agrupaciones o explora la lista equivalente. Los símbolos distinguen puntos exactos y aproximados. La ficha solo enlaza al expediente si la API lo permite. El callejero es opcional. En «Activos urbanos» puedes buscar por origen o por proximidad. Por defecto el catálogo nuevo está vacío en desarrollo. Para ensayar sin descargas, selecciona `CONTEXT_SOURCES=demo` y `CONTEXT_FIXTURES=true` en un proyecto desechable y deja `CONTEXT_AEMET_KEY` vacía. Con la pila iniciada, `./scripts/run.ps1 -Action ingest` fuerza una pasada sobre la selección configurada. Consulta la [política de fuentes](../urban-context-service/README.md#publicación-municipal) antes de activar fuentes reales.
 
-Para comprobar estos recorridos sin configurar proveedores, utiliza el [laboratorio del cliente](testing.md#cliente-expo). Las URL de loopback del laboratorio son para el navegador local. En un teléfono cada `localhost` se refiere al propio dispositivo. Una prueba nativa requiere orígenes de ambas API accesibles desde ese dispositivo y un entorno de prueba autorizado. Los comandos de exportación solo comprueban el empaquetado.
+Para comprobar estos recorridos sin configurar proveedores, utiliza el [laboratorio del cliente](testing.md#cliente-expo). Las URL de loopback del laboratorio son para el navegador local. En un teléfono cada `localhost` se refiere al propio dispositivo. Una prueba nativa requiere orígenes de las tres API accesibles desde ese dispositivo y un entorno de prueba autorizado. Los comandos de exportación solo comprueban el empaquetado.
 
 La [configuración de Expo](../frontend/app.json) usa `es.grupo18.urbanpulse` como identificador de aplicación para Android e iOS. Se ha elegido para el desarrollo, siguiendo el espacio de nombres del proyecto. Antes de distribuir una compilación, confirma su disponibilidad y configura la firma en cada plataforma. La ubicación se solicita en primer plano al pulsar el control correspondiente. También se puede elegir el punto en el mapa o escribir las coordenadas.
 

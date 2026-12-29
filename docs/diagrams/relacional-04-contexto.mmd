@@ -4,30 +4,74 @@ config:
   theme: neutral
 ---
 erDiagram
-    %% Única tabla de esta vista en cartografia. Sin FK con las propuestas.
-    contexto_urbano {
-        bigint id PK "Identidad en cartografia.contexto_urbano"
-        varchar(64) source_table "Índice con id"
-        varchar(255) name
-        varchar(64) category
-        varchar(500) description
-        varchar(255) address "Privado"
-        varchar(32) phone "Privado"
-        varchar(128) email "Privado"
-        varchar(512) url "Privado"
-        geometry geom "EPSG 25830, índice GiST"
+    %% urban_context, propiedad exclusiva del servicio Python. Sin FK con el dominio.
+    datasets ||--|{ features : publica
+    stations ||--o{ observations : registra
+    datasets {
+        varchar id PK "Clave de conjunto, vinculada a un proveedor"
+        text provider
+        text kind "asset, neighborhood o district"
+        text license
+        text version
+        timestamptz published_at
+        timestamptz checked_at
+        int item_count
+    }
+    features {
+        bigint id PK
+        varchar dataset_id FK "Clave natural con resource y external_id"
+        text resource
+        text external_id
+        int source_srid
+        varchar name
+        varchar category
+        varchar description
+        geometry geom "EPSG 25830, GiST de vigentes"
+        text version
+        timestamptz valid_from
+        timestamptz retired_at
+    }
+    ingestion_runs {
+        bigint id PK
+        varchar dataset_id "Puede fallar antes de la primera publicación"
+        timestamptz started_at
+        timestamptz finished_at
+        text result
+        text version
+        int item_count
+        int retired_count
+        text error_code
+    }
+    stations {
+        varchar id PK
+        text name
+        timestamptz synced_at
+        uuid lease
+        timestamptz retry_at
+        int failures
+    }
+    observations {
+        varchar station_id PK, FK
+        timestamptz observed_at PK
+        timestamptz downloaded_at
+        double temperature
+        double humidity
+        double wind
+        double direction
+        double precipitation
+        double pressure
     }
 
     %% Diseño provisional. Las relaciones siguientes son conceptuales.
     %% El catálogo vigente conserva su clave bigint aunque el diseño futuro use UUID.
-    Distrito |o..o{ Incidencia : "distrito futuro"
-    Distrito ||..o{ Barrio : contiene
-    Barrio |o..o{ Incidencia : "barrio futuro"
+    DistritoPropuesto |o..o{ Incidencia : "distrito futuro"
+    DistritoPropuesto ||..o{ BarrioPropuesto : contiene
+    BarrioPropuesto |o..o{ Incidencia : "barrio futuro"
     Incidencia ||..o| AsociacionPropuesta : "activo afectado"
     ActivoPropuesto ||..o{ AsociacionPropuesta : referencia
     Usuario |o..o{ AsociacionPropuesta : confirma
-    FuenteExterna |o..o{ ActivoPropuesto : suministra
-    FuenteExterna ||..o{ Observacion : publica
+    FuentePropuesta |o..o{ ActivoPropuesto : suministra
+    FuentePropuesta ||..o{ ObservacionPropuesta : publica
 
     Incidencia {
         uuid id PK "incidents de ER01"
@@ -42,18 +86,18 @@ erDiagram
     Usuario {
         uuid id PK "users de ER03"
     }
-    Distrito {
+    DistritoPropuesto {
         uuid id PK
         text source_code UK
         text name
     }
-    Barrio {
+    BarrioPropuesto {
         uuid id PK
         uuid district_id FK
         text source_code
         text name
     }
-    FuenteExterna {
+    FuentePropuesta {
         uuid id PK
         text name
         text type
@@ -82,7 +126,7 @@ erDiagram
         uuid confirmed_by_user_id FK "Opcional"
         timestamptz associated_at
     }
-    Observacion {
+    ObservacionPropuesta {
         uuid id PK
         uuid source_id FK
         text metric

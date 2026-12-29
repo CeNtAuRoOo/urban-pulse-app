@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: UrbanPulse - Contexto interno de auditoría
-  version: 1.0.0
+  title: UrbanPulse - Autorización interna de auditoría y contexto urbano
+  version: 1.1.0
   description: >-
-    API del dominio restringida a la red de confianza, sin CORS. La única clave técnica identifica
+    API del dominio restringida a la red de confianza, sin CORS. Una clave técnica distinta por servicio identifica
     al consumidor y el Bearer original al usuario. Se validan firma, caducidad, cuenta activa, verificación,
     versión y permisos. ADMIN y AUDITOR disponen de lectura general. La autorización del historial es
     independiente. Cada comprobación de historial resuelve el contexto en una petición, sin llamar primero
@@ -12,7 +12,7 @@ info:
     declarados se rechazan con 400.
   contact: {name: Equipo UrbanPulse}
 servers:
-  - url: http://127.0.0.1:8080/internal/v1/audit-access
+  - url: http://127.0.0.1:8080/internal/v1
     description: Backend local; usar TLS y red restringida fuera de desarrollo
 security:
   - serviceKey: []
@@ -21,7 +21,38 @@ tags:
   - name: Contexto interno
     description: Capacidades autorizadas por el dominio principal
 paths:
-  /me:
+  /context-access/me:
+    get:
+      operationId: getContextReader
+      summary: Autorizar una lectura de contexto urbano
+      description: >-
+        Clave exclusiva de contexto y Bearer vigente con CITIZEN y correo verificado.
+        El 200 acredita lectura y solo devuelve el sujeto del cursor. La API de contexto
+        traduce SERVICE_FORBIDDEN o un resultado indeterminado a 503.
+      tags: [Contexto interno]
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Lector autorizado en esta petición
+          headers:
+            Cache-Control: {schema: {type: string, enum: [no-store]}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId]
+                additionalProperties: false
+                properties:
+                  userId: {type: string, format: uuid}
+              example: {userId: 019b0000-0000-7000-8000-000000000002}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '406': {$ref: '#/components/responses/NotAcceptable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /audit-access/me:
     get:
       operationId: getAuditAccess
       summary: Autenticar y obtener capacidad de auditoría general
@@ -36,7 +67,7 @@ paths:
         '406': {$ref: '#/components/responses/NotAcceptable'}
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Unavailable'}
-  /reports/{reportId}/history-context:
+  /audit-access/reports/{reportId}/history-context:
     get:
       operationId: getAuditHistoryContext
       summary: Autorizar el reporte y obtener el contexto mínimo de su historial
@@ -63,7 +94,7 @@ paths:
         '406': {$ref: '#/components/responses/NotAcceptable'}
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Unavailable'}
-  /health:
+  /audit-access/health:
     get:
       operationId: getAuditAccessHealth
       summary: Comprobar proceso y conexión a la base principal
@@ -88,7 +119,7 @@ components:
       name: X-UrbanPulse-Request-Id
       in: header
       description: >-
-        Identificador de diagnóstico delegado por auditoría. Solo se acepta un UUIDv4 canónico en minúsculas
+        Identificador de diagnóstico delegado por el consumidor autenticado. Solo se acepta un UUIDv4 canónico en minúsculas
         tras autenticar la clave técnica. Si se omite o no se admite, el servidor conserva su propio UUID.
       schema:
         type: string

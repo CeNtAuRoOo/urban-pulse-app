@@ -27,7 +27,7 @@ El módulo `duplicates` ya no registra parejas de incidencias en `duplicate_link
 
 ### Catálogo de activos urbanos
 
-El módulo `urban_context` consulta `cartografia.contexto_urbano` en PostgreSQL/PostGIS. El catálogo utiliza identificadores numéricos locales, origen (`sourceTable`), categoría, descripción y geometrías EPSG:25830. `GET /api/v1/urban-assets` permite recorrer el catálogo por cursor o buscar las 500 coincidencias más próximas, con filtro de origen opcional en ambos casos. La búsqueda espacial recibe coordenadas WGS84 y un radio entre 1 y 5000 metros; devuelve geometrías WKT en EPSG:25830. El esquema se instala con Flyway, pero el catálogo comienza vacío y todavía no hay una ingesta periódica acreditada. El modelo futuro de OpenAPI contempla identificadores UUID y externos que no deben confundirse con los IDs numéricos actuales.
+La API de contexto consulta `urban_context.features` en su propia base PostgreSQL/PostGIS. El catálogo utiliza identificadores numéricos locales, origen (`sourceTable`), categoría, descripción y geometrías EPSG:25830. `GET /api/v1/urban-assets` permite recorrer el catálogo por cursor o buscar las 500 coincidencias más próximas, con filtro de origen opcional en ambos casos. La búsqueda espacial recibe coordenadas WGS84 y un radio entre 1 y 5000 metros; devuelve geometrías WKT en EPSG:25830. Alembic instala el esquema y un proceso independiente publica los conjuntos seleccionados. El modelo futuro de OpenAPI contempla identificadores UUID y externos que no deben confundirse con los IDs numéricos actuales.
 
 El problema que queda por resolver es distinto de los duplicados. Por ejemplo, varios ciudadanos pueden comunicar una avería en la misma farola y sus reportes terminar agrupados en una incidencia. El expediente podría asociarse además con la farola del inventario municipal. Esta última relación identifica el elemento físico, no otro reporte ni otra incidencia.
 
@@ -76,11 +76,11 @@ El alcance incluye la asociación persistente, sus consultas, la selección en e
 
 ## 5. Arquitectura actual y dependencias
 
-El [C4 vigente](../diagrams/README.md) sitúa `reports`, `incidents`, `duplicates`, `maps` y `urban_context` dentro del backend modular. `DuplicateController` ofrece la consulta de candidatos y la confirmación; `DuplicateService` aplica las precondiciones y coordina las escrituras; `DuplicateCandidateRepository` calcula el ranking mediante SQL y PostGIS. El modelo de referencia se describe en [DD-002](DD-002-expediente.md).
+El [C4 vigente](../diagrams/README.md) sitúa `reports`, `incidents`, `duplicates` y `maps` dentro del backend modular y el catálogo en un servicio independiente. `DuplicateController` ofrece la consulta de candidatos y la confirmación; `DuplicateService` aplica las precondiciones y coordina las escrituras; `DuplicateCandidateRepository` calcula el ranking mediante SQL y PostGIS. El modelo de referencia se describe en [DD-002](DD-002-expediente.md).
 
 La búsqueda de duplicados usa exclusivamente los datos de reportes e incidencias de la base principal. No depende del catálogo urbano ni de fuentes externas. El mapa proyecta un marcador por incidencia y excluye las absorbidas. La asociación con activos aún no está implementada; existe un diseño futuro en [OpenAPI de contexto urbano](../api/backend/paths/contexto-urbano.yaml).
 
-La separación de contexto urbano cambiará el acceso al catálogo, no la detección de duplicados. Aunque el catálogo se traslade a otra base, PostgreSQL/PostGIS seguirá siendo necesario en el backend para las consultas de candidatos de duplicados.
+El dominio conserva PostGIS para la detección de duplicados tras separar el catálogo.
 
 ## 6. Alternativas consideradas
 
@@ -96,14 +96,14 @@ Elegimos B. Una misma farola puede tener distintas averías en momentos diferent
 
 ### 7.1. Visión y diagramas C4
 
-En el nivel de contexto no cambian los actores. El operador trabaja desde el mapa y el detalle del expediente. En el nivel de contenedores, el backend principal conserva la agrupación de reportes y será propietario de las asociaciones entre incidencias y activos; el servicio de DD-005 será propietario del catálogo. DD-009 recibirá los eventos de negocio de forma asíncrona. Si la asociación se desarrolla antes de extraer el catálogo, podrá utilizar temporalmente el módulo local mediante la misma frontera de aplicación.
+En el nivel de contexto no cambian los actores. El operador trabaja desde el mapa y el detalle del expediente. En el nivel de contenedores, el backend principal conserva la agrupación de reportes y será propietario de las asociaciones entre incidencias y activos; el servicio de DD-005 será propietario del catálogo. DD-009 recibirá los eventos de negocio de forma asíncrona. La flecha de validación desde el backend describe un consumidor REST futuro, aún sin implementar.
 
 ```mermaid
 flowchart LR
     O[Operador municipal] --> F[Frontend Expo]
     F -->|REST| B[Backend principal]
     F -->|REST catálogo| C[Contexto urbano]
-    B -->|gRPC consulta y validación| C
+    B -.->|REST futuro con Bearer del usuario| C
     B --> P[(BD principal: reportes, incidencias y asociaciones)]
     C --> U[(BD contexto urbano)]
     B -->|Outbox y RabbitMQ| A[Auditoría]

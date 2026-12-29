@@ -163,7 +163,7 @@ La fuente de los indicadores será el conjunto de expedientes operativos (`Incid
 | Distribuciones             | Recuento por estado, categoría y distrito conocido/desconocido                                                                                                     |
 | Tiempo medio de resolución | Media de horas entre creación y primera transición válida a RESOLVED de la cohorte filtrada; fuente disponible en incident_status_changes; indicar tamaño muestral |
 
-En la primera versión no se persistirán indicadores precalculados. La evolución temporal refleja fechas de creación, no estados históricos. Como las respuestas pueden corresponder a instantes distintos, se mostrará la actualización y se permitirá refrescar la vista; no se garantiza una instantánea común entre peticiones. Los tiempos de resolución se calcularán a partir de los hechos operativos del dominio, no mediante una dependencia de auditoría. Para los distritos se acordará con DD-005 la procedencia y el mecanismo de consulta; no se consultarán directamente sus tablas.
+En la primera versión no se persistirán indicadores precalculados. La evolución temporal refleja fechas de creación, no estados históricos. Como las respuestas pueden corresponder a instantes distintos, se mostrará la actualización y se permitirá refrescar la vista; no se garantiza una instantánea común entre peticiones. Los tiempos de resolución se calcularán a partir de los hechos operativos del dominio, no mediante una dependencia de auditoría. DD-005 ofrece distritos por REST. Queda por diseñar su uso en indicadores y la vigencia histórica de cada límite, sin leer directamente las tablas de contexto.
 
 ### 7.4. Fallos, concurrencia y resiliencia
 
