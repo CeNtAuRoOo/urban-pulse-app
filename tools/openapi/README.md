@@ -4,8 +4,10 @@ Ejecuta estos comandos desde la raíz con PowerShell 7, Node 24 y npm 11 o 12. E
 
 | Comando | Función |
 | --- | --- |
-| `./scripts/openapi.ps1 -Validate` | Valida las tres fuentes, genera el YAML público y lo valida. Comprueba los contratos HTTP, ejemplos y esquemas de eventos. Es la ruta de CI |
+| `./scripts/openapi.ps1 -Validate` | Valida las cuatro fuentes, genera el YAML público y lo valida. Comprueba los contratos HTTP, ejemplos y esquemas de eventos. Es la ruta de CI |
 | `./scripts/openapi.ps1` | Genera el YAML público y la referencia HTML con la [plantilla de ReDoc](../../docs/api/redoc-template.hbs) |
+
+El [contrato de contexto](../../docs/api/urban-context-service/openapi.json) se genera desde FastAPI. Usa `./scripts/openapi.ps1 -Context` con Python 3.13 y uv para actualizarlo. `./scripts/openapi.ps1 -Context -Validate` compara el JSON sin escribirlo. En CI, pytest contrasta el esquema de la aplicación con el fichero publicado en el job de contexto.
 
 Edita las [fuentes modulares](../../docs/api/backend/base-openapi.yaml) y los contratos de [auditoría](../../docs/api/audit-service/openapi.yaml) y [delegación](../../docs/api/internal/openapi.yaml). Los archivos `docs/api/openapi.yaml` y `docs/api/openapi.html` quedan fuera de Git. La validación funciona desde un checkout sin derivados y deja el HTML intacto.
 

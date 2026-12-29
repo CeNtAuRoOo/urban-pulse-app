@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -491,7 +492,19 @@ class AuditServiceIT {
     @Test
     void rejectsInvalidIncompleteAndTimedOutResponsesWithoutCachedPermissions() throws Exception {
         mvc.perform(get("/api/v1/audit-events").header("Authorization", token(ADMIN))).andExpect(status().isOk());
-        for (String mode : List.of("malformed", "timeout", "unavailable")) {
+        int calls = BACKEND.calls.get();
+        var release = new CountDownLatch(1);
+        BACKEND.holdResponse = release;
+        try {
+            mvc.perform(get("/api/v1/audit-events").header("Authorization", token(ADMIN)))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("BACKEND_UNAVAILABLE"));
+            assertThat(BACKEND.calls).hasValue(calls + 1);
+        } finally {
+            BACKEND.holdResponse = null;
+            release.countDown();
+        }
+        for (String mode : List.of("malformed", "unavailable")) {
             BACKEND.mode = mode;
             mvc.perform(get("/api/v1/audit-events").header("Authorization", token(ADMIN)))
                     .andExpect(status().isServiceUnavailable());
@@ -583,7 +596,9 @@ class AuditServiceIT {
             BACKEND.coordinator = false;
             return result;
         }).when(events).history(any(), any(), any(), any());
-        mvc.perform(get(history()).header("Authorization", token(COORDINATOR))).andExpect(status().isNotFound());
+        mvc.perform(get(history()).header("Authorization", token(COORDINATOR)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("REPORT_NOT_FOUND"));
+        assertThat(BACKEND.calls).hasValue(2);
     }
 
     @Test
@@ -840,6 +855,14 @@ class AuditServiceIT {
 
     @Test
     void acknowledgementWaitsForCommitAndLostAckRedeliveryIsIdempotent() throws Exception {
+        var message = event(144, "REPORT_CREATED", SINCE, Map.of("version", "0"));
+        // El bloqueo del ensayo puede provocar reintentos SQL. Solo cuentan las transacciones confirmadas.
+        var commits = new CopyOnWriteArrayList<Boolean>();
+        doAnswer(call -> {
+            boolean inserted = (boolean) call.callRealMethod();
+            commits.add(inserted);
+            return inserted;
+        }).when(events).insert(message);
         database.execute(
                 "CREATE FUNCTION test_wait_commit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_advisory_xact_lock(1984); RETURN NEW; END'");
         database.execute(
@@ -847,12 +870,12 @@ class AuditServiceIT {
         try (var lock = auditAdmin.getConnection(); var statement = lock.createStatement()) {
             statement.execute("SELECT pg_advisory_lock(1984)");
             registry.getListenerContainer("auditConsumer").start();
-            publish(event(144, "REPORT_CREATED", SINCE, Map.of("version", "0")));
+            publish(message);
             await().atMost(Duration.ofSeconds(15)).until(() -> database.queryForObject(
                     "SELECT count(*) FROM pg_stat_activity WHERE usename='audit_writer' AND wait_event='advisory'",
                     Integer.class) > 0);
             assertThat(database.queryForObject("SELECT count(*) FROM audit_events", Integer.class)).isZero();
-            await().atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() -> {
+            await().atMost(Duration.ofSeconds(15)).pollDelay(Duration.ZERO).untilAsserted(() -> {
                 var queues = RABBIT.execInContainer("rabbitmqctl", "list_queues", "-p", "urbanpulse", "name",
                         "messages_unacknowledged", "--formatter=json");
 
@@ -867,19 +890,22 @@ class AuditServiceIT {
                 }
 
                 assertThat(unacknowledged).isTrue();
-
+                assertThat(commits).isEmpty();
                 assertThat(database.queryForObject("SELECT count(*) FROM audit_events", Integer.class)).isZero();
             });
             statement.execute("SELECT pg_advisory_unlock(1984)");
-            await().atMost(Duration.ofSeconds(15)).until(() -> events.find(id(144)).isPresent());
+            await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(commits).containsExactly(true));
         } finally {
             database.execute("DROP TRIGGER test_wait ON audit_events");
             database.execute("DROP FUNCTION test_wait_commit()");
         }
         // Simulación de pérdida de ACK: vuelve a entregarse exactamente el evento ya confirmado en SQL.
-        publish(event(144, "REPORT_CREATED", SINCE, Map.of("version", "0")));
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> verify(events, times(2)).insert(any()));
+        var original = events.find(message.id()).orElseThrow();
+        publish(message);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(commits).containsExactly(true, false));
+        assertThat(events.find(message.id())).contains(original);
         assertThat(database.queryForObject("SELECT count(*) FROM audit_events", Integer.class)).isEqualTo(1);
+        assertThat(queueCount("urbanpulse.audit.dlq")).isZero();
     }
 
     @Test

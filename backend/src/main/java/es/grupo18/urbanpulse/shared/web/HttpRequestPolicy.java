@@ -83,7 +83,7 @@ public class HttpRequestPolicy implements WebMvcConfigurer, HandlerInterceptor {
             return true;
         }
 
-        if (!HttpInputs.validQuery(request, method, Set.of("type")))
+        if (!HttpInputs.validQuery(request, method, Set.of()))
             throw invalid();
         return true;
     }

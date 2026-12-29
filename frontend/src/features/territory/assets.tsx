@@ -37,10 +37,11 @@ export function Assets() {
   const [search, near] = useState<Search>();
   const action = useAction();
   const proximity = mode === "near";
-  const list = useCursorList<Asset>(proximity ? null : path, { type: filter });
+  const list = useCursorList<Asset>(proximity ? null : path, { type: filter }, "context");
   const nearby = useResource<{ data: Asset[]; hasMore: boolean }>(
     proximity && search ? path : null,
-    search ? { ...search } : undefined
+    search ? { ...search } : undefined,
+    "context"
   );
   const submit = () =>
     action.run(async () => {
@@ -80,7 +81,7 @@ export function Assets() {
               label="Origen (opcional)"
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="Nombre exacto de la tabla"
+              placeholder="Nombre exacto del conjunto"
               limit={64}
               value={type}
               onChange={setType}
@@ -175,6 +176,7 @@ function Missing() {
 }
 function AssetRows({ items, localPages }: { items: Asset[]; localPages?: boolean }) {
   const [selected, open] = useState<Asset>();
+  const detail = useResource<Asset>(selected ? path + "/" + selected.id : null, undefined, "context");
   const [page, go] = useState(0);
   const { bodyWidth } = useSize(),
     full = bodyWidth > 785;
@@ -237,17 +239,21 @@ function AssetRows({ items, localPages }: { items: Asset[]; localPages?: boolean
         onCancel={() => open(undefined)}
       >
         {selected ? (
-          <Group>
-            <Caption selectable>
-              #{selected.id} · {selected.sourceTable}
-            </Caption>
-            {selected.category ? <Copy selectable>{selected.category}</Copy> : null}
-            {selected.description ? <Copy selectable>{selected.description}</Copy> : null}
-            <Heading level={3}>Geometría WKT · EPSG:25830</Heading>
-            <Copy selectable variant="small">
-              {selected.geom}
-            </Copy>
-          </Group>
+          <Data resource={detail}>
+            {(asset) => (
+              <Group>
+                <Caption selectable>
+                  #{asset.id} · {asset.sourceTable}
+                </Caption>
+                {asset.category ? <Copy selectable>{asset.category}</Copy> : null}
+                {asset.description ? <Copy selectable>{asset.description}</Copy> : null}
+                <Heading level={3}>Geometría WKT · EPSG:25830</Heading>
+                <Copy selectable variant="small">
+                  {asset.geom}
+                </Copy>
+              </Group>
+            )}
+          </Data>
         ) : null}
       </Dialog>
     </Group>

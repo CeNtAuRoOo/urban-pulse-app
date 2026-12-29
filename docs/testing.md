@@ -4,9 +4,9 @@ Las [instrucciones de ejecución](../scripts/README.md) y los [requisitos del en
 
 | Alcance | Ejecución | Evidencia esperada |
 | --- | --- | --- |
-| Unitarias y MVC | `test.ps1 -Target all -Unit` | Reglas de negocio, permisos, validación y errores. Informes de Surefire |
-| Persistencia e integración | `test.ps1 -Target all -Integration` | PostgreSQL, PostGIS, RabbitMQ y transacciones en Testcontainers. Informes de Failsafe |
-| Contratos | `openapi.ps1 -Validate` y `events.ps1 -Check` | Tres API, ejemplos, dos versiones AMQP y sincronización de clases |
+| Unitarias, MVC y API | `test.ps1 -Target all -Unit` | Reglas de negocio, permisos, validación y errores. Surefire en Java y pytest sin PostGIS en contexto |
+| Persistencia e integración | `test.ps1 -Target all -Integration` | PostgreSQL, PostGIS y RabbitMQ en Testcontainers para Java con Failsafe. PostGIS desechable y pytest en contexto |
+| Contratos | `openapi.ps1 -Validate` y `events.ps1 -Check` | Tres API públicas, contrato interno, ejemplos, dos versiones AMQP y sincronización de clases |
 | Utilidades | `test.ps1 -Target tools` | Selección de laboratorio, conciliación y cuarentena |
 | Cliente | `npm test` desde `frontend/` | Cliente HTTP, permisos y formularios con datos simulados |
 | Rendimiento | [Baterías k6](../k6/README.md) | Checks, muestras y latencias por operación en un proyecto aislado |
@@ -19,7 +19,7 @@ Cada módulo Java guarda los valores de prueba en `src/test/resources/applicatio
 
 ## Cliente Expo
 
-En PowerShell 7, desde la raíz y en una sesión de prueba, usa Node 24, el lockfile y los dos orígenes públicos de [frontend.test.env](../scripts/env/frontend.test.env). Las pruebas leen los demás datos sintéticos en Node. Mantén esas variables fuera del proceso de Expo.
+En PowerShell 7, desde la raíz y en una sesión de prueba, usa Node 24, el lockfile y los tres orígenes públicos de [frontend.test.env](../scripts/env/frontend.test.env). Las pruebas leen los demás datos sintéticos en Node. Mantén esas variables fuera del proceso de Expo.
 
 ```powershell
 $env:EXPO_NO_DOTENV = '1'
@@ -44,13 +44,13 @@ Pop-Location
 
 ### Laboratorio en navegador
 
-Comprueba en Docker Desktop el proyecto, los puertos libres y los volúmenes según la [guía de ejecución](../scripts/README.md). Utiliza un laboratorio local de uso exclusivo con datos desechables. El modo `integration` conserva los datos entre arranques. En la raíz, ejecuta `./scripts/run.ps1 -Mode integration -Seed -Web -Build` y espera a que termine el seed, a que ambos servicios estén sanos y a que abra [Expo](http://localhost:8888). Se necesita Chrome instalado para Playwright o un ejecutable compatible indicado en `CHROME_EXECUTABLE`.
+Comprueba en Docker Desktop el proyecto, los puertos libres y los volúmenes según la [guía de ejecución](../scripts/README.md). Utiliza un laboratorio local de uso exclusivo con datos desechables. El modo `integration` conserva los datos entre arranques. En la raíz, ejecuta `./scripts/run.ps1 -Mode integration -Seed -Web -Build`. Espera al final del seed, a la primera publicación de `demo` y al envío de la Outbox inicial. Comprueba las sondas de las tres API y abre [Expo](http://localhost:8888). Se necesita Chrome instalado para Playwright o un ejecutable compatible indicado en `CHROME_EXECUTABLE`.
 
 | Desde `frontend/` | Alcance |
 | --- | --- |
-| `npm run test:integration` | Usa el cliente HTTP contra los dos servidores, además de Mailpit. Comprueba CORS, identidad, permisos, catálogos, invitaciones, ETag, eventos y estadísticas. |
-| `npm run test:browser` | Abre la aplicación en Chrome. Recorre las cuentas, la revisión, el trabajo individual y colectivo, los conflictos, la privacidad, el mapa y la auditoría. Comprueba peticiones, teclado, tamaños y accesibilidad con axe. La ubicación del navegador se controla en la prueba. |
-| `npm run test:isolated` | Intercepta ambas API en el navegador y bloquea los demás destinos externos. Prueba respuestas de error, pérdida de acceso, conflictos, caducidad, fotografías y límites del mapa con dobles. Comprueba los borradores al usar Atrás y Adelante y al recuperar la conexión. Solo necesita la web local con los orígenes sintéticos. |
+| `npm run test:integration` | Usa el cliente HTTP contra los tres servidores y Mailpit. Comprueba CORS, identidad, permisos, las nueve operaciones de contexto, ausencia del catálogo en el dominio, invitaciones, ETag, eventos y estadísticas. |
+| `npm run test:browser` | Abre la aplicación en Chrome. Recorre las cuentas, la revisión, el trabajo individual y colectivo, los conflictos, la privacidad, el mapa, los activos y la auditoría. Comprueba peticiones, teclado, tamaños y accesibilidad con axe. La ubicación del navegador se controla en la prueba. |
+| `npm run test:isolated` | Intercepta las tres API en el navegador y bloquea los demás destinos externos. Prueba respuestas de error, pérdida de acceso, conflictos, caducidad, fotografías y límites del mapa con dobles. Comprueba los borradores al usar Atrás y Adelante y al recuperar la conexión. Solo necesita la web local con los orígenes sintéticos. |
 
 Las dos primeras baterías **escriben datos**. [El control de entorno](../frontend/scripts/test-lab.cjs) verifica el proyecto integrado, los servicios y el seed antes de comenzar. El límite de accesos por IP o cuenta se comparte entre baterías y recorridos a mano. Si llega un 429, respeta `Retry-After` antes de repetir la prueba. El almacén de objetos permanece deshabilitado. Las pruebas de fotografías con dobles y el tratamiento del fallo real del almacén no acreditan una subida a un proveedor. Para repetir los recorridos a mano, consulta [Desarrollo](development.md#recorridos-del-cliente). Al terminar, detén el laboratorio con `./scripts/run.ps1 -Mode integration -Seed -Web -Action stop` desde la raíz.
 
@@ -165,3 +165,13 @@ Con 10.000 reportes se conciliaron 11.572 UUID distintos en ambos almacenes, sin
 | RQ-A05    | Build y migraciones separados, salud, métricas de pendientes y DLQ | Ambas suites, parada individual de listeners y reenvío v1/v2                                                                        | Diagnóstico local comprobado. Observabilidad avanzada y alertas pendientes.                             |
 | RC-A01    | Servicio y PostgreSQL propios, UUID y paginación                   | Compose, OpenAPI, pruebas de privilegios y de proyección                                                                            | Verificado en desarrollo. Sin acceso SQL al dominio desde Audit Service.                                |
 | RC-A02    | Java, Spring, PostgreSQL, RabbitMQ y Expo en desarrollo            | Ambos modos Compose y k6                                                                                                            | Acreditado en local, sin ensayo cloud.                                                                  |
+
+## Contexto urbano
+
+Desde la raíz, ejecuta `./scripts/test.ps1 -Target context -Docker` con Node 24, PowerShell 7 y Docker local. El verificador construye el paquete y la imagen, comprueba Ruff, aplica Alembic sobre PostGIS vacío, confirma la revisión y ejecuta una ingesta sintética puntual. Vuelve a aplicar la migración con datos antes de ejecutar pytest. Antes de limpiar las tablas, pytest contrasta el identificador aleatorio del proyecto de pruebas con el que expone PostgreSQL. `-Unit` excluye PostGIS. `-Integration` selecciona sus casos. El proyecto temporal se retira al terminar. No requiere claves de proveedores. Verifica los cuatro contratos con `./scripts/openapi.ps1 -Validate` y, si usas uv, añade `-Context` para comparar el generado. [Guía del servicio](../urban-context-service/README.md#pruebas-y-diagnóstico).
+
+`ProcessingMigrationPostgresIT` comprueba en el dominio la ausencia de los esquemas `cartografia` y `urban_context`, la extensión PostGIS en `public` y los dos índices GiST para duplicados. `MapPostgresIT` valida las funciones provinciales en un esquema de instalación distinto.
+
+La batería de contexto comprueba el rechazo de credenciales, el contrato HTTP, los filtros, el ámbito del cursor, los límites y la privacidad del catálogo. Prueba geometrías y fronteras, el plan GiST de las consultas de proximidad con y sin origen, publicaciones y retiradas transaccionales, reservas, deduplicación, caídas, reintentos y caducidad en PostgreSQL. CKAN y AEMET usan respuestas controladas. La autorización del dominio se ensaya también en `AuditAccessPostgresIT` y desde el cliente de integración.
+
+En el [laboratorio en navegador](#laboratorio-en-navegador), comprueba `GET /health/ready` en 8083, 25 elementos sintéticos y una segunda ejecución con `./scripts/run.ps1 -Mode integration -Action ingest`. Revisa catálogo, cambio de página, detalle, filtros, conjunto vacío y proximidad en «Activos urbanos». Comprueba que se usa el puerto 8083 y que el dominio no publica esa ruta. La caída y recuperación de contexto se simulan en el navegador aislado. Las pruebas no acreditan el formato actual de un fichero remoto, la cuota de AEMET ni el aprovisionamiento en Neon. Para una prueba externa se requiere autorización, una base aislada y revisar primero procedencia, licencia y límites de la fuente.

@@ -37,6 +37,21 @@ jobs:
         shell: pwsh
         run: ./scripts/test.ps1 -Target backend
 
+  context:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Paquete, calidad, contrato FastAPI, migraciones y PostGIS
+        shell: pwsh
+        run: ./scripts/test.ps1 -Target context -Docker
+
   frontend:
     name: Frontend
     runs-on: ubuntu-24.04
@@ -88,9 +103,11 @@ jobs:
         run: |
           Copy-Item scripts/env/backend.integration.env backend/.env.development
           Copy-Item scripts/env/audit.integration.env audit-service/.env.development
+          Copy-Item scripts/env/urban-context-service.integration.env urban-context-service/.env.development
           Get-Content scripts/env/frontend.test.env | Where-Object { $_ -like 'EXPO_PUBLIC_*' } | Set-Content frontend/.env.development
           ./scripts/run.ps1 -Mode dev -Action config
           ./scripts/run.ps1 -Mode backend -Action config
+          ./scripts/run.ps1 -Mode integration -Action config -Seed -Web
 
   k6:
     runs-on: ubuntu-24.04

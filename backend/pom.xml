@@ -53,14 +53,10 @@
             <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
         </dependency>
 
-        <!-- Persistencia municipal y tipos espaciales de PostGIS. -->
+        <!-- Persistencia municipal. Duplicados usa PostGIS mediante SQL nativo. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.hibernate.orm</groupId>
-            <artifactId>hibernate-spatial</artifactId>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
@@ -197,7 +193,6 @@
                                 <include>**/DatabaseLimitsPostgresIT.java</include>
                                 <include>**/DuplicatePostgresIT.java</include>
                                 <include>**/MapPostgresIT.java</include>
-                                <include>**/UrbanAssetControllerIT.java</include>
                                 <include>**/MapPerformancePostgresIT.java</include>
                                 <include>**/AttachmentServicePostgresIT.java</include>
                                 <include>**/ProcessingPostgresIT.java</include>

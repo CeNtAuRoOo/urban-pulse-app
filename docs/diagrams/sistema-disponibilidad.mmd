@@ -23,3 +23,13 @@ flowchart LR
     aq -->|Lectura| adb[("PostgreSQL de auditoría")]
     ai -->|Lectura y capacidad de escritura| adb
     ai --> queues["RabbitMQ y consumidores v1 y v2"]
+
+subgraph context["Contexto urbano · 8083"]
+        cl["/health/live"]
+        cr["/health/ready"]
+    end
+    cl --> proc["Proceso de contexto"]
+    cr --> cdb[("PostGIS de contexto")]
+    business["Lectura protegida de contexto"] -->|Bearer y clave propia| auth["Autorización municipal"]
+    auth --> pg
+    business --> cdb

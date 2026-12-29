@@ -1,6 +1,6 @@
 # Consumir la API de UrbanPulse
 
-Las fuentes se organizan por la API que expone cada servicio. [backend/](backend/) contiene la API pública municipal, [audit-service/](audit-service/) las consultas públicas de auditoría e [internal/](internal/) la comunicación entre servicios. El cliente web solo usa las dos API públicas.
+Las fuentes se organizan por la API que expone cada servicio. [backend/](backend/) contiene la API pública municipal, [audit-service/](audit-service/) las consultas de auditoría, [urban-context-service/](urban-context-service/) las consultas de contexto e [internal/](internal/) la comunicación entre servicios. El cliente web solo usa las tres API públicas.
 
 El [contrato de dominio](backend/base-openapi.yaml) reúne las operaciones implementadas bajo `/api/v1`. Sus [rutas](backend/paths/), [esquemas](backend/components/schemas/), [parámetros](backend/components/parameters.yaml) y [respuestas](backend/components/responses.yaml) son las fuentes de edición. El YAML completo y la referencia navegable se [generan en local](#validar-y-regenerar). Los borradores que no se importan en la entrada principal quedan fuera del contrato.
 
@@ -8,9 +8,11 @@ El [contrato de dominio](backend/base-openapi.yaml) reúne las operaciones imple
 
 | Base en el entorno local integrado | Operaciones | Autoridad |
 | --- | --- | --- |
-| [Dominio](backend/base-openapi.yaml) en `http://127.0.0.1:8080/api/v1` | Identidad, permisos, organización, catálogos, reportes, incidencias, trabajo, evidencias, mapa y activos | El dominio consulta cuenta, versión de credencial, roles y ámbito vigentes en su propia base |
+| [Dominio](backend/base-openapi.yaml) en `http://127.0.0.1:8080/api/v1` | Identidad, permisos, organización, catálogos, reportes, incidencias, trabajo, evidencias y mapa | El dominio consulta cuenta, versión de credencial, roles y ámbito vigentes en su propia base |
 | [Auditoría](audit-service/openapi.yaml) en `http://127.0.0.1:8081/api/v1` | `GET /reports/{reportId}/history` y consulta general mediante `GET /audit-events`, `GET /audit-events/{eventId}` y `GET /audit-statistics` | El historial aplica el acceso al reporte. Solo ADMIN o AUDITOR pueden consultar el registro general y sus agregados |
 | [Canal interno](internal/openapi.yaml) en `http://127.0.0.1:8080/internal/v1/audit-access` | `GET /me`, `GET /reports/{reportId}/history-context` y `GET /health` | Servicio de auditoría con clave técnica y, salvo en la sonda, Bearer original. Red restringida, sin CORS |
+| [Contexto urbano](urban-context-service/openapi.json) en `http://127.0.0.1:8083/api/v1` | Conjuntos, activos, áreas y observaciones | Bearer original. Decisión por petición en el dominio |
+| [Identidad de contexto](internal/openapi.yaml) en `http://127.0.0.1:8080/internal/v1/context-access` | `GET /me` devuelve solo `userId` | Clave técnica exclusiva y Bearer de una cuenta CITIZEN activa y verificada. Sin CORS |
 
 El personal global que tramita expedientes comprende OPERATOR y ADMIN. AUDITOR por sí solo permite la lectura general de auditoría y no confiere acceso operativo. El titular ve sus reportes. La coordinación debe estar vigente en el departamento responsable. El técnico necesita una asignación individual o de equipo que siga siendo ejecutable. En estos dos últimos ámbitos solo se muestran los reportes validados ajenos y se oculta la identidad del informante. La [matriz de ejecución](#permisos-durante-la-ejecución) detalla las diferencias.
 
@@ -163,9 +165,9 @@ Un usuario que no puede identificar al informante recibe un nombre neutro `evide
 
 ## Activos urbanos
 
-`GET /urban-assets` filtra opcionalmente por `type`. Un tipo vacío o blanco equivale a omitirlo. El catálogo devuelve `data` y `pagination`. Para proximidad envía juntos `latitude`, `longitude` y `radiusMeters`, sin `pageSize` ni `cursor`. Por ejemplo, `/urban-assets?latitude=36.7213&longitude=-4.4214&radiusMeters=250`. El radio es de 1 a 5.000 m.
+En el origen de contexto, `GET /urban-assets` filtra por `type` (identificador de conjunto) y `category` (categoría exacta). Ambos se combinan. Un tipo vacío o blanco equivale a omitirlo. El catálogo devuelve `data` y `pagination`. Para proximidad envía juntos `latitude`, `longitude` y `radiusMeters`, sin `pageSize` ni `cursor`. Por ejemplo, `/urban-assets?latitude=36.7213&longitude=-4.4214&radiusMeters=250`. El radio es de 1 a 5.000 m.
 
-La consulta espacial transforma el punto WGS84 a EPSG:25830. Un punto no proyectable se rechaza con 400. La respuesta incluye `data` con hasta 500 coincidencias por distancia e identificador y `hasMore` si existe alguna adicional. `geom` es WKT en EPSG:25830. No se publican las columnas privadas de la fuente. [Contrato espacial](backend/paths/contexto-urbano.yaml).
+La consulta espacial transforma el punto WGS84 a EPSG:25830. Un punto no proyectable se rechaza con 400. La respuesta incluye `data` con hasta 500 coincidencias por distancia e identificador y `hasMore` si existe alguna adicional. `geom` es WKT en EPSG:25830. No se publican las columnas privadas de la fuente. [Contrato espacial](urban-context-service/openapi.json).
 
 ## Historial y registro general
 
@@ -191,7 +193,7 @@ Las estadísticas requieren ambos instantes, ordenados y dentro de un máximo de
 
 ## Autorización entre servicios
 
-La API [interna](internal/openapi.yaml) recibe `X-UrbanPulse-Service-Key`. Salvo para la sonda técnica, también exige el Bearer original. `/me` devuelve la identidad, la revisión de permisos y la capacidad de leer auditoría. El contexto de historial resuelve la asociación vigente, las versiones, la inclusión de hechos de incidencia y la visibilidad del titular. El técnico necesita una asignación individual o pertenencia vigente al equipo ejecutor. El rol `AUDITOR` por sí solo no da acceso al reporte.
+En `/internal/v1/audit-access`, la API [interna](internal/openapi.yaml) recibe `X-UrbanPulse-Service-Key`. Salvo para la sonda técnica, también exige el Bearer original. `/me` devuelve la identidad, la revisión de permisos y la capacidad de leer auditoría. El contexto de historial resuelve la asociación vigente, las versiones, la inclusión de hechos de incidencia y la visibilidad del titular. El técnico necesita una asignación individual o pertenencia vigente al equipo ejecutor. El rol `AUDITOR` por sí solo no da acceso al reporte.
 
 El dominio obtiene hasta 1.001 destinos para detectar si se supera el límite de 1.000. El cliente HTTP no sigue redirecciones. Usa 2 s de conexión y 3 s de lectura. Ambos extremos limitan la respuesta a 1.572.864 bytes y rechazan contextos parciales o incoherentes. Las etiquetas ausentes conservan el UUID con el texto «Departamento no disponible».
 
@@ -208,3 +210,14 @@ La [revalidación](../architecture.md#autorización-delegada) se realiza antes d
 ## Validar y regenerar
 
 Desde la raíz, ejecuta `./scripts/openapi.ps1 -Validate` para validar las fuentes, generar y validar `docs/api/openapi.yaml` y comprobar ejemplos y esquemas. Para generar también `docs/api/openapi.html` usa `./scripts/openapi.ps1`. Ambos archivos quedan fuera de Git. Consulta los [requisitos](../../tools/openapi/README.md) y las [pruebas HTTP con k6](../../k6/README.md).
+
+## Contexto urbano
+
+El [esquema OpenAPI 3.1](urban-context-service/openapi.json) se publica también en `/openapi.json`. Después de editar rutas y esquemas Python, `./scripts/openapi.ps1 -Context` actualiza el JSON versionado y regenera el dominio. `-Context -Validate` compara el JSON sin escribirlo. La CI coteja el objeto FastAPI mediante pytest y valida las cuatro superficies con Redocly.
+
+- `GET /datasets` ordena por clave y `GET /datasets/{datasetId}` devuelve fechas, licencia, proveedor, tipo y versión. El conjunto aparece tras la primera publicación.
+- [Activos urbanos](#activos-urbanos) mantiene ID numérico y WKT completo. `GET /urban-assets/{assetId}` devuelve la ficha vigente o 404. `address`, `phone`, `email` y `url` siempre son nulos.
+- `GET /neighborhoods` y `GET /districts` recorren activos de área. `GET /areas/lookup?latitude=36.7213&longitude=-4.4214` devuelve `neighborhood` y `district`, cada uno anulable. Incluye la frontera y resuelve solapamientos por superficie ascendente e ID.
+- `GET /weather/stations` lista las estaciones por indicativo. `GET /weather/observations?stationId=6155A&pageSize=1` pide la última medida y puede refrescar. `from` y `to` son instantes ISO con zona, independientes e inclusivos. Con cualquiera de ellos, sin estación o con cursor, la lectura es local. Orden descendente por medida y estación. [Frescura y errores del proveedor](../../urban-context-service/README.md#tiempo-observado).
+
+Las listas usan `pageSize` (20 por defecto, máximo 100 salvo los 500 del catálogo), `data` y `pagination.nextCursor`. El cursor caduca a los 15 minutos. La proximidad es una selección independiente con `hasMore`. Los filtros vacíos se rechazan salvo `type`. Una colección vacía autorizada da 200. No se admiten parámetros repetidos, desconocidos ni cuerpo en GET. Errores estructurados 400 por parámetros, 401 con reto Bearer, 403 por denegación de usuario, 404 por recurso desconocido, 406 por negociación y 503 por indisponibilidad. Una clave técnica rechazada o una respuesta de identidad dudosa producen 503 en contexto. Las respuestas llevan `Cache-Control: no-store` y `X-UrbanPulse-Request-Id`.

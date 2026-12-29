@@ -1,0 +1,31 @@
+---
+title: Contexto urbano · Publicación municipal por conjunto
+config:
+  theme: neutral
+---
+sequenceDiagram
+    participant I as Ingesta
+    participant D as PostGIS de contexto
+    participant C as CKAN Málaga
+    I->>D: Reservar turno en una transacción corta
+    alt Sigue en curso o aún no toca
+        D-->>I: Sin turno
+    else Ejecución reservada
+        D-->>I: ID de ejecución confirmado
+        I->>C: package_show y recursos del manifiesto
+        C-->>I: Metadatos y GeoJSON
+        I->>I: Comprobar licencia, identidad, CRS y completitud
+        alt Error, vacío o falta un recurso
+            I->>D: Registrar fallo y conservar la versión anterior
+        else Conjunto completo
+            I->>D: Iniciar transacción y verificar turno
+            I->>D: Si cambia la versión, transformar y validar todas las filas
+            alt Falla una restricción o se pierde el turno
+                I->>D: Revertir y registrar el fallo si sigue vigente
+            else Publicación válida
+                I->>D: Retirar ausentes solo si hay cambios
+                I->>D: Confirmar datos, comprobación y resultado juntos
+            end
+        end
+    end
+    Note over I,D: Si el proceso cae, otro turno puede recuperar la reserva caducada

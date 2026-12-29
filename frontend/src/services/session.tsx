@@ -204,12 +204,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             limits.current.set(endpoint, error);
           } else if (error.status === 401) {
             // Un 401 de cambio de clave también puede indicar contraseña actual incorrecta.
-            if (path === "/users/me/password-changes" || options?.service === "audit") {
+            if (
+              path === "/users/me/password-changes" ||
+              options?.service === "audit" ||
+              options?.service === "context"
+            ) {
               await refresh();
               if (current.current === snapshot) {
                 if (path === "/users/me/password-changes") throw new Error("Comprueba la contraseña actual.");
                 throw new Error(
-                  "Auditoría no ha podido validar la sesión. El resto de la aplicación sigue disponible."
+                  options?.service === "context"
+                    ? "Contexto urbano no ha podido validar la sesión. El resto de la aplicación sigue disponible."
+                    : "Auditoría no ha podido validar la sesión. El resto de la aplicación sigue disponible."
                 );
               }
             } else logout(expired);

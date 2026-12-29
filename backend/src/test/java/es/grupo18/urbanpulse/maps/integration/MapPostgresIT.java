@@ -503,8 +503,7 @@ class MapPostgresIT {
 
     @Test
     void installationPreservesImportedDataAndWorksOutsideItsSchemaSearchPath() {
-        // Una segunda instalación completa necesita otra base: cartografia tiene nombre
-        // fijo.
+        // Aísla la instalación de PostGIS en public de las tablas y funciones de map_isolated.
         jdbc.execute("create database maps_schema_regression");
         String url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/maps_schema_regression");
         var isolated = new JdbcTemplate(

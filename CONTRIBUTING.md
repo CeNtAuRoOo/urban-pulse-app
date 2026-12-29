@@ -1,6 +1,6 @@
 # Guía de contribución
 
-UrbanPulse se desarrolla de forma incremental, revisando **el dominio y OpenAPI como una especificación conjunta** antes de implementar cada tag. El backend municipal se organiza por módulos de negocio. El servicio de auditoría mantiene su propio registro. Cada servicio gestiona las migraciones de su base mediante Flyway.
+UrbanPulse se desarrolla de forma incremental, revisando **el dominio y OpenAPI como una especificación conjunta** antes de implementar cada tag. El backend municipal se organiza por módulos de negocio. El servicio de auditoría mantiene su propio registro. Los servicios Java usan Flyway y [contexto urbano](urban-context-service/README.md) usa Alembic.
 
 ## Flujo de trabajo
 
@@ -54,7 +54,7 @@ env EXPO_NO_DOTENV=1 $(grep '^EXPO_PUBLIC_' ../scripts/env/frontend.test.env) np
 
 Como mantenimiento opcional, `npx expo install --check` consulta las recomendaciones actuales de Expo; puede pedir parches nuevos y no forma parte de los checks obligatorios de CI.
 
-Para **backend, auditoría, contratos y k6** seguir la [secuencia única de comprobaciones locales](backend/README.md) desde la raíz. Incluye las herramientas fijadas por versión, la instalación con lockfile, ambos perfiles de integración, doclint, sincronización de clases y esquemas v1/v2, Redocly, sintaxis, pruebas sin red y los ensayos con imágenes. Revisar recuentos y omisiones en los informes XML y distinguir configuración de Compose, arranque e ingesta comprobada.
+Para **backend, auditoría, contexto, contratos y k6** seguir la [secuencia única de comprobaciones locales](backend/README.md) desde la raíz. Incluye las herramientas fijadas por versión, la instalación con lockfile, ambos perfiles de integración, doclint, sincronización de clases y esquemas v1/v2, Redocly, sintaxis, pruebas sin red y los ensayos con imágenes. Revisar recuentos y omisiones en los informes XML y distinguir configuración de Compose, arranque e ingesta comprobada.
 
 Editar las [fuentes modulares](docs/api/README.md#validar-y-regenerar) y ejecutar `./scripts/openapi.ps1 -Validate`. Para eventos, sincronizar con `./scripts/events.ps1 -Generate` y comprobar con `-Check`. Consultar la [guía de scripts](scripts/README.md) para seleccionar pruebas.
 

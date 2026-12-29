@@ -4,28 +4,35 @@ Registro de cambios relevantes de UrbanPulse, inspirado en [Keep a Changelog](ht
 
 ## Sin publicar
 
+### Contexto urbano
+
+- [ADR-020](docs/adr/ADR-020-contexto-urbano-microservicio.md) traslada la lectura de activos del dominio a un servicio Python REST en 8083. Expo conserva catálogo, ficha y proximidad mediante `EXPO_PUBLIC_CONTEXT_API_URL`. Las continuaciones antiguas dejan de ser válidas.
+- El dominio autoriza cada petición. La ingesta municipal, las áreas y las observaciones AEMET por estación utilizan un PostGIS propio con Alembic. La V1 municipal deja de crear el esquema `cartografia`, su tabla y sus índices. Conserva PostGIS para la búsqueda de duplicados. [Transición](urban-context-service/README.md#transición-del-catálogo).
+- La construcción del [paquete Python](urban-context-service/README.md#pruebas-y-diagnóstico) excluye los archivos `.env*` también fuera de Git y verifica los módulos de la distribución antes de ejecutar las pruebas.
+
 ### Desarrollo y documentación
 
 - La V1 municipal reúne el esquema completo para bases vacías. Auditoría conserva sus cuatro migraciones.
-- Ambos servicios usan Actuator y separan la configuración de desarrollo de la de pruebas. Los metadatos de Spring describen las propiedades personalizadas.
-- Los [scripts de PowerShell](scripts/README.md) reúnen ejecución, pruebas y generación de documentación. Compose selecciona los servicios por perfil y renueva los tres volúmenes de datos de desarrollo. Las pruebas Java se pueden ejecutar en Docker.
-- Las [fuentes OpenAPI](docs/api/README.md) se agrupan en `backend`, `audit-service` e `internal`. La validación genera el YAML público. El generador produce también el HTML y conserva los argumentos de npm en Windows.
+- Los dos servicios Java usan Actuator y separan la configuración de desarrollo de la de pruebas. Los metadatos de Spring describen las propiedades personalizadas.
+- Los [scripts de PowerShell](scripts/README.md) reúnen ejecución, pruebas y generación de documentación. Compose selecciona los servicios por perfil y renueva en desarrollo los volúmenes de dominio, auditoría y RabbitMQ. El de contexto se conserva. Las pruebas Java se pueden ejecutar en Docker.
+- Las [fuentes OpenAPI](docs/api/README.md) se agrupan en `backend`, `audit-service`, `urban-context-service` e `internal`. La validación genera el YAML público. El generador produce también el HTML y conserva los argumentos de npm en Windows.
 - Los [contratos de eventos](docs/events/README.md), la [operación](docs/operations.md) y las [pruebas](docs/testing.md) se documentan junto al resto del sistema. Los [diagramas](docs/diagrams/README.md) tienen una fuente Mermaid por vista. Los SVG y los dos derivados de OpenAPI quedan fuera de Git.
 
 ### Cliente universal
 
+- El lockfile actualiza `node-forge` de 1.4.5 a 1.6.0 para corregir los avisos de seguridad de esta dependencia de las herramientas de Expo. Se conserva el SDK 58.
 - Se renueva la navegación por permisos en Expo Router y la presentación en móvil, tableta y escritorio. La sesión recupera las pertenencias vigentes y separa los datos de cada cuenta. El cliente incorpora el registro, la verificación, el perfil, las invitaciones y la administración de personal, catálogos y equipos.
 - El alta, la edición condicional, las evidencias y la revisión operan sobre reportes. Las bandejas de incidencias permiten gestionar duplicados, prioridad, derivación, transferencias, asignaciones, comentarios, resolución y supervisión con las versiones del servidor.
 - El mapa provincial respeta el ámbito y la precisión publicados. Se añade la consulta de activos urbanos y de proximidad. El historial individual y el registro general usan la API pública de auditoría. El panel admite estadísticas de hasta 31 fechas UTC inclusivas.
-- El [cliente](docs/architecture.md#cliente-universal) utiliza Expo SDK 58. Las [pruebas](docs/testing.md#cliente-expo) cubren HTTP, navegación con las dos API y regresiones con dobles aislados. Compose conserva las dependencias en la imagen. La SPA se distribuye con Nginx y los dos orígenes públicos de compilación.
+- El [cliente](docs/architecture.md#cliente-universal) utiliza Expo SDK 58. Las [pruebas](docs/testing.md#cliente-expo) cubren HTTP, navegación con las tres API y regresiones con dobles aislados. Compose conserva las dependencias en la imagen. La SPA se distribuye con Nginx y los tres orígenes públicos de compilación.
 
 ### Dominio, API y auditoría
 
 - El backend escribe hechos de negocio en la Outbox municipal. Auditoría consume mensajes v1 y v2 desde RabbitMQ, verifica duplicados y conserva el registro en su propia base. El historial por reporte se consulta allí con autorización delegada y consistencia eventual. ADMIN y AUDITOR acceden al registro general. [Integración](docs/operations.md).
 - Las cuentas, los catálogos y las bandejas aplican límites y órdenes estables. El historial de pertenencias y las colecciones cronológicas usan cursores vinculados al ámbito de lectura. Las estadísticas de auditoría exigen un intervalo de hasta 31 fechas UTC inclusivas.
 - Se han reforzado las validaciones HTTP, la revalidación de permisos bajo bloqueo y las garantías de fechas, fotografías y compensación. Un commit de resultado desconocido conserva el objeto para conciliación.
-- [Despliegue](docs/deployment.md) describe la instalación de ambas bases y el orden de activación.
-- La CI comprueba ambos artefactos, integra sus contratos y reproduce fallos y recuperación en proyectos aislados. [k6](k6/README.md) dispone de regresiones sin red, smoke y una línea base local con ambos servicios.
+- [Despliegue](docs/deployment.md) describe la instalación de las tres bases y el orden de activación.
+- La CI comprueba ambos artefactos Java y sus contratos y reproduce fallos y recuperación en proyectos aislados. El trabajo `context` verifica en Docker el paquete Python, las migraciones, la ingesta sintética, el contrato y las consultas sobre PostGIS. [k6](k6/README.md) dispone de regresiones sin red, smoke y una línea base local con ambos servicios.
 - Los avisos ciudadanos se registran y revisan en `/reports`. Cada alta abre una incidencia operativa con identidad, ubicación y versión propias. La prioridad y la clasificación común corresponden al expediente.
 - Las evidencias y el historial individual utilizan el ID del reporte. El mapa publica un único punto por expediente con la precisión autorizada. La confirmación de un duplicado traslada el reporte y conserva el origen si tiene historial operativo.
 - Las incidencias admiten derivación y transferencia antes de distribuir trabajo. La coordinación vigente permite consultar reportes validados y modificar la prioridad en el departamento responsable.

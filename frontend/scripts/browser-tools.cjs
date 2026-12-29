@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const { AxeBuilder } = require("@axe-core/playwright");
 const { web, secret, checkLab } = require("./test-lab.cjs");
-const endpoints = new Set([web, "http://localhost:8080", "http://localhost:8081"]);
+const endpoints = new Set([web, "http://localhost:8080", "http://localhost:8081", "http://localhost:8083"]);
 
 async function suite(run, { isolated = false } = {}) {
   let browser;
@@ -51,10 +51,16 @@ async function suite(run, { isolated = false } = {}) {
         assert.equal(url.origin, web);
         await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 90000 });
       };
-      const expectResponse = async (path, method, status, act, port = "8080") => {
+      const expectResponse = async (path, method, status, act, port = "8080", query = {}) => {
         const response = page.waitForResponse((item) => {
           const u = new URL(item.url());
-          return u.port === port && u.pathname === "/api/v1" + path && item.request().method() === method;
+          // Otra página o filtro de la misma colección puede seguir en vuelo.
+          return (
+            u.port === port &&
+            u.pathname === "/api/v1" + path &&
+            item.request().method() === method &&
+            Object.entries(query).every(([key, value]) => u.searchParams.get(key) === value)
+          );
         });
         const [result] = await Promise.all([response, act()]);
         if (result.status() === 429 && status !== 429) {
@@ -140,7 +146,9 @@ async function suite(run, { isolated = false } = {}) {
     await run(open);
     if (failures.length) throw new Error("Se detectaron fallos de navegador.");
     console.log(
-      isolated ? "Regresión con dobles aislados superada." : "Recorridos con las dos API y Mailpit superados."
+      isolated
+        ? "Regresión con dobles aislados superada."
+        : "Recorridos con las tres API y Mailpit superados."
     );
   } catch (error) {
     // No publicar correos, valores de formularios, respuestas, trazas de red ni credenciales.

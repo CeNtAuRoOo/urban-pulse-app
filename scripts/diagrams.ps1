@@ -2,7 +2,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'c4', 'relational', 'classes', 'audit', 'system')]
+    [ValidateSet('all', 'c4', 'relational', 'classes', 'audit', 'context', 'system')]
     [string]$Group = 'all'
 )
 
@@ -20,6 +20,7 @@ $pattern = @{
     relational = 'relacional-*.mmd'
     classes = 'clases-*.mmd'
     audit = 'auditoria-*.mmd'
+    context = 'contexto-*.mmd'
     system = 'sistema-*.mmd'
 }[$Group]
 $sources = @(Get-ChildItem -LiteralPath $directory -File -Filter $pattern | Sort-Object Name)

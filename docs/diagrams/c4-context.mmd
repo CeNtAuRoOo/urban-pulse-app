@@ -26,4 +26,6 @@ flowchart TB
     sistema -->|Solicita envíos| correo
     sistema -->|Guarda y recupera evidencias| fotos
 
-    %% El catálogo urbano es interno. Analista y fuentes automáticas siguen en diseño.
+    sistema -->|Actualiza conjuntos autorizados| ckan["Datos Abiertos de Málaga · CKAN"]
+    sistema -->|Consulta observación convencional| aemet["AEMET OpenData"]
+    %% El perfil analista y la asociación a expedientes siguen en diseño.

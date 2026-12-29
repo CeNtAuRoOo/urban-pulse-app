@@ -34,7 +34,8 @@ if (command !== 'generate' && command !== 'validate') {
 }
 
 if (command === 'validate') {
-  redocly('lint', source, 'docs/api/audit-service/openapi.yaml', 'docs/api/internal/openapi.yaml');
+  redocly('lint', source, 'docs/api/audit-service/openapi.yaml', 'docs/api/internal/openapi.yaml',
+    'docs/api/urban-context-service/openapi.json');
 }
 redocly('bundle', source, '-o', yaml);
 if (command === 'validate') {

@@ -2,31 +2,40 @@
 title: UrbanPulse · C4 nivel 2 · Contenedores
 config:
   theme: neutral
+  flowchart:
+    wrappingWidth: 310
+    rankSpacing: 30
+    nodeSpacing: 35
 ---
 flowchart TB
     persona(["Persona autorizada"])
     subgraph sistema["UrbanPulse"]
-        cliente["Cliente · Expo / React Native Web<br/>Usa los dos orígenes con el token del dominio"]
-        subgraph municipal["Dominio municipal"]
-            backend["Backend · Java 25 / Spring Boot<br/>Identidad, organización, catálogos, reportes, incidencias,<br/>trabajo, fotografías, mapas y contexto urbano<br/>Incluye el publicador de Outbox"]
-            datos[("PostgreSQL 18 + PostGIS<br/>Datos municipales y audit_outbox")]
-        end
+        cliente["Cliente · Expo / React Native Web<br/>Usa tres orígenes REST con el token del dominio"]
+        backend["Backend · Java 25 / Spring Boot<br/>Identidad, organización, catálogos, reportes, incidencias,<br/>trabajo, fotografías y mapas<br/>Incluye el publicador de Outbox"]
+        datos[("PostgreSQL 18 + PostGIS<br/>Datos municipales y audit_outbox")]
         broker["RabbitMQ 4.2<br/>Colas quorum v1 y v2 y cuarentena"]
-        subgraph registro["Auditoría"]
-            lector["Audit Service · Java 25 / Spring Boot<br/>Consume y deduplica por UUID<br/>Sirve historial, registro y estadísticas"]
-            eventos[("PostgreSQL 18<br/>audit_events · inserción y lectura")]
-        end
+        lector["Audit Service · Java 25 / Spring Boot<br/>Consume y deduplica por UUID<br/>Sirve historial, registro y estadísticas"]
+        eventos[("PostgreSQL 18<br/>audit_events · inserción y lectura")]
+        api["Contexto · Python y FastAPI<br/>Catálogo, áreas y observaciones"]
+        ingesta["Ingesta · misma imagen Python<br/>Puntual o periódica"]
+        espacial[("PostgreSQL 18 + PostGIS<br/>Catálogo y observaciones")]
+        ingesta -->|Publicación atómica| espacial
+        api -->|Consultas y caché| espacial
     end
     fotos["Almacén privado compatible con S3<br/>Fotografías saneadas"]
     correo["Correo SMTP<br/>Mailpit en desarrollo"]
 
     persona -->|Utiliza| cliente
-    cliente -->|"REST /api/v1 · sesión y operaciones"| backend
-    cliente -->|"REST /api/v1 · consultas con Bearer original"| lector
-    lector -->|"REST /internal/v1 · Bearer y clave técnica"| backend
+    cliente -->|"REST · sesión y operaciones"| backend
+    cliente -->|"REST · historial y registro"| lector
+    lector -->|REST interno · Bearer y clave de auditoría| backend
+    cliente -->|REST · activos| api
+    api -->|REST interno · Bearer y clave de contexto| backend
+    api -->|HTTPS bajo demanda| meteo["AEMET"]
+    ingesta -->|HTTPS · GeoJSON| portal["CKAN Málaga"]
     backend -->|JDBC · cambio y evento atómicos| datos
     backend -->|AMQP · publica v2| broker
-    broker -->|AMQP · entrega v1 y v2| lector
+    lector -->|AMQP · consume v1 y v2| broker
     lector -->|JDBC · persiste y consulta| eventos
     backend -->|S3 sobre HTTPS| fotos
     backend -->|SMTP| correo

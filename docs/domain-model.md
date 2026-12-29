@@ -1,13 +1,13 @@
 # Modelo de dominio UrbanPulse: diseño v1 y módulos implementados
 
-> La migración inicial V1 contiene 23 tablas de dominio en `public` y una en `cartografia`, sin contar las de extensiones, Flyway o desarrollo. Incluye PostGIS, las funciones del mapa provincial, `audit_outbox` y el rol `AUDITOR`. La base independiente de auditoría llega a V4. [Propiedad y entrega](adr/ADR-019-auditoria-integrada.md). La [matriz de requisitos](pending.md#trazabilidad-de-requisitos) recoge la cobertura de RF01–RF26.
+> La migración inicial V1 contiene 23 tablas de dominio en `public`, sin contar las de extensiones, Flyway o desarrollo. Incluye PostGIS, las funciones del mapa provincial, `audit_outbox` y el rol `AUDITOR`. La base independiente de auditoría llega a V4. [Propiedad y entrega](adr/ADR-019-auditoria-integrada.md). La [matriz de requisitos](pending.md#trazabilidad-de-requisitos) recoge la cobertura de RF01–RF26.
 
 ## Ciclo de la incidencia
 
 1. **Registro y seguimiento.** El informante crea un [reporte geolocalizado](design-docs/DD-002-expediente.md) que abre una incidencia operativa. Puede adjuntar [fotografías privadas](design-docs/DD-008-almacenamiento-imagenes.md), consultar sus reportes y el historial y corregirlos mientras su estado lo permita. Identidad y los catálogos determinan los permisos y la clasificación disponible.
 2. **Revisión municipal.** El personal justifica sus decisiones, puede pedir información al informante y fija la prioridad manual. La reasociación conserva cada reporte y su identidad. La derivación incorpora el expediente a la bandeja del departamento responsable.
 3. **Trabajo y supervisión.** El departamento administra sus equipos y adscripciones históricas. Asigna el trabajo a un técnico o equipo, que puede aceptarlo, iniciarlo y resolverlo. La supervisión permite reabrir o cerrar la incidencia resuelta. El expediente conserva los destinatarios y el historial de cada asignación.
-4. **Contexto y seguimiento transversal.** El mapa provincial muestra la información autorizada y el catálogo urbano admite búsquedas independientes. El alta funciona aunque no estén disponibles los proveedores externos. Las fuentes, las notificaciones, los indicadores y la asistencia requieren [contratos y datos propios](pending.md#funcionalidad).
+4. **Contexto y seguimiento transversal.** El mapa provincial muestra la información autorizada y el catálogo urbano admite búsquedas independientes. El alta funciona aunque no estén disponibles los proveedores externos. La asociación de fuentes a expedientes, las notificaciones, los indicadores y la asistencia requieren [contratos y datos propios](pending.md#funcionalidad).
 
 ## 1. Fuentes y criterio de interpretación
 
@@ -17,7 +17,7 @@ Una **entidad de dominio** expresa identidad y reglas de negocio; una **entidad 
 
 ## 2. Los diagramas y sus funciones
 
-- [C4 de contexto](diagrams/c4-context.mmd) y [contenedores](diagrams/c4-containers.mmd) sitúan los actores, los dos servicios, el broker, el correo y el almacenamiento privado de fotografías.
+- [C4 de contexto](diagrams/c4-context.mmd) y [contenedores](diagrams/c4-containers.mmd) sitúan los actores, los tres servicios, el broker, el correo y el almacenamiento privado de fotografías.
 - [ER01](diagrams/relacional-01-incidencias.mmd) describe la relación entre expediente y reportes. [ER02](diagrams/relacional-02-tramitacion.mmd) detalla la tramitación y el trabajo. [ER03](diagrams/relacional-03-organizacion.mmd) recoge identidad, invitaciones, departamentos y equipos.
 - [ER04](diagrams/relacional-04-contexto.mmd) distingue el catálogo espacial vigente de las propuestas de contexto. [ER05](diagrams/relacional-05-respuestas.mmd) amplía las respuestas a solicitudes de información.
 - [ER06](diagrams/relacional-06-auditoria.mmd) describe los dos almacenes y el mensaje de auditoría. Las [secuencias](diagrams/README.md#clases-y-secuencias) explican la entrega y la autorización delegada.
@@ -80,13 +80,15 @@ La resolución finaliza el trabajo y establece `resolvedAt`. Los reportes tardí
 
 La autorización para consultar coordenadas cartográficas es independiente del acceso al expediente completo.
 
-### 3.4. Territorio y contexto urbano — persistencia parcial
+### 3.4. Territorio y contexto urbano
 
-La migración `V1__initial_schema.sql` habilita PostGIS, crea el esquema `cartografia`, la tabla `contexto_urbano` y sus índices GiST/B-tree. `UrbanAsset` es una entidad JPA implementada que representa filas de esa tabla. El módulo `urban_context` dispone de `GET /api/v1/urban-assets`, catálogo por cursor con filtro opcional `type` sobre `source_table` y búsqueda de los 500 más próximos como máximo con `ST_DWithin`/`ST_Distance`; la geometría se serializa como WKT en SRID 25830. Véase [PostGIS y contexto urbano](design-docs/DD-004-territorio.md).
+El catálogo pertenece a la base de [contexto urbano](adr/ADR-020-contexto-urbano-microservicio.md). La V1 municipal conserva PostGIS y dos índices GiST para buscar duplicados con las coordenadas de incidencias y reportes. Mapas mantiene sus funciones nativas. La [transición](../urban-context-service/README.md#transición-del-catálogo) requiere una base municipal vacía.
 
-Esta implementación es un catálogo unificado que se instala vacío: no es todavía una integración con proveedores. `UrbanAssetAssociation`, `ExternalSource`, `ExternalObservation` y `UrbanContextViewDTO` continúan siendo conceptos de diseño para vincular activos, fuentes y datos contextuales con incidencias o zonas. `UrbanContextViewDTO` es una **vista**, no una tabla. No hay endpoints implementados de asociación, observaciones externas ni contexto agregado por incidencia. Los ámbitos IA, clasificación, predicción, hotspots y RAG siguen siendo mejoras futuras.
+[ER04](diagrams/relacional-04-contexto.mmd) separa las tablas de contexto y las propuestas futuras. En su propia base PostgreSQL 18/PostGIS 3.6, `urban_context.datasets` registra proveedor, licencia, versión, recuento y fechas. `features` conserva identidad numérica, clave externa por conjunto y recurso, CRS original, geometría reproyectada, atributos depurados y vigencia. Los índices GiST y de origen cubren las filas vigentes. `ingestion_runs` registra incluso fallos antes de publicar un conjunto. `stations` coordina las sincronizaciones y `observations` identifica medidas por estación e instante UTC.
 
-Compose y Testcontainers utilizan PostgreSQL 18 con PostGIS 3.6. La suite `UrbanAssetControllerIT` recorre HTTP, seguridad, Hibernate Spatial y la tabla calificada en `cartografia` con datos sintéticos.
+El [catálogo](api/README.md#activos-urbanos) devuelve WKT en SRID 25830, admite detalle, cursor por ID, origen y categoría, o selección por `ST_DWithin` y `ST_Distance` de hasta 500 resultados. Los barrios y distritos son geometrías del catálogo. La resolución de áreas no añade columnas al expediente. Las pruebas [HTTP y PostGIS](../urban-context-service/tests/) sustituyen la cobertura histórica de UrbanAssetControllerIT. [DD-004](design-docs/DD-004-territorio.md) · [DD-005](design-docs/DD-005-contexto-urbano.md).
+
+`UrbanAssetAssociation`, `ExternalSource` y `ExternalObservation` siguen siendo conceptos para vincular fuentes y activos a incidencias o zonas. `UrbanContextViewDTO` es una **vista** de diseño. No requiere una tabla del mismo nombre. Quedan la asociación al expediente, sus candidatos y el contexto agregado por incidencia. IA, clasificación, predicción, hotspots y RAG siguen siendo mejoras futuras. [RF21–RF24](pending.md#trazabilidad-de-requisitos).
 
 ## 4. Invitaciones y concesión de permisos
 

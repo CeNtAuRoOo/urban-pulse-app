@@ -5,3 +5,4 @@ audit-service/**/*.sh text eol=lf
 audit-service/**/*.sql text eol=lf
 docs/events/event-v[12].schema.yaml text eol=lf
 scripts/env/*.env text eol=lf
+urban-context-service/** text eol=lf

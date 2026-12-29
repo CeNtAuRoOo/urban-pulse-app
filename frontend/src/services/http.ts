@@ -1,7 +1,7 @@
-import { API_URL, AUDIT_API_URL } from "../config/api";
+import { API_URL, AUDIT_API_URL, CONTEXT_API_URL } from "../config/api";
 
 export type Query = Record<string, string | number | boolean | undefined>;
-export type Service = "business" | "audit";
+export type Service = "business" | "audit" | "context";
 export interface ApiResponse<T> {
   data: T;
   status: number;
@@ -157,11 +157,12 @@ export async function request<T>(
   token?: string
 ): Promise<ApiResponse<T>> {
   const { service = "business", method = "GET", signal, body, etag } = options;
-  const audit = service === "audit",
-    write = method !== "GET";
-  if (audit && (write || body !== undefined)) throw new Error("Auditoría solo permite consultas.");
+  const write = method !== "GET";
+  if (service !== "business" && (write || body !== undefined))
+    throw new Error("Este servicio solo permite consultas.");
   if (!/^\/[a-zA-Z0-9-]+(?:\/[a-zA-Z0-9-]+)*$/.test(path)) throw new Error("Ruta de recurso no válida.");
-  const url = new URL((audit ? AUDIT_API_URL : API_URL) + path);
+  const origins = { business: API_URL, audit: AUDIT_API_URL, context: CONTEXT_API_URL };
+  const url = new URL(origins[service] + path);
   for (const [name, value] of Object.entries(options.query ?? {})) {
     if (value !== undefined && value !== "") url.searchParams.set(name, String(value));
   }

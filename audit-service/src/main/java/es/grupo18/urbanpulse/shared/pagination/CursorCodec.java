@@ -69,23 +69,10 @@ public final class CursorCodec {
      * @return posición temporal con desempate UUID, verificada antes de consultar
      */
     public Window open(String cursor, int size, String order, UUID subject, Object... filters) {
-        return new Window(cursor, size, order, subject, filters, false);
+        return new Window(cursor, size, order, subject, filters);
     }
 
-    /**
-     * Valida la posición numérica del catálogo de activos y su filtro de origen.
-     *
-     * @param cursor continuación recibida o null para empezar
-     * @param size número de filas solicitado, de 1 a 500
-     * @param subject cuenta autenticada
-     * @param type categoría normalizada o null para todas
-     * @return posición numérica para el catálogo general de activos
-     */
-    public Window catalog(String cursor, int size, UUID subject, String type) {
-        return new Window(cursor, size, "urban-assets/id:asc", subject, new Object[] { type }, true);
-    }
-
-    private record Position(long expires, Instant at, UUID id, Long number) {
+    private record Position(long expires, Instant at, UUID id) {
     }
 
     /** Posición, límite SQL y construcción de la respuesta en la misma consulta autorizada. */
@@ -94,12 +81,12 @@ public final class CursorCodec {
         private final byte[] binding;
         private final Position after;
 
-        private Window(String cursor, int size, String order, UUID subject, Object[] filters, boolean numeric) {
-            if (size < 1 || size > (numeric ? 500 : 100)) throw invalid.get();
+        private Window(String cursor, int size, String order, UUID subject, Object[] filters) {
+            if (size < 1 || size > 100) throw invalid.get();
             this.size = size;
             binding = json.writeValueAsBytes(new Object[] { VERSION, order, subject, size, filters });
             after = cursor == null ? null : decode(cursor, binding);
-            if (after != null && (numeric ? after.number() == null : after.at() == null || after.id() == null)) {
+            if (after != null && (after.at() == null || after.id() == null)) {
                 throw invalid.get();
             }
         }
@@ -119,11 +106,6 @@ public final class CursorCodec {
             return after == null ? null : after.id();
         }
 
-        /** {@return identificador numérico del catálogo o null al inicio} */
-        public Long number() {
-            return after == null ? null : after.number();
-        }
-
         /**
          * Construye la continuación desde la última fila entregada cuando existe una fila adicional.
          *
@@ -134,22 +116,7 @@ public final class CursorCodec {
          * @return filas visibles y continuación desde la última entregada, incluso si luego se elimina
          */
         public <T> CursorPage<T> page(List<T> rows, Function<T, Instant> time, Function<T, UUID> id) {
-            return finish(rows, row -> new Position(expiry(), time.apply(row), id.apply(row), null));
-        }
-
-        /**
-         * Devuelve la página del catálogo y conserva la siguiente clave estricta para la consulta.
-         *
-         * @param rows resultados del catálogo ordenados por ID ascendente
-         * @param id clave numérica de cada activo
-         * @param <T> proyección de activo
-         * @return página con continuación numérica protegida
-         */
-        public <T> CursorPage<T> catalogPage(List<T> rows, Function<T, Long> id) {
-            return finish(rows, row -> new Position(expiry(), null, null, id.apply(row)));
-        }
-
-        private <T> CursorPage<T> finish(List<T> rows, Function<T, Position> position) {
+            Function<T, Position> position = row -> new Position(expiry(), time.apply(row), id.apply(row));
             if (rows.size() > limit()) throw new IllegalStateException("Consulta sin límite de página.");
             String next = rows.size() > size ? encode(position.apply(rows.get(size - 1)), binding) : null;
             return new CursorPage<>(List.copyOf(rows.subList(0, Math.min(size, rows.size()))),

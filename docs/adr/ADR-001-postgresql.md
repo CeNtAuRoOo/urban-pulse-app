@@ -30,7 +30,7 @@ Utilizar PostgreSQL como almacén principal de datos estructurados. Spring Boot 
 
 ## Consecuencias
 
-**Positivas:** transacciones, integridad referencial, consultas SQL y soporte para índices y funciones espaciales. La migración V1 utiliza PostGIS para el catálogo de activos urbanos; Mapas mantiene su implementación independiente con tipos y funciones nativas de PostgreSQL.
+**Positivas:** transacciones, integridad referencial, consultas SQL y soporte para índices y funciones espaciales. La V1 de dominio utiliza PostGIS y dos índices GiST para detectar posibles duplicados. [ADR-020](ADR-020-contexto-urbano-microservicio.md) usa PostGIS también en la base propia del catálogo. Mapas mantiene su implementación independiente con tipos y funciones nativas de PostgreSQL.
 
 **Costes:** diseño y evolución del esquema; migraciones y mantenimiento de índices. Elegir PostgreSQL no implica que todas las consultas sean realizadas exclusivamente por JPA.
 

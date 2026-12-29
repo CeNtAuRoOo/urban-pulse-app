@@ -10,6 +10,7 @@ const settings = parseEnv(
 );
 process.env.EXPO_PUBLIC_API_URL = settings.EXPO_PUBLIC_API_URL;
 process.env.EXPO_PUBLIC_AUDIT_API_URL = settings.EXPO_PUBLIC_AUDIT_API_URL;
+process.env.EXPO_PUBLIC_CONTEXT_API_URL = settings.EXPO_PUBLIC_CONTEXT_API_URL;
 module.exports = settings;
 require.extensions[".ts"] = (module, filename) => {
   const source = fs.readFileSync(filename, "utf8");

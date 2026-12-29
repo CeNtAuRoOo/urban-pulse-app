@@ -6,12 +6,12 @@ Cada vista tiene una fuente Mermaid `.mmd` independiente. Los enlaces abren el t
 
 | Vista | Qué permite identificar |
 | --- | --- |
-| [L1 · Contexto](c4-context.mmd) | Los seis roles, sus responsabilidades, el envío de correo y el almacenamiento privado de fotografías. |
-| [L2 · Contenedores](c4-containers.mmd) | Los dos orígenes REST, la delegación de identidad, las bases independientes y la entrega mediante Outbox y RabbitMQ. |
+| [L1 · Contexto](c4-context.mmd) | Los seis roles, sus responsabilidades, correo, fotografías y proveedores de contexto. |
+| [L2 · Contenedores](c4-containers.mmd) | Los tres orígenes REST, la delegación de identidad, las bases independientes y la entrega mediante Outbox y RabbitMQ. |
 | [C4 nivel 3 · Backend municipal](c4-backend.mmd) | Módulos de negocio, persistencia, Outbox y servicios externos. |
 | [C4 nivel 3 · Audit Service](c4-auditoria.mmd) | Separación entre ingesta y autorización de lecturas. |
 
-Las vistas utilizan diagramas de flujo Mermaid con el alcance de cada nivel C4. Las flechas muestran quién inicia una llamada o en qué sentido circula un mensaje. El publicador forma parte del backend municipal. En desarrollo Mailpit captura el correo. El laboratorio de imágenes utiliza datos sintéticos y tiene S3 inactivo. El ensayo independiente sustituye el dominio por un doble HTTP y un emisor sintético.
+Las vistas utilizan diagramas de flujo Mermaid con el alcance de cada nivel C4. Las flechas muestran quién inicia una llamada o en qué sentido circula un mensaje. En L2 ambos clientes AMQP inician la conexión con RabbitMQ. El dominio publica y auditoría consume. El publicador forma parte del backend municipal. En desarrollo Mailpit captura el correo. El laboratorio de imágenes utiliza datos sintéticos y tiene S3 inactivo. El ensayo independiente sustituye el dominio por un doble HTTP y un emisor sintético.
 
 ## Modelo relacional
 
@@ -20,15 +20,18 @@ Las vistas utilizan diagramas de flujo Mermaid con el alcance de cada nivel C4. 
 | [ER01 · Incidencias y reportes](relacional-01-incidencias.mmd) | La categoría y la prioridad pertenecen al expediente. El reporte conserva su titular, su versión, sus fotos y su historia cuando cambia de incidencia. |
 | [ER02 · Tramitación y trabajo](relacional-02-tramitacion.mmd) | Revisiones, prioridad, derivaciones, comentarios, asignaciones y evidencias. Las notificaciones siguen en diseño. |
 | [ER03 · Identidad y organización](relacional-03-organizacion.mmd) | Roles globales, verificación, invitaciones, episodios departamentales, equipos y adscripciones. El emisor, el titular del canje y el revocador tienen referencias independientes. |
-| [ER04 · Contexto urbano](relacional-04-contexto.mmd) | El catálogo `cartografia.contexto_urbano` guarda geometrías en EPSG:25830. La incorporación de distritos, barrios, fuentes externas y asociaciones a activos es una propuesta. |
+| [ER04 · Contexto urbano](relacional-04-contexto.mmd) | Catálogo PostGIS con barrios y distritos, ejecuciones, estaciones y observaciones. El bloque de asociación al expediente sigue en diseño. |
 | [ER05 · Respuestas del informante](relacional-05-respuestas.mmd) | Una respuesta por solicitud. La clave compuesta garantiza que la revisión pidió información sobre el mismo reporte. |
 | [ER06 · Auditoría](relacional-06-auditoria.mmd) | Outbox municipal, contrato AMQP y registro de solo adición. El UUID identifica el hecho y `requestId` agrupa hechos de una petición. Las referencias entre bases son lógicas. |
 
-Las vistas comparten entidades. Una tabla citada solo por su nombre o su clave se desarrolla en otra vista. Las claves y los tipos exactos se definen en las migraciones de [dominio](../../backend/src/main/resources/db/migration/) y [auditoría](../../audit-service/src/main/resources/db/migration/). En ER06, `AuditMessage` representa un mensaje y sus posibles reentregas.
+Las vistas comparten entidades. Una tabla citada solo por su nombre o su clave se desarrolla en otra vista. Las claves y los tipos exactos se definen en las migraciones de [dominio](../../backend/src/main/resources/db/migration/), [auditoría](../../audit-service/src/main/resources/db/migration/) y [contexto](../../urban-context-service/migrations/versions/). En ER06, `AuditMessage` representa un mensaje y sus posibles reentregas.
 
 ## Clases y secuencias
 
-- [Catálogo de clases simplificado](clases-simplificado.mmd). Agrupa entidades, valores embebidos, enumeraciones y proyecciones. Las relaciones se consultan en las vistas ER. Los grupos con prefijo `Futuro` contienen conceptos de diseño.
+- [Catálogo de clases simplificado](clases-simplificado.mmd). Agrupa entidades, valores embebidos, enumeraciones y proyecciones. Las flechas ilustran referencias de tipo y dependencias seleccionadas. Consulta claves y cardinalidades en las vistas ER. Los grupos con prefijo `Futuro` contienen conceptos de diseño.
+- [Autorización de contexto](contexto-acceso.mmd). Comprobación por petición, sin transferir la clave JWT.
+- [Ingesta municipal](contexto-ingesta.mmd). Exclusión, validación, publicación y conservación ante fallos.
+- [Consulta meteorológica](contexto-aemet.mmd). Sincronización por estación, caducidad y recuperación.
 - [Escritura, publicación e ingesta](auditoria-entrega.mmd). Distingue la confirmación del broker de la persistencia en destino.
 - [Consulta protegida](auditoria-consulta.mmd). Explica la revalidación del contexto y la respuesta cuando cambia el acceso. Consulta las [reglas de publicación y acceso](../architecture.md#entrega-de-eventos) y el [contrato interno](../api/internal/openapi.yaml).
 
@@ -54,7 +57,7 @@ Con PowerShell 7 y Mermaid CLI (`mmdc`) en el PATH, ejecuta desde la raíz del r
 ./scripts/diagrams.ps1
 ```
 
-El [generador](../../scripts/diagrams.ps1) admite `-Group c4`, `relational`, `classes`, `audit` o `system`. Por defecto recorre todas las fuentes y escribe un SVG por archivo, por ejemplo `c4-context.mmd` en `images/c4-context.svg`. Crea la carpeta si falta y se detiene si el renderizador falla. Conserva los demás archivos de la carpeta. Si renombras una fuente, puedes retirar la vista local con el nombre antiguo.
+El [generador](../../scripts/diagrams.ps1) admite `-Group c4`, `relational`, `classes`, `audit`, `context` o `system`. Por defecto recorre todas las fuentes y escribe un SVG por archivo, por ejemplo `c4-context.mmd` en `images/c4-context.svg`. Crea la carpeta si falta y se detiene si el renderizador falla. Conserva los demás archivos de la carpeta. Si renombras una fuente, puedes retirar la vista local con el nombre antiguo.
 
 ## Criterios de sincronización
 

@@ -21,3 +21,4 @@ export function apiUrl(value: string | undefined, variable: string) {
 }
 export const API_URL = apiUrl(process.env.EXPO_PUBLIC_API_URL, "EXPO_PUBLIC_API_URL");
 export const AUDIT_API_URL = apiUrl(process.env.EXPO_PUBLIC_AUDIT_API_URL, "EXPO_PUBLIC_AUDIT_API_URL");
+export const CONTEXT_API_URL = apiUrl(process.env.EXPO_PUBLIC_CONTEXT_API_URL, "EXPO_PUBLIC_CONTEXT_API_URL");

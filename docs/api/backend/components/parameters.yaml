@@ -38,14 +38,6 @@ DepartmentId:
   schema:
     type: string
     format: uuid
-AssetId:
-  name: assetId
-  in: path
-  required: true
-  description: "UUID del activo conceptual en la futura ruta de detalle. El catálogo de colección devuelve un ID numérico local."
-  schema:
-    type: string
-    format: uuid
 ReportId:
   name: reportId
   in: path
