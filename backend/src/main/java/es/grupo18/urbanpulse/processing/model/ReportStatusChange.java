@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.processing.model;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -20,13 +19,13 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-
 import org.hibernate.annotations.UuidGenerator;
 
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Historial de transiciones efectivas. No representa el alta; el servicio coordina el agregado.
@@ -67,7 +66,10 @@ public class ReportStatusChange {
     @Column(length = 2000)
     private String reason;
 
-    /** Campo histórico opcional de V1; las transiciones de revisión actuales lo dejan nulo. La resolución corresponde al expediente. */
+    /**
+     * Campo histórico opcional de V1; las transiciones de revisión actuales lo dejan nulo. La resolución corresponde al
+     * expediente.
+     */
     @Column(length = 5000)
     private String resolutionNotes;
 

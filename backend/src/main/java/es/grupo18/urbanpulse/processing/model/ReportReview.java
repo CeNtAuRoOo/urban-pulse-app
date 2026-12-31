@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.processing.model;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -28,6 +27,7 @@ import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.reports.model.Report;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Registro histórico de revisión. ProcessingService coordina la decisión y su transición atómica.

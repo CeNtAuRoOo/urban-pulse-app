@@ -4,6 +4,12 @@ El [monolito modular](../docs/architecture.md) ejecuta las órdenes de negocio y
 
 El arranque local se hace desde la raíz con `./scripts/run.ps1 -Mode backend -Build`. Compose usa [Dockerfile.dev](Dockerfile.dev) y el archivo privado `backend/.env.development`. [Dockerfile](Dockerfile) empaqueta el JAR en una imagen de ejecución independiente que también se utiliza en los ensayos de integración.
 
+## Diagnóstico del dominio
+
+Spring Boot integra Actuator, Micrometer y `micrometer-registry-prometheus` con las versiones del [POM](pom.xml). La consola de Logback usa el JSON Logstash de Spring Boot. `BACKEND_LOG_LEVEL` controla el código propio en ejecución directa. El nivel habitual es INFO. Para inspeccionar una petición en integración usa `./scripts/run.ps1 -Mode integration -Build -Seed -Observability -LogLevel DEBUG` y `./scripts/run.ps1 -Mode integration -Action logs -Service backend -NoFollow`. Vuelve a `-LogLevel INFO` al terminar.
+
+El [panel Java](http://127.0.0.1:3000/d/up-java) muestra el tráfico por plantilla, los percentiles HTTP por servicio y tiempos internos de mapa, candidatos, correo, saneamiento y almacenamiento. El [panel Outbox](http://127.0.0.1:3000/d/up-events) separa configuración, reservas, fallos de transporte y actualización local tras el ACK. `OUTBOX_METRICS_DELAY_MS` configura la espera entre muestras. La consulta no se ejecuta por cada petición de métricas. Si ves `PHOTO_COMMIT_UNKNOWN` conserva el objeto hasta conciliar la base. [Series y limitaciones](../docs/observability.md#referencia-de-indicadores) · [Seguridad de la exportación](../docs/observability.md#puertos-credenciales-y-retención).
+
 ## Comprobaciones locales desde la raíz
 
 Los pasos siguientes reproducen las comprobaciones de backend de [CI](../.github/workflows/ci.yml) y [Audit Service](../.github/workflows/audit-service.yml). Se ejecutan desde la raíz del repositorio en un entorno limpio, sin exportar las variables de aplicación de otros entornos ni cargar archivos privados. Verificar el resultado de cada comando antes de continuar.

@@ -1,14 +1,5 @@
 package es.grupo18.urbanpulse.organization.integration;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.http.MediaType.APPLICATION_JSON;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -19,7 +10,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -37,6 +27,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -59,6 +51,15 @@ import es.grupo18.urbanpulse.shared.mail.EmailSender;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
 import es.grupo18.urbanpulse.support.PostgresAssertions;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -91,7 +92,7 @@ class DepartmentPostgresIT {
         UUID id = jdbc.queryForObject("""
                 insert into users(id,display_name,email,password_hash,email_verified,created_at,updated_at)
                 values(uuidv7(),'Administración', ?, repeat('x',60), true, now(), now()) returning id
-                """, UUID.class, UUID.randomUUID()+"@example.org");
+                """, UUID.class, UUID.randomUUID() + "@example.org");
         jdbc.update("insert into user_roles values (?, 'CITIZEN'), (?, 'ADMIN')", id, id);
         return id;
     }
@@ -148,11 +149,11 @@ class DepartmentPostgresIT {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DEPARTMENT_DUPLICATE"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
                         .contentTypeCompatibleWith("application/problem+json"));
-        mvc.perform(get(url + "/" + UUID.randomUUID()).header("Authorization", bearer))
-                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DEPARTMENT_NOT_FOUND"));
+        mvc.perform(get(url + "/" + UUID.randomUUID()).header("Authorization", bearer)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("DEPARTMENT_NOT_FOUND"));
         mvc.perform(patch(location).header("Authorization", bearer).contentType(APPLICATION_JSON)
-                .content("{\"code\":\"\\u0000OK\"}"))
-                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+                .content("{\"code\":\"\\u0000OK\"}")).andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         mvc.perform(patch(location).header("Authorization", bearer).contentType(APPLICATION_JSON)
                 .content("{\"active\":false}")).andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
         for (int repeat = 0; repeat < 2; repeat++) {
@@ -232,11 +233,14 @@ class DepartmentPostgresIT {
         assertThat(after.isActive()).isFalse();
         assertThat(after.getDescription()).isEmpty();
         assertThat(after.getName()).isEqualTo("Movilidad");
-        assertThat(service.findAll(null, 1, 100).data()).anySatisfy(department -> assertThat(department.id()).isEqualTo(created.id()));
-        assertThatThrownBy(() -> service.create(admin, 0, new CreateDepartmentRequest("movilidad", "OTHER", null, true)))
-                .isInstanceOf(DuplicateDepartmentException.class);
-        assertThatThrownBy(() -> service.create(admin, 0, new CreateDepartmentRequest("Otra unidad", "mov", null, true)))
-                .isInstanceOf(DuplicateDepartmentException.class);
+        assertThat(service.findAll(null, 1, 100).data())
+                .anySatisfy(department -> assertThat(department.id()).isEqualTo(created.id()));
+        assertThatThrownBy(
+                () -> service.create(admin, 0, new CreateDepartmentRequest("movilidad", "OTHER", null, true)))
+                        .isInstanceOf(DuplicateDepartmentException.class);
+        assertThatThrownBy(
+                () -> service.create(admin, 0, new CreateDepartmentRequest("Otra unidad", "mov", null, true)))
+                        .isInstanceOf(DuplicateDepartmentException.class);
     }
 
     @Test
@@ -305,9 +309,10 @@ class DepartmentPostgresIT {
                 insert into departments(id,name,active,code)
                 select uuidv7(), 'Vías ' || n, n%2=0, 'UP_' || n from generate_series(1,43) n
                 """);
-        for (Boolean active : new Boolean[] {null, true, false}) {
-            var ids = jdbc.queryForList("select id from departments where ?::boolean is null or active=? order by name,id",
-                    UUID.class, active, active);
+        for (Boolean active : new Boolean[] { null, true, false }) {
+            var ids = jdbc.queryForList(
+                    "select id from departments where ?::boolean is null or active=? order by name,id", UUID.class,
+                    active, active);
             var results = new java.util.ArrayList<UUID>();
             int pages = Math.ceilDiv(ids.size(), 7);
             for (int page = 1; page <= pages + 1; page++) {
@@ -318,16 +323,18 @@ class DepartmentPostgresIT {
             }
             assertThat(results).containsExactlyElementsOf(ids);
         }
-        assertThatThrownBy(() -> service.findAll(true, 1, 101))
-                .isInstanceOfSatisfying(ApiException.class, error -> {
-                    assertThat(error.status().value()).isEqualTo(400);
-                    assertThat(error.code()).isEqualTo("INVALID_PARAMETER");
-                });
+        assertThatThrownBy(() -> service.findAll(true, 1, 101)).isInstanceOfSatisfying(ApiException.class, error -> {
+            assertThat(error.status().value()).isEqualTo(400);
+            assertThat(error.code()).isEqualTo("INVALID_PARAMETER");
+        });
     }
 
-    @Autowired CategoryService categories;
-    @Autowired UserService profiles;
-    @Autowired PlatformTransactionManager transactions;
+    @Autowired
+    CategoryService categories;
+    @Autowired
+    UserService profiles;
+    @Autowired
+    PlatformTransactionManager transactions;
 
     @Test
     void writesReauthorizeAfterWaitingForChangesOfIdentityOrPermission() throws Exception {
@@ -337,8 +344,8 @@ class DepartmentPostgresIT {
         String demote = "delete from user_roles where user_id=? and role_code='ADMIN'";
         String disable = "update users set active=false, token_version=token_version+1 where id=?";
         deniedAfterWait(demote, 403, id -> categories.create(id, 0, new CreateCategoryRequest("Vedado", null, true)));
-        deniedAfterWait(disable, 401, id -> categories.patch(id, 0, category.id(),
-                new PatchCategoryRequest(null, null, false)));
+        deniedAfterWait(disable, 401,
+                id -> categories.patch(id, 0, category.id(), new PatchCategoryRequest(null, null, false)));
         deniedAfterWait("update users set email_verified=false where id=?", 403,
                 id -> service.create(id, 0, new CreateDepartmentRequest("Vedado", "VED", null, true)));
         deniedAfterWait(demote, 403,
@@ -353,7 +360,8 @@ class DepartmentPostgresIT {
         for (String table : List.of("departments", "categories"))
             assertThat(jdbc.queryForObject("select count(*) from " + table + " where name='Vedado'", Integer.class))
                     .isZero();
-        assertThat(jdbc.queryForObject("select count(*) from users where display_name='Vedado'", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from users where display_name='Vedado'", Integer.class))
+                .isZero();
         assertThat(outboxCount()).isEqualTo(events);
     }
 
@@ -383,8 +391,8 @@ class DepartmentPostgresIT {
         try (var pool = Executors.newSingleThreadExecutor()) {
             var future = new TransactionTemplate(transactions).execute(tx -> {
                 service.patch(admin, 0, department.id(), new PatchDepartmentRequest(null, null, null, false));
-                var pending = pool.submit(() -> profiles.updateUser(secondAdmin, 0, admin,
-                        new AdminUpdateUserRequest(false)));
+                var pending = pool
+                        .submit(() -> profiles.updateUser(secondAdmin, 0, admin, new AdminUpdateUserRequest(false)));
                 PostgresAssertions.awaitBlocked(jdbc, PostgresAssertions.pid(jdbc), pending);
                 return pending;
             });

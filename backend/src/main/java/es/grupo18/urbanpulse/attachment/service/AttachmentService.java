@@ -43,8 +43,8 @@ public class AttachmentService {
     private final es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
     /**
-     * Comprueba estado y plaza antes del saneamiento. Tras el PUT vuelve a autorizar y reserva cuenta,
-     * expediente y reporte en ese orden. Suspende la transacción externa y conserva el objeto ante un commit incierto.
+     * Comprueba estado y plaza antes del saneamiento. Tras el PUT vuelve a autorizar y reserva cuenta, expediente y
+     * reporte en ese orden. Suspende la transacción externa y conserva el objeto ante un commit incierto.
      *
      * @param actor       sujeto JWT
      * @param version     versión JWT
@@ -210,9 +210,9 @@ public class AttachmentService {
      */
     private void record(User actor, Attachment attachment, String action) {
 
-        recorder.record(action,"ATTACHMENT",attachment.getId(),actor.getId(),attachment.getReportId(),
+        recorder.record(action, "ATTACHMENT", attachment.getId(), actor.getId(), attachment.getReportId(),
                 attachment.getReport().getIncident().getId(),
-                attachment.getDeletedAt() == null ? attachment.getCreatedAt() : attachment.getDeletedAt(),Map.of());
+                attachment.getDeletedAt() == null ? attachment.getCreatedAt() : attachment.getDeletedAt(), Map.of());
     }
 
     /**

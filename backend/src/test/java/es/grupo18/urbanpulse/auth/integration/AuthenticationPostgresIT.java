@@ -196,13 +196,13 @@ class AuthenticationPostgresIT {
             try {
                 assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
                 switch (mutation) {
-                case "password" -> jdbc.update(
-                        "update users set password_hash=?,token_version=token_version+1 where id=?",
-                        passwords.encode("replacement"), id);
-                case "active" -> jdbc.update("update users set active=false where id=?", id);
-                case "base" -> jdbc.update("delete from user_roles where user_id=?", id);
-                case "roles" -> jdbc.update("insert into user_roles values (?, 'OPERATOR')", id);
-                default -> throw new AssertionError(mutation);
+                    case "password" -> jdbc.update(
+                            "update users set password_hash=?,token_version=token_version+1 where id=?",
+                            passwords.encode("replacement"), id);
+                    case "active" -> jdbc.update("update users set active=false where id=?", id);
+                    case "base" -> jdbc.update("delete from user_roles where user_id=?", id);
+                    case "roles" -> jdbc.update("insert into user_roles values (?, 'OPERATOR')", id);
+                    default -> throw new AssertionError(mutation);
                 }
             } finally {
                 release.countDown();

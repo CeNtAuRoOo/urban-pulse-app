@@ -66,7 +66,8 @@ class AuthServiceTest {
     }
 
     private User account() {
-        User user = new User("Ciudadana", " Test@Example.org ", passwords.encode("password-123"), java.time.Instant.now());
+        User user = new User("Ciudadana", " Test@Example.org ", passwords.encode("password-123"),
+                java.time.Instant.now());
         ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
         Role citizen = mock(Role.class);
         when(citizen.getCode()).thenReturn(RoleCode.CITIZEN);
@@ -113,7 +114,8 @@ class AuthServiceTest {
         User current = account();
         String address = current.getEmail();
         var login = new LoginRequest(address, "password-123");
-        var credential = new UserRepository.Credential(current.getId(), current.getPasswordHash(), current.getTokenVersion());
+        var credential = new UserRepository.Credential(current.getId(), current.getPasswordHash(),
+                current.getTokenVersion());
         when(users.findCredentialByEmail(address)).thenReturn(Optional.of(credential));
         when(users.findByEmail(address)).thenReturn(Optional.of(current));
         var response = auth.login(login);
@@ -132,8 +134,8 @@ class AuthServiceTest {
     @Test
     void loginFailuresAreIndistinguishableAndUnverifiedUserCanLogin() {
         User user = account();
-        when(users.findCredentialByEmail("test@example.org")).thenReturn(Optional.of(
-                new UserRepository.Credential(user.getId(), user.getPasswordHash(), user.getTokenVersion())));
+        when(users.findCredentialByEmail("test@example.org")).thenReturn(Optional
+                .of(new UserRepository.Credential(user.getId(), user.getPasswordHash(), user.getTokenVersion())));
         when(users.findByEmail("test@example.org")).thenReturn(Optional.of(user));
         assertThat(auth.login(new LoginRequest(" TEST@EXAMPLE.ORG ", "password-123")).tokenType()).isEqualTo("Bearer");
         assertThatThrownBy(() -> auth.login(new LoginRequest("test@example.org", "bad")))

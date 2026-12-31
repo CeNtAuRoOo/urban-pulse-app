@@ -5,6 +5,7 @@ Usa PowerShell 7 desde la raíz. Para medir la API necesitas Node 24, Git, Docke
 | Comando | Alcance |
 | --- | --- |
 | `./scripts/k6.ps1` | `acceptance` por defecto. Smoke, series de lectura, llegadas y una escritura |
+| `./scripts/k6.ps1 -Suite acceptance -Observability` | Aceptación con Remote Write y paneles locales de la sesión |
 | `./scripts/k6.ps1 -Suite smoke` | Contrato y una escritura |
 | `./scripts/k6.ps1 -Scenario citizen,audit,map` | Solo las lecturas seleccionadas |
 | `./scripts/k6.ps1 -Suite explore` | Las cuatro series exploratorias. Se pueden elegir por separado con `load`, `stress`, `spike` o `soak` |
@@ -15,12 +16,29 @@ Usa `-Scenario` para elegir entre `citizen`, `operator`, `audit`, `map`, `proces
 
 ## Aislamiento y datos
 
-El [laboratorio](../tools/integration/lab.mjs) usa los perfiles `lab` y `seed` de [Compose](../compose.yaml). Reserva un nombre aleatorio `up-audit-check-…`, dos puertos libres en `127.0.0.1` y volúmenes propios de dominio, RabbitMQ y auditoría. El origen de los datos es [seed.sql](../backend/dev/database/seed.sql). Consulta las [referencias de prueba](fixtures/README.md).
+El [laboratorio](../tools/integration/lab.mjs) usa los perfiles `lab` y `seed` de [Compose](../compose.yaml). Reserva un nombre aleatorio `up-audit-check-…`, dos puertos de API libres en `127.0.0.1` y volúmenes propios de dominio, RabbitMQ y auditoría. El origen de los datos es [seed.sql](../backend/dev/database/seed.sql). Consulta las [referencias de prueba](fixtures/README.md).
 
-1. El lanzador descarta las variables de aplicación y de carga heredadas. Verifica motor local, configuración, contenedores, imágenes, red, montajes y los dos puertos efectivos. Coteja la base de cada servicio, las migraciones, el publicador, el consumidor y la delegación antes de usar cuentas o sembrar.
+1. El lanzador descarta las variables de aplicación y de carga heredadas. Verifica motor local, configuración, contenedores, imágenes, red, montajes y todos los puertos efectivos. Coteja la base de cada servicio, las migraciones, el publicador, el consumidor y la delegación antes de usar cuentas o sembrar.
 2. Ejecuta dos cargas sobre el mismo proyecto y exige que se conserve el marcador y el conjunto de hechos. Espera al vaciado de Outbox y [compara el contenido](../tools/integration/reconcile.mjs) por UUID entre los dos almacenes. Este tiempo de preparación queda fuera de las latencias.
 3. Revalida el laboratorio y la población de referencia en cada escenario. Contrasta los perfiles y el detalle del reporte derivado. Los JWT se proporcionan al proceso de k6 y se excluyen del resumen. No apuntes los escenarios directamente a instalaciones existentes.
 4. Al terminar o ante una excepción, el lanzador comprueba otra vez las etiquetas de propiedad antes de retirar sus contenedores, volúmenes, red e imágenes. Una interrupción del proceso por el sistema puede impedir esa limpieza. En ese caso revisa el nombre registrado, los identificadores y las etiquetas de cada recurso. Conserva cualquier recurso de propiedad dudosa.
+
+## Monitorización en directo
+
+```powershell
+./scripts/k6.ps1 -Suite acceptance -Observability
+./scripts/k6.ps1 -Scenario citizen,audit,map -Observability
+```
+
+Elige una orden. El modo habitual sigue funcionando sin infraestructura adicional. `-Observability` se admite en las baterías con laboratorio y las selecciones parciales. Las pruebas `offline` y `binary` no crean visores.
+
+1. El [control de sesión](../tools/integration/monitoring.mjs) añade dos puertos libres en loopback, imágenes fijadas por digest, configuración local de solo lectura y dos volúmenes del proyecto. Contrasta los montajes, la red, los destinos, el estado, la clave de recogida y las imágenes efectivas. No reutiliza las instancias de desarrollo.
+2. En la terminal busca las URL **Grafana** y **Prometheus** de la ejecución. Abre Grafana durante el ensayo con la cuenta de demostración de [compose.env](../scripts/env/compose.env). En **UrbanPulse** elige `k6 · Carga del cliente` y filtra por ensayo y operación. Las gráficas de duración muestran el mayor p50, p95 o p99 entre las series elegidas en cada ensayo. Para comparar percentiles de una misma operación, selecciónala y comprueba su número de muestras. Compara los mismos minutos en Servicios, Java, Outbox y Auditoría. El periodo de vaciado inicial puede ocupar varios minutos y forma parte de la preparación. Contexto y su ingesta se prueban en [integración](../docs/observability.md#arranque-reproducible).
+3. El receptor Remote Write se habilita solo en el Prometheus de este laboratorio. El lanzador fija `/api/v1/write` en el puerto verificado y activa `experimental-prometheus-rw` con envíos cada segundo. Los identificadores `run` proceden del plan. Cada sesión comienza con un almacén vacío. No añadas URL, UUID, consultas ni tokens como etiquetas. k6 2.4.0 advierte de la retirada de esta salida en la versión 3. Revisa la [compatibilidad](https://grafana.com/docs/k6/latest/results-output/real-time/prometheus-remote-write/) antes de cambiar las versiones admitidas.
+4. El [contraste de resultados](observability.mjs) espera muestras nuevas de los dos servidores antes y después del ensayo, sin extender sus iteraciones. Exige el número nominal de peticiones del JSON, los checks, ausencia de fallos inesperados y series de duración de las operaciones. Un smoke puede enviar una única muestra. Usa el acumulado cuando no haya dos puntos para una tasa. Ante discrepancias, revisa el log, los puertos y el resumen antes de interpretar el resultado.
+5. Tras comprobar la propiedad se retiran los dos visores y sus volúmenes con el resto del proyecto. No se ofrece una URL persistente. El registro `observation` de cada `*.summary.json` correcto conserva `remoteWriteRequests` y por servidor los instantes de recogida, número de peticiones públicas resueltas, media en ms, 5xx, peticiones internas, heap en bytes y variaciones por fase y resultado. Los contadores del servidor pueden incluir preparación del propio escenario. La comprobación de disponibilidad del laboratorio exige un 401 sin credenciales en `/api/v1/users/me`. Puede aparecer en la vista de rechazos antes de empezar el ensayo o al cambiar de escenario, con ruta `UNKNOWN` si responde el filtro de seguridad. No exijas igualdad entre el total del servidor y las muestras nominales del generador.
+
+[Indicadores exportados](../docs/observability.md#indicadores-de-k6) · [Comparación del cambio](../docs/testing.md#observabilidad-y-rendimiento). La línea base del 20 de diciembre corresponde a otra revisión anterior a la extracción de contexto. Se mantiene como evidencia histórica independiente.
 
 ## Qué se exige
 

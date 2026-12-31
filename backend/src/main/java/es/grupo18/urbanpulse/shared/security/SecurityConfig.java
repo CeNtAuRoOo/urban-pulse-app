@@ -5,9 +5,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 
-import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -46,13 +46,8 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.DefaultCorsProcessor;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
-import tools.jackson.core.StreamReadFeature;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.MapperFeature;
-import tools.jackson.databind.cfg.CoercionAction;
-import tools.jackson.databind.cfg.CoercionInputShape;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.type.LogicalType;
+
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
 
 import es.grupo18.urbanpulse.auth.security.AuthRateLimitFilter;
 import es.grupo18.urbanpulse.auth.security.EmailVerificationRateLimitFilter;
@@ -63,6 +58,14 @@ import es.grupo18.urbanpulse.shared.pagination.CursorCodec;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.ratelimit.RateLimitProperties;
 import es.grupo18.urbanpulse.shared.web.JsonBodyLimitFilter;
+
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.type.LogicalType;
 
 /**
  * Configura los componentes de seguridad de la aplicación. Incluye autenticación JWT, cifrado de contraseñas,
@@ -87,15 +90,16 @@ public class SecurityConfig {
      * Separa la clave de paginación del secreto usado para firmar los JWT.
      *
      * @param secret secreto de paginación independiente
-     * @param jwt credenciales de firma que no se deben reutilizar
-     * @param clock reloj de la aplicación
-     * @param json configuración JSON local
+     * @param jwt    credenciales de firma que no se deben reutilizar
+     * @param clock  reloj de la aplicación
+     * @param json   configuración JSON local
      * @return codificador de cursores del dominio
      */
     @Bean
     public CursorCodec cursors(@Value("${security.cursor.secret}") String secret, JwtProperties jwt, Clock clock,
             JsonMapper json) {
-        if (secret.equals(jwt.secret())) throw new IllegalArgumentException("La clave de cursores debe ser exclusiva.");
+        if (secret.equals(jwt.secret()))
+            throw new IllegalArgumentException("La clave de cursores debe ser exclusiva.");
         return new CursorCodec(secret, clock, json,
                 () -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Cursor o tamaño no válido."));
     }
@@ -265,7 +269,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Sondas sin detalles ni credenciales de servicio.
                         .requestMatchers(HttpMethod.GET, "/actuator/health/liveness", "/actuator/health/readiness")
-                        .permitAll()
+                        .permitAll().requestMatchers("/actuator/**").denyAll()
 
                         // Registro e inicio de sesión públicos
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()

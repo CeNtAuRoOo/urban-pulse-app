@@ -14,6 +14,17 @@ El [Compose habitual](compose.yaml) arranca Expo en http://localhost:8888, backe
 
 Detén el entorno con `./scripts/run.ps1 -Action stop`. **Cada arranque de desarrollo crea volúmenes nuevos** para el dominio, auditoría y RabbitMQ. El catálogo y las observaciones de contexto se conservan en su propio volumen. Consulta los [modos de ejecución, pruebas y generación de documentación](scripts/README.md).
 
+## Observabilidad local
+
+Los cuatro procesos emiten registros JSON a consola en INFO. Para ver tráfico, errores, JVM, Outbox, consumo de auditoría y estado del catálogo con datos sintéticos, deja libres los puertos de [integración](docs/development.md) y ejecuta
+
+```powershell
+./scripts/run.ps1 -Mode integration -Build -Seed -Observability
+./scripts/run.ps1 -Mode integration -Action logs -Service backend -NoFollow
+```
+
+Abre [Grafana](http://127.0.0.1:3000/d/up-overview) y comprueba los [destinos de Prometheus](http://127.0.0.1:9090/targets). La [guía de observabilidad](docs/observability.md) explica el acceso local, el modo `-LogLevel DEBUG` y los indicadores. Al terminar, ejecuta `./scripts/run.ps1 -Mode integration -Action stop`. Omite `-Observability` para arrancar sin visores. La [comparación de rendimiento](docs/testing.md#observabilidad-y-rendimiento) utiliza el laboratorio independiente de `./scripts/k6.ps1 -Suite acceptance -Observability`.
+
 ## Proyecto
 
 La [entrega de eventos](docs/architecture.md#entrega-de-eventos) conecta el backend con Audit Service mediante Outbox y RabbitMQ. Incluye autorización delegada, rol `AUDITOR`, historial por reporte y panel de consulta. Para probar la interfaz y las tres API con datos sintéticos, ejecuta `./scripts/run.ps1 -Mode integration -Seed -Web -Build` en un entorno libre. Este modo mantiene el almacenamiento de fotos inactivo. El modo `audit` usa un doble HTTP. Para reproducir las comprobaciones sin utilizar datos de desarrollo, sigue la [guía del backend](backend/README.md). [Pruebas integradas y resultados históricos](docs/testing.md#verificación-automática).
@@ -22,3 +33,7 @@ La [entrega de eventos](docs/architecture.md#entrega-de-eventos) conecta el back
 - [Pruebas](docs/testing.md) y [operación](docs/operations.md).
 - [Cobertura de RF01–RF26](docs/pending.md#trazabilidad-de-requisitos) y [pendientes](docs/pending.md).
 - [Contribución](CONTRIBUTING.md), [seguridad](SECURITY.md) e [historial de cambios](CHANGELOG.md).
+
+## Licencia
+
+El código propio se distribuye bajo la [licencia MIT](LICENSE). Las dependencias, imágenes y [datos de terceros](urban-context-service/README.md) conservan sus licencias y atribuciones.

@@ -225,7 +225,6 @@ class DuplicatePostgresIT {
         return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-
     @Test
     void sqlMatchesTheIndependentOracleAtCategoryTimeAndSupportBoundaries(
             @Autowired org.springframework.context.ApplicationContext context) {
@@ -244,8 +243,13 @@ class DuplicatePostgresIT {
             UUID target = incident(42, -7, when);
             UUID classification = n / 3 == 0 ? null : n / 3 == 1 ? category : other;
             jdbc.update("update incidents set category_id=? where id=?", classification, target);
-            int count = switch (n % 3) { case 0 -> 0; case 1 -> 10; default -> 11; };
-            for (int j = 0; j < count; j++) observation(target, owner, "REPORTED", 42, -7, when);
+            int count = switch (n % 3) {
+            case 0 -> 0;
+            case 1 -> 10;
+            default -> 11;
+            };
+            for (int j = 0; j < count; j++)
+                observation(target, owner, "REPORTED", 42, -7, when);
             expected.put(target, scorer.score(42, -7, NOW, category, 42, -7, when, classification, count));
         }
         var actual = candidates.find(report);

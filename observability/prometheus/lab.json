@@ -1,0 +1,4 @@
+[
+  {"targets": ["backend:8080"], "labels": {"service": "backend", "__metrics_path__": "/actuator/prometheus"}},
+  {"targets": ["audit-service-lab:8181"], "labels": {"service": "audit-service", "__metrics_path__": "/actuator/prometheus"}}
+]

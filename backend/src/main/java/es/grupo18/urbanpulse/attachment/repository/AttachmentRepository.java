@@ -40,6 +40,7 @@ public interface AttachmentRepository extends JpaRepository<Attachment, UUID> {
 
     /**
      * Busca incluso referencias retiradas para diagnosticar una confirmación incierta.
+     *
      * @param storageKey clave interna del intento
      * @return si la referencia es visible en esta lectura
      */

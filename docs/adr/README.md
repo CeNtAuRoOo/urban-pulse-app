@@ -34,3 +34,4 @@ Utiliza la [plantilla ADR](adr-template.md) y conserva la fecha y el estado orig
 | [018](ADR-018-catalogo-espacial.md)                          | Catálogo de activos, PostGIS y contrato de lectura                    | Aceptado. La ubicación del catálogo evoluciona en ADR-020                           |
 | [019](ADR-019-auditoria-integrada.md)                        | Propiedad del registro, entrega por Outbox y autorización delegada    | Aceptado e implementado. DD-009 conserva el estado de borrador                      |
 | [020](ADR-020-contexto-urbano-microservicio.md)               | Extracción de contexto urbano, ingesta, REST y PostGIS propio         | Implementado en la rama, pendiente de revisión                                    |
+| [021](ADR-021-observabilidad-local.md)                       | Registros JSON, indicadores de servicio, Prometheus, Grafana y k6     | Implementado localmente para revisión                                             |

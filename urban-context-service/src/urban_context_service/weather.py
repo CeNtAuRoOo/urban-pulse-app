@@ -6,6 +6,7 @@ from datetime import datetime
 from uuid import uuid4
 
 import httpx
+from prometheus_client import Counter
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -16,6 +17,7 @@ from .cursor import Window
 from .errors import Missing, Unavailable
 from .external import SourceError
 from .schemas import History
+from .telemetry import measure, recording
 
 STATE = """
     SELECT synced_at, synced_at > now()-make_interval(secs=>:ttl) AS fresh,
@@ -24,10 +26,32 @@ STATE = """
 """
 
 log = logging.getLogger(__name__)
+decisions = Counter(
+    "urbanpulse_weather_decisions", "Resultado del refresco o reutilización por TTL", ["outcome"]
+)
+responses = Counter(
+    "urbanpulse_weather_reads", "Origen de la lectura de observaciones", ["outcome"]
+)
+
+
+with recording():
+    for decision in (
+        "fresh",
+        "cooldown",
+        "circuit_open",
+        "lease_timeout",
+        "provider_failure",
+        "lease_lost",
+        "synced",
+        "recovered",
+    ):
+        decisions.labels(decision)
+    for result in ("local", "fallback", "unavailable"):
+        responses.labels(result)
 
 
 async def state(db: AsyncEngine, settings: ApiSettings, station: str):
-    rows = await query(db, STATE, id=station, ttl=settings.ttl_seconds)
+    rows = await query(db, STATE, operation="station_state", id=station, ttl=settings.ttl_seconds)
     if not rows:
         raise Missing
     return rows[0]
@@ -42,9 +66,16 @@ async def refresh(
     while True:
         current = await state(db, settings, station)
         if current["fresh"]:
+            with recording():
+                decisions.labels("fresh").inc()
             return False
         if current["waiting"]:
             if not current["lease"] or asyncio.get_running_loop().time() >= deadline:
+                reason = "circuit_open" if current["failures"] >= 3 else "cooldown"
+                if current["lease"]:
+                    reason = "lease_timeout"
+                with recording():
+                    decisions.labels(reason).inc()
                 return True
             await asyncio.sleep(0.1)
             continue
@@ -69,14 +100,14 @@ async def refresh(
 
     # No retenemos una conexión del pool ni una transacción durante la descarga.
     try:
-        readings = await aemet.fetch(client, settings, station)
+        with measure("aemet_fetch"):
+            readings = await aemet.fetch(client, settings, station)
     except SourceError as err:
-        log.warning("event=weather_failure station=%s reason=%s", station, err.code)
         # Tras tres fallos abre el circuito. Solo una nueva concesión prueba su recuperación.
         pause = settings.cooldown_seconds if current["failures"] >= 2 else 2
         pause = max(pause, min(err.retry_after, 86400))
         async with db.begin() as conn:
-            await conn.execute(
+            update = await conn.execute(
                 text("""
                 UPDATE urban_context.stations SET failures=failures+1,lease=NULL,
                     retry_at=clock_timestamp()+make_interval(secs=>:pause)
@@ -84,6 +115,20 @@ async def refresh(
             """),
                 {"id": station, "token": token, "pause": pause},
             )
+        # La concesión pudo cambiar durante la descarga. Solo el propietario fija la pausa.
+        lost = update.rowcount == 0
+        next_state = "circuit_open" if current["failures"] >= 2 else "cooldown"
+        with recording():
+            decisions.labels("lease_lost" if lost else "provider_failure").inc()
+        log.warning(
+            "Fallo al actualizar observaciones",
+            extra={
+                "event": "weather_failure",
+                "reason": err.code,
+                "pauseSeconds": None if lost else pause,
+                "outcome": "lease_lost" if lost else next_state,
+            },
+        )
         return True
 
     async with db.begin() as conn:
@@ -94,6 +139,8 @@ async def refresh(
         """),
             {"id": station, "token": token},
         ):
+            with recording():
+                decisions.labels("lease_lost").inc()
             return True
         if readings:
             await conn.execute(
@@ -112,7 +159,14 @@ async def refresh(
         """),
             {"id": station, "token": token},
         )
-    log.info("event=weather_sync station=%s received=%d", station, len(readings))
+    outcome = "recovered" if current["failures"] else "synced"
+    with recording():
+        decisions.labels(outcome).inc()
+    log.log(
+        logging.INFO if current["failures"] else logging.DEBUG,
+        "Observaciones sincronizadas",
+        extra={"event": "weather_sync", "count": len(readings), "outcome": outcome},
+    )
     return False
 
 
@@ -153,9 +207,14 @@ async def observations(
         WHERE """
         + " AND ".join(conditions)
         + " ORDER BY observed_at DESC,station_id DESC LIMIT :limit",
+        operation="observations",
         **params,
     )
     if fallback and not rows:
+        with recording():
+            responses.labels("unavailable").inc()
         raise Unavailable
+    with recording():
+        responses.labels("fallback" if fallback else "local").inc()
     page = window.page(rows, lambda row: [row["observedAt"].isoformat(), row["stationId"]])
     return {**page, "fallback": fallback, "syncedAt": synced}

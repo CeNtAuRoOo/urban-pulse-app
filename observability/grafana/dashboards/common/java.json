@@ -1,0 +1,521 @@
+{
+  "uid": "up-java",
+  "title": "Java · Solicitudes y recursos",
+  "description": "Desglose de rutas, fases internas y presión de recursos de cada JVM.",
+  "tags": [
+    "UrbanPulse"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "10s",
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "UrbanPulse",
+      "tags": [
+        "UrbanPulse"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "service",
+        "label": "Servicio",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "urbanpulse"
+        },
+        "definition": "label_values(up{job=\"urbanpulse\",service=~\"backend|audit-service\"}, service)",
+        "query": {
+          "query": "label_values(up{job=\"urbanpulse\",service=~\"backend|audit-service\"}, service)",
+          "refId": "variable"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "type": "query",
+        "name": "operation",
+        "label": "Fase",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "urbanpulse"
+        },
+        "definition": "label_values(urbanpulse_operation_seconds_count{service=~\"backend|audit-service\",service=~\"$service\"}, operation)",
+        "query": {
+          "query": "label_values(urbanpulse_operation_seconds_count{service=~\"backend|audit-service\",service=~\"$service\"}, operation)",
+          "refId": "variable"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Rutas con mayor tráfico",
+      "description": "Diez combinaciones de método y ruta con mayor frecuencia.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 24,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(10, sum by (service,method,uri) (rate(http_server_requests_seconds_count{service=~\"$service\",uri=~\"/api/v1/.*\"}[$__rate_interval])))",
+          "legendFormat": "{{service}} · {{method}} {{uri}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 1
+    },
+    {
+      "type": "timeseries",
+      "title": "Latencia HTTP · servidor",
+      "description": "Percentiles estimados sobre las solicitudes de las rutas públicas resueltas.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le, service) (rate(http_server_requests_seconds_bucket{service=~\"$service\",uri=~\"/api/v1/.*\"}[$__rate_interval])))",
+          "legendFormat": "p50 · {{service}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le, service) (rate(http_server_requests_seconds_bucket{service=~\"$service\",uri=~\"/api/v1/.*\"}[$__rate_interval])))",
+          "legendFormat": "p95 · {{service}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le, service) (rate(http_server_requests_seconds_bucket{service=~\"$service\",uri=~\"/api/v1/.*\"}[$__rate_interval])))",
+          "legendFormat": "p99 · {{service}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 2
+    },
+    {
+      "type": "timeseries",
+      "title": "Latencia interna · p95",
+      "description": "Selecciona una fase para separar la espera del transporte, la autorización o la consulta local.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, service,operation) (rate(urbanpulse_operation_seconds_bucket{service=~\"backend|audit-service\",service=~\"$service\",operation=~\"$operation\"}[$__rate_interval])))",
+          "legendFormat": "{{service}} · {{operation}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 3
+    },
+    {
+      "type": "timeseries",
+      "title": "Resultados de las fases internas",
+      "description": "Una petición puede incluir varias fases, entregas o consultas.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 24,
+        "h": 10,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service,operation,outcome) (rate(urbanpulse_operation_seconds_count{service=~\"backend|audit-service\",service=~\"$service\",operation=~\"$operation\"}[$__rate_interval]))",
+          "legendFormat": "{{operation}} · {{outcome}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Conexiones en uso y capacidad",
+      "description": "Conexiones prestadas y máximo configurado por pool HikariCP.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 26
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active{service=~\"$service\"}",
+          "legendFormat": "{{service}} · en uso",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "hikaricp_connections_max{service=~\"$service\"}",
+          "legendFormat": "{{service}} · límite",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 5
+    },
+    {
+      "type": "timeseries",
+      "title": "Hilos en espera de conexión",
+      "description": "Hilos en espera de una conexión en el instante de la muestra.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 26
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_pending{service=~\"$service\"}",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 6
+    },
+    {
+      "type": "timeseries",
+      "title": "Heap utilizado",
+      "description": "Memoria utilizada en las áreas de heap de cada JVM.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 34
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (jvm_memory_used_bytes{area=\"heap\",service=~\"$service\"})",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Pausas del recolector",
+      "description": "Fracción de tiempo en pausa, sumada por proceso.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 34
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (rate(jvm_gc_pause_seconds_sum{service=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 8
+    }
+  ]
+}

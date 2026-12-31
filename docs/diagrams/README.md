@@ -7,7 +7,7 @@ Cada vista tiene una fuente Mermaid `.mmd` independiente. Los enlaces abren el t
 | Vista | Qué permite identificar |
 | --- | --- |
 | [L1 · Contexto](c4-context.mmd) | Los seis roles, sus responsabilidades, correo, fotografías y proveedores de contexto. |
-| [L2 · Contenedores](c4-containers.mmd) | Los tres orígenes REST, la delegación de identidad, las bases independientes y la entrega mediante Outbox y RabbitMQ. |
+| [L2 · Contenedores](c4-containers.mmd) | Los tres orígenes REST, la delegación de identidad, las bases independientes y la entrega mediante Outbox y RabbitMQ, con recogida opcional por proceso. |
 | [C4 nivel 3 · Backend municipal](c4-backend.mmd) | Módulos de negocio, persistencia, Outbox y servicios externos. |
 | [C4 nivel 3 · Audit Service](c4-auditoria.mmd) | Separación entre ingesta y autorización de lecturas. |
 
@@ -41,6 +41,7 @@ Las vistas comparten entidades. Una tabla citada solo por su nombre o su clave s
 | --- | --- |
 | [Outbox · Reserva y reintentos](auditoria-outbox.mmd) | Reservas, confirmaciones, reintentos y vencimiento. |
 | [RabbitMQ · Enrutamiento y cuarentena](auditoria-rabbitmq.mmd) | Colas por versión, enrutamiento y DLQ. |
+| [Observabilidad local](sistema-observabilidad.mmd) | Recogida opcional en el entorno integrado y en el laboratorio de carga. Las redes, claves y series son independientes. [Indicadores y consultas](../observability.md). |
 | [Sondas de salud · Dependencias por operación](sistema-disponibilidad.mmd) | Dependencias que comprueba cada sonda. |
 | [Reporte ciudadano · Revisión y respuesta](sistema-reportes.mmd) | Validación, información adicional y rechazo. |
 | [Incidencia municipal · Asignación y cierre](sistema-incidencias.mmd) | Derivación, trabajo, resolución y reapertura. |

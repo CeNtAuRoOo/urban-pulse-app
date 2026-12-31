@@ -50,18 +50,18 @@ public class AuthService {
      * para gestionar usuarios y credenciales. Configura las transacciones de registro y genera un hash ficticio para
      * reducir diferencias temporales durante el inicio de sesión.
      *
-     * @param users                 repositorio de usuarios
-     * @param roles                 repositorio del catálogo de roles
-     * @param userRoles             repositorio de asignaciones de roles globales
-     * @param clock                 reloj de negocio para el alta y la verificación
-     * @param passwords             codificador y verificador de contraseñas BCrypt
-     * @param tokens                servicio de generación de tokens JWT
-     * @param manager               gestor de transacciones de la aplicación
-     * @param verification          servicio de verificación del correo electrónico
+     * @param users        repositorio de usuarios
+     * @param roles        repositorio del catálogo de roles
+     * @param userRoles    repositorio de asignaciones de roles globales
+     * @param clock        reloj de negocio para el alta y la verificación
+     * @param passwords    codificador y verificador de contraseñas BCrypt
+     * @param tokens       servicio de generación de tokens JWT
+     * @param manager      gestor de transacciones de la aplicación
+     * @param verification servicio de verificación del correo electrónico
      */
-    public AuthService(UserRepository users, RoleRepository roles, UserRoleRepository userRoles,
-            Clock clock, PasswordEncoder passwords, JwtTokenService tokens,
-            PlatformTransactionManager manager, EmailVerificationService verification) {
+    public AuthService(UserRepository users, RoleRepository roles, UserRoleRepository userRoles, Clock clock,
+            PasswordEncoder passwords, JwtTokenService tokens, PlatformTransactionManager manager,
+            EmailVerificationService verification) {
 
         this.users = users;
         this.roles = roles;
@@ -88,7 +88,8 @@ public class AuthService {
 
         try {
             User user = transactions.execute(status -> {
-                User created = users.saveAndFlush(new User(request.displayName(), request.email(), hash, clock.instant()));
+                User created = users
+                        .saveAndFlush(new User(request.displayName(), request.email(), hash, clock.instant()));
                 Role citizen = roles.findById(RoleCode.CITIZEN).orElseThrow();
                 userRoles.saveAndFlush(new UserRole(created, citizen));
                 verification.createForRegistration(created);
@@ -107,8 +108,8 @@ public class AuthService {
     }
 
     /**
-     * Compara la contraseña fuera de la transacción. Después obtiene en una sola lectura la identidad,
-     * la credencial y los roles actuales para no emitir una sesión con información sustituida.
+     * Compara la contraseña fuera de la transacción. Después obtiene en una sola lectura la identidad, la credencial y
+     * los roles actuales para no emitir una sesión con información sustituida.
      *
      * @param request credenciales de inicio de sesión
      * @return token e identidad de sesión, limitada si el correo está pendiente de verificación

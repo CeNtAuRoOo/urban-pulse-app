@@ -8,6 +8,8 @@ import java.util.function.Supplier;
 
 import jakarta.persistence.EntityNotFoundException;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,8 +28,6 @@ import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.error.UniqueViolation;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
-
-import lombok.RequiredArgsConstructor;
 
 /**
  * Alta de permisos departamentales. Cada incorporación crea un episodio nuevo y conserva el historial y delega en
@@ -64,7 +64,7 @@ public class DepartmentMembershipService {
      * cuentas activas verificadas. Tras adquirir el bloqueo de organización, bloquea el usuario y después el
      * departamento, igual que el canje de Invitaciones; ambos comparten el índice único parcial.
      *
-     * @param actor responsable explícito del alta interna, null para una operación del sistema
+     * @param actor        responsable explícito del alta interna, null para una operación del sistema
      * @param userId       identificador del usuario que se adscribe
      * @param departmentId identificador del departamento de destino
      * @param roleCode     código del rol departamental que se asigna
@@ -107,13 +107,13 @@ public class DepartmentMembershipService {
     }
 
     /**
-     * Calcula una incorporación posterior al alta de los padres y a la última baja del mismo permiso.
-     * El canje debe volver a contrastar este instante con el vencimiento antes de llamar a {@link #open}.
+     * Calcula una incorporación posterior al alta de los padres y a la última baja del mismo permiso. El canje debe
+     * volver a contrastar este instante con el vencimiento antes de llamar a {@link #open}.
      *
-     * @param user cuenta bloqueada
+     * @param user       cuenta bloqueada
      * @param department departamento bloqueado
-     * @param role permiso departamental
-     * @param observed lectura del reloj después de obtener los bloqueos
+     * @param role       permiso departamental
+     * @param observed   lectura del reloj después de obtener los bloqueos
      * @return fecha efectiva a microsegundos
      */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -124,15 +124,15 @@ public class DepartmentMembershipService {
     }
 
     /**
-     * Crea un episodio nuevo, sin reabrir adscripciones anteriores. El llamador mantiene los bloqueos
-     * de organización, cuenta y departamento hasta confirmar también los demás hechos de la operación.
+     * Crea un episodio nuevo, sin reabrir adscripciones anteriores. El llamador mantiene los bloqueos de organización,
+     * cuenta y departamento hasta confirmar también los demás hechos de la operación.
      *
-     * @param actor responsable del alta, null solo para el sistema
-     * @param user cuenta habilitada y verificada
+     * @param actor      responsable del alta, null solo para el sistema
+     * @param user       cuenta habilitada y verificada
      * @param department unidad activa
-     * @param role permiso departamental
-     * @param joinedAt instante calculado por {@link #openingTime} y admitido por el llamador
-     * @param duplicate error de dominio específico de alta o canje
+     * @param role       permiso departamental
+     * @param joinedAt   instante calculado por {@link #openingTime} y admitido por el llamador
+     * @param duplicate  error de dominio específico de alta o canje
      * @return episodio insertado y registrado en la misma transacción
      * @throws ApiException si el permiso ya está abierto
      */
@@ -149,12 +149,13 @@ public class DepartmentMembershipService {
         try {
             saved = memberships.saveAndFlush(new DepartmentMembership(user, department, role, joinedAt));
         } catch (DataIntegrityViolationException exception) {
-            if (UniqueViolation.matches(exception, "department_memberships_active_unique")) throw duplicate.get();
+            if (UniqueViolation.matches(exception, "department_memberships_active_unique"))
+                throw duplicate.get();
             throw exception;
         }
-        recorder.record("DEPARTMENT_MEMBERSHIP_STARTED", "DEPARTMENT_MEMBERSHIP", saved.getId(),
-                actor, null, null, joinedAt, Map.of("role", roleCode.name(),
-                        "userId", userId.toString(), "departmentId", departmentId.toString()));
+        recorder.record("DEPARTMENT_MEMBERSHIP_STARTED", "DEPARTMENT_MEMBERSHIP", saved.getId(), actor, null, null,
+                joinedAt,
+                Map.of("role", roleCode.name(), "userId", userId.toString(), "departmentId", departmentId.toString()));
         return saved;
     }
 

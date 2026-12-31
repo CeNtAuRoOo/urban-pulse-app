@@ -30,9 +30,8 @@ class EmailVerificationCodeServiceTest {
     }
 
     private JwtProperties jwt() throws Exception {
-        return new JwtProperties("tests",
-                PropertiesLoaderUtils.loadAllProperties("application-test.properties").getProperty("security.jwt.secret"),
-                7200, List.of("http://localhost"));
+        return new JwtProperties("tests", PropertiesLoaderUtils.loadAllProperties("application-test.properties")
+                .getProperty("security.jwt.secret"), 7200, List.of("http://localhost"));
     }
 
     @Test

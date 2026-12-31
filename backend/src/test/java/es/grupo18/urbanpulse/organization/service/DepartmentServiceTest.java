@@ -1,12 +1,5 @@
 package es.grupo18.urbanpulse.organization.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -14,13 +7,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 
 import es.grupo18.urbanpulse.identity.model.RoleCode;
 import es.grupo18.urbanpulse.identity.model.User;
@@ -31,6 +25,13 @@ import es.grupo18.urbanpulse.organization.dto.PatchDepartmentRequest;
 import es.grupo18.urbanpulse.organization.model.CatalogFields;
 import es.grupo18.urbanpulse.organization.model.Department;
 import es.grupo18.urbanpulse.organization.repository.DepartmentRepository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class DepartmentServiceTest {
@@ -53,11 +54,13 @@ class DepartmentServiceTest {
     void rejectsDuplicateNameAndMissingPatch() {
         authorize();
         when(departmentRepository.existsByNameIgnoreCase("Unidad")).thenReturn(true);
-        assertThatThrownBy(() -> departmentService.create(actor, 0, new CreateDepartmentRequest("Unidad", "UNIT", null, true)))
-                .isInstanceOf(DuplicateDepartmentException.class);
+        assertThatThrownBy(
+                () -> departmentService.create(actor, 0, new CreateDepartmentRequest("Unidad", "UNIT", null, true)))
+                        .isInstanceOf(DuplicateDepartmentException.class);
         UUID id = UUID.randomUUID();
-        assertThatThrownBy(() -> departmentService.patch(actor, 0, id, new PatchDepartmentRequest(null, null, null, false)))
-                .isInstanceOf(DepartmentNotFoundException.class);
+        assertThatThrownBy(
+                () -> departmentService.patch(actor, 0, id, new PatchDepartmentRequest(null, null, null, false)))
+                        .isInstanceOf(DepartmentNotFoundException.class);
         verify(departmentRepository, never()).saveAndFlush(any());
     }
 
@@ -69,7 +72,8 @@ class DepartmentServiceTest {
                 new java.sql.SQLException("private SQL", "23505"), "uk_departments_code_normalized");
         when(departmentRepository.saveAndFlush(any()))
                 .thenThrow(new org.springframework.dao.DataIntegrityViolationException("private", unique));
-        assertThatThrownBy(() -> departmentService.create(actor, 0, request)).isInstanceOf(DuplicateDepartmentException.class);
+        assertThatThrownBy(() -> departmentService.create(actor, 0, request))
+                .isInstanceOf(DuplicateDepartmentException.class);
         var other = new org.springframework.dao.DataIntegrityViolationException("other");
         org.mockito.Mockito.doThrow(other).when(departmentRepository).saveAndFlush(any());
         assertThatThrownBy(() -> departmentService.create(actor, 0, request)).isSameAs(other);
@@ -80,17 +84,17 @@ class DepartmentServiceTest {
         authorize();
         String symbol = "\uD83D\uDE00";
         for (String name : java.util.List.of(symbol, symbol.repeat(121))) {
-            assertThatThrownBy(() -> departmentService.create(actor, 0, new CreateDepartmentRequest(name, "OK", null, true)))
-                    .isInstanceOf(InvalidDepartmentException.class);
-            assertThatThrownBy(() -> new CatalogFields(name, "OK", null))
-                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(
+                    () -> departmentService.create(actor, 0, new CreateDepartmentRequest(name, "OK", null, true)))
+                            .isInstanceOf(InvalidDepartmentException.class);
+            assertThatThrownBy(() -> new CatalogFields(name, "OK", null)).isInstanceOf(IllegalArgumentException.class);
         }
         assertThatThrownBy(() -> new CatalogFields("Unicode", "OK", symbol.repeat(501)))
                 .isInstanceOf(IllegalArgumentException.class);
         when(departmentRepository.saveAndFlush(any(Department.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
-        var created = departmentService
-                .create(actor, 0, new CreateDepartmentRequest(symbol.repeat(120), "OK", symbol.repeat(500), true));
+        var created = departmentService.create(actor, 0,
+                new CreateDepartmentRequest(symbol.repeat(120), "OK", symbol.repeat(500), true));
         assertThat(created.name()).isEqualTo(symbol.repeat(120));
         assertThat(created.description()).isEqualTo(symbol.repeat(500));
     }
@@ -130,8 +134,8 @@ class DepartmentServiceTest {
         when(departmentRepository.saveAndFlush(any(Department.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        DepartmentResponse result = departmentService
-                .create(actor, 0, new CreateDepartmentRequest("  Mantenimiento Urbano  ", " mant ", "Descripción", null));
+        DepartmentResponse result = departmentService.create(actor, 0,
+                new CreateDepartmentRequest("  Mantenimiento Urbano  ", " mant ", "Descripción", null));
 
         assertThat(result.name()).isEqualTo("Mantenimiento Urbano");
         assertThat(result.code()).isEqualTo("MANT");
@@ -145,8 +149,9 @@ class DepartmentServiceTest {
         when(departmentRepository.existsByNameIgnoreCase("Limpieza")).thenReturn(false);
         when(departmentRepository.existsByCodeIgnoreCase("LIMP")).thenReturn(true);
 
-        assertThatThrownBy(() -> departmentService.create(actor, 0, new CreateDepartmentRequest("Limpieza", "limp", null, true)))
-                .isInstanceOf(DuplicateDepartmentException.class).hasMessageContaining("código");
+        assertThatThrownBy(
+                () -> departmentService.create(actor, 0, new CreateDepartmentRequest("Limpieza", "limp", null, true)))
+                        .isInstanceOf(DuplicateDepartmentException.class).hasMessageContaining("código");
 
         verify(departmentRepository, never()).saveAndFlush(any(Department.class));
     }

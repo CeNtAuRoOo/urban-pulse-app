@@ -16,16 +16,20 @@ import java.util.zip.CRC32;
 
 import javax.imageio.ImageIO;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
 import es.grupo18.urbanpulse.attachment.model.ContentType;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ImageSanitizerTest {
-    private final ImageSanitizer sanitizer = new ImageSanitizer();
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private final OperationMetrics metrics = new OperationMetrics(registry);
+    private final ImageSanitizer sanitizer = new ImageSanitizer(metrics);
 
     @Test
     void jpegDecodesAndRemovesRealExifGpsIfd() throws Exception {
@@ -51,6 +55,8 @@ class ImageSanitizerTest {
         assertThat(ImageIO.read(new ByteArrayInputStream(source))).isNotNull();
         assertThat(new String(source, StandardCharsets.ISO_8859_1)).contains("Exif");
         byte[] clean = sanitizer.sanitize(source, ContentType.IMAGE_JPEG);
+        assertThat(registry.get("urbanpulse.operation").tag("operation", "image_sanitize")
+                .tag("outcome", "success").timer().count()).isOne();
         assertThat(new String(clean, StandardCharsets.ISO_8859_1)).doesNotContain("Exif");
         var decoded = ImageIO.read(new ByteArrayInputStream(clean));
         assertThat(decoded.getWidth()).isEqualTo(12);
@@ -82,6 +88,8 @@ class ImageSanitizerTest {
             assertStatus(() -> sanitizer.detectContentType(data), 422);
         assertStatus(() -> sanitizer.sanitize(new byte[] { (byte) 255, (byte) 216, (byte) 255, (byte) 217 },
                 ContentType.IMAGE_JPEG), 422);
+        assertThat(registry.get("urbanpulse.operation").tag("operation", "image_sanitize")
+                .tag("outcome", "failure").timer().count()).isOne();
         for (String format : List.of("jpeg", "png")) {
             byte[] data = image(format, 12, 9);
             ContentType type = sanitizer.detectContentType(data);

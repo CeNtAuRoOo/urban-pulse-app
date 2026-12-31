@@ -19,6 +19,7 @@ public interface DepartmentReferralRepository extends JpaRepository<DepartmentRe
     interface DepartmentLabel {
         /** {@return clave de destino compartida por todas sus derivaciones} */
         UUID getId();
+
         /** {@return nombre actual que se puede comunicar en el historial} */
         String getName();
     }
@@ -27,22 +28,22 @@ public interface DepartmentReferralRepository extends JpaRepository<DepartmentRe
      * Obtiene una fila por destino. La fila 1001 solo sirve para rechazar el contexto completo.
      *
      * @param incident expediente del reporte autorizado
-     * @param since instante de asociación incluido en la consulta
+     * @param since    instante de asociación incluido en la consulta
      * @return identificador y nombre actual de cada destino en orden de UUID
      */
     @org.springframework.data.jpa.repository.Query(value = """
-        select distinct d.id,d.name from department_referrals r join departments d on d.id=r.to_department_id
-        where r.incident_id=:incident and r.referred_at>=:since order by d.id limit 1001
-        """, nativeQuery = true)
+            select distinct d.id,d.name from department_referrals r join departments d on d.id=r.to_department_id
+            where r.incident_id=:incident and r.referred_at>=:since order by d.id limit 1001
+            """, nativeQuery = true)
     java.util.List<DepartmentLabel> visibleLabels(UUID incident, java.time.Instant since);
 
     /**
      * Recupera derivaciones del expediente en orden cronológico inverso.
      *
      * @param parent identificador del recurso ya autorizado
-     * @param at última fecha entregada o null al inicio
-     * @param id identificador de desempate
-     * @param limit tamaño solicitado más uno
+     * @param at     última fecha entregada o null al inicio
+     * @param id     identificador de desempate
+     * @param limit  tamaño solicitado más uno
      * @return hechos en orden descendente con sus relaciones de lectura
      */
     @EntityGraph(attributePaths = { "fromDepartment", "toDepartment", "referredBy" })

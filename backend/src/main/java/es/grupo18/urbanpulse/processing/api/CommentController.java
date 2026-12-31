@@ -1,8 +1,5 @@
 package es.grupo18.urbanpulse.processing.api;
 
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
-
 import java.net.URI;
 import java.util.UUID;
 
@@ -26,6 +23,9 @@ import es.grupo18.urbanpulse.processing.service.CommentService.Notice;
 import es.grupo18.urbanpulse.processing.service.WorkService.Scope;
 import es.grupo18.urbanpulse.shared.pagination.CursorPage;
 
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
+
 /** Colección municipal y proyección institucional del reporte. */
 @RestController
 @RequestMapping("/api/v1")
@@ -45,8 +45,7 @@ public class CommentController {
      * @param draft texto y visibilidad solicitados
      * @return comentario creado
      */
-    @PostMapping(value = "/incidents/{id}/comments", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/incidents/{id}/comments", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<Comment> post(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
             @RequestBody Draft draft) {
         var result = comments.post(new Scope(subject(jwt), version(jwt), id), draft);
@@ -73,7 +72,7 @@ public class CommentController {
      *
      * @param jwt      identidad autenticada
      * @param id       identificador del recurso solicitado
-     * @param cursor continuación opaca de la colección
+     * @param cursor   continuación opaca de la colección
      * @param pageSize máximo de filas por página
      * @return colección autorizada
      */
@@ -88,7 +87,7 @@ public class CommentController {
      *
      * @param jwt      identidad autenticada
      * @param id       identificador del recurso solicitado
-     * @param cursor continuación opaca de la colección
+     * @param cursor   continuación opaca de la colección
      * @param pageSize máximo de filas por página
      * @return comunicaciones del reporte
      */

@@ -12,23 +12,32 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import es.grupo18.urbanpulse.audit.exception.ApiException;
 import es.grupo18.urbanpulse.audit.exception.ProblemHandler;
 
-/** Primera lectura combinada de identidad/contexto en la cadena, no en cada controlador. */
+/**
+ * Primera lectura combinada de identidad/contexto en la cadena, no en cada
+ * controlador.
+ */
 public class DelegatedAuthenticationFilter extends OncePerRequestFilter {
     private final BackendIdentityClient backend;
     private final ProblemHandler problems;
+
     /**
      * Comprueba la credencial contra el dominio antes de entrar al controlador.
      *
-     * @param backend único servicio al que se puede remitir la credencial
+     * @param backend  único servicio al que se puede remitir la credencial
      * @param problems emisor de errores saneados de autorización
      */
     public DelegatedAuthenticationFilter(BackendIdentityClient backend, ProblemHandler problems) {
-        this.backend = backend; this.problems = problems;
+        this.backend = backend;
+        this.problems = problems;
     }
-    @Override protected boolean shouldNotFilter(HttpServletRequest request) {
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
         return !request.getRequestURI().startsWith("/api/v1/") || request.getMethod().equals("OPTIONS");
     }
-    @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         try {
             var headers = Collections.list(request.getHeaders("Authorization"));
@@ -40,14 +49,22 @@ public class DelegatedAuthenticationFilter extends OncePerRequestFilter {
             String path = request.getRequestURI();
             if (path.matches("/api/v1/reports/[^/]+/history")) {
                 String raw = path.substring("/api/v1/reports/".length(), path.length() - "/history".length());
-                try { report = UUID.fromString(raw); if (!report.toString().equalsIgnoreCase(raw)) throw ApiException.badRequest(); }
-                catch (IllegalArgumentException ex) { throw ApiException.badRequest(); }
+                try {
+                    report = UUID.fromString(raw);
+                    if (!report.toString().equalsIgnoreCase(raw))
+                        throw ApiException.badRequest();
+                } catch (IllegalArgumentException ex) {
+                    throw ApiException.badRequest();
+                }
             }
             var context = SecurityContextHolder.createEmptyContext();
             context.setAuthentication(new DelegatedAuthentication(token, backend.authorize(token, report)));
             SecurityContextHolder.setContext(context);
             chain.doFilter(request, response);
-        } catch (ApiException ex) { problems.write(request, response, ex.status(), ex.code(), ex.getMessage()); }
-        finally { SecurityContextHolder.clearContext(); }
+        } catch (ApiException ex) {
+            problems.write(request, response, ex.status(), ex.code(), ex.getMessage());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 }

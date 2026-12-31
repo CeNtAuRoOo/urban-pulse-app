@@ -2,6 +2,8 @@ package es.grupo18.urbanpulse.incidents.api;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -21,8 +23,6 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
 
-import lombok.RequiredArgsConstructor;
-
 /** Consulta de expedientes operativos y bandejas global y departamental. */
 @RestController
 @RequestMapping("/api/v1/incidents")
@@ -36,12 +36,12 @@ public class IncidentController {
      * Consulta administrativa con filtros inclusivos, sin aceptar filtros futuros.
      *
      * @throws ApiException 400 por paginación/filtros inválidos o 403 sin rol global
-     * @param jwt          identidad validada con rol global
-     * @param page         primera página 1
-     * @param pageSize     tamaño por defecto 20
-     * @param filters selección común de fechas, prioridad, estado, orden, categoría y departamento
-     * @param unassigned sin departamento si es true o con departamento si es false
-     * @param reviewComplete exige revisión completa si es true
+     * @param jwt             identidad validada con rol global
+     * @param page            primera página 1
+     * @param pageSize        tamaño por defecto 20
+     * @param filters         selección común de fechas, prioridad, estado, orden, categoría y departamento
+     * @param unassigned      sin departamento si es true o con departamento si es false
+     * @param reviewComplete  exige revisión completa si es true
      * @param readyForRouting exige preparación para derivar si es true
      * @return página administrativa sin caché
      */
@@ -49,8 +49,8 @@ public class IncidentController {
     @PreAuthorize("hasAuthority('EMAIL_VERIFIED') and hasAnyRole('OPERATOR','ADMIN')")
     public ResponseEntity<OffsetPage<IncidentDTO>> list(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
-            @ModelAttribute IncidentDirectory.Filters filters,
-            @RequestParam(required = false) Boolean unassigned, @RequestParam(required = false) Boolean reviewComplete,
+            @ModelAttribute IncidentDirectory.Filters filters, @RequestParam(required = false) Boolean unassigned,
+            @RequestParam(required = false) Boolean reviewComplete,
             @RequestParam(required = false) Boolean readyForRouting) {
         return ok(service.directory(subject(jwt), version(jwt), page, pageSize,
                 IncidentDirectory.global(filters, unassigned, reviewComplete, readyForRouting)));
@@ -59,17 +59,18 @@ public class IncidentController {
     /**
      * Bandeja exclusiva de departamentos actualmente coordinados.
      *
-     * @param jwt          credencial de la cuenta verificada
-     * @param page         página desde uno
-     * @param pageSize     tamaño de página
-     * @param filters selección dentro del ámbito del coordinador
+     * @param jwt      credencial de la cuenta verificada
+     * @param page     página desde uno
+     * @param pageSize tamaño de página
+     * @param filters  selección dentro del ámbito del coordinador
      * @return expedientes y totales dentro de la coordinación vigente
      */
     @GetMapping(value = "/departmental", produces = "application/json;charset=UTF-8")
     public ResponseEntity<OffsetPage<IncidentDTO>> departmental(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
             @ModelAttribute IncidentDirectory.Filters filters) {
-        return ok(service.directory(subject(jwt), version(jwt), page, pageSize, IncidentDirectory.coordinated(filters)));
+        return ok(
+                service.directory(subject(jwt), version(jwt), page, pageSize, IncidentDirectory.coordinated(filters)));
     }
 
     /**

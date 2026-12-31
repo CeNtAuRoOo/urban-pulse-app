@@ -1,0 +1,523 @@
+{
+  "uid": "up-overview",
+  "title": "Servicios · Estado y tráfico",
+  "description": "Disponibilidad de la recogida y actividad pública. El programador participa solo en los paneles de proceso.",
+  "tags": [
+    "UrbanPulse"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "10s",
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "UrbanPulse",
+      "tags": [
+        "UrbanPulse"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "service",
+        "label": "Proceso",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "urbanpulse"
+        },
+        "definition": "label_values(up{job=\"urbanpulse\"}, service)",
+        "query": {
+          "query": "label_values(up{job=\"urbanpulse\"}, service)",
+          "refId": "variable"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Última recogida de Prometheus",
+      "description": "Indica si Prometheus pudo recoger las métricas. Para comprobar la disponibilidad funcional consulta las sondas de salud.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 24,
+        "h": 4,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Error",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "OK",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "backend"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Dominio"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "audit-service"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Auditoría"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "urban-context-service"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Contexto"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "context-ingest"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Ingesta"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "vertical",
+        "wideLayout": false,
+        "justifyMode": "center",
+        "text": {
+          "titleSize": 14,
+          "valueSize": 19
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"urbanpulse\",service=~\"$service\"}",
+          "legendFormat": "{{service}}",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "id": 1
+    },
+    {
+      "type": "timeseries",
+      "title": "Peticiones públicas por segundo",
+      "description": "Solo plantillas /api/v1/. No incluye peticiones rechazadas antes de resolver la ruta.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (rate({__name__=~\"(urbanpulse_)?http_server_requests_seconds_count\",job=\"urbanpulse\",service=~\"$service\",uri=~\"/api/v1/.*\"}[$__rate_interval]))",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 2
+    },
+    {
+      "type": "timeseries",
+      "title": "Respuestas 5xx sobre tráfico público",
+      "description": "Fracción estimada con tasas. Requiere tráfico público. Una serie 5xx con una sola muestra deja un hueco. Revisa los contadores para localizar el primer error.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum by (service) (rate({__name__=~\"(urbanpulse_)?http_server_requests_seconds_count\",job=\"urbanpulse\",service=~\"$service\",uri=~\"/api/v1/.*\",status=~\"5..\"}[$__rate_interval])) or 0 * sum by (service) (rate({__name__=~\"(urbanpulse_)?http_server_requests_seconds_count\",job=\"urbanpulse\",service=~\"$service\",uri=~\"/api/v1/.*\"}[$__rate_interval]))) / (sum by (service) (rate({__name__=~\"(urbanpulse_)?http_server_requests_seconds_count\",job=\"urbanpulse\",service=~\"$service\",uri=~\"/api/v1/.*\"}[$__rate_interval])) > 0) unless on (service) (count_over_time({__name__=~\"(urbanpulse_)?http_server_requests_seconds_count\",job=\"urbanpulse\",service=~\"$service\",uri=~\"/api/v1/.*\",status=~\"5..\"}[$__rate_interval]) == 1)",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 3
+    },
+    {
+      "type": "timeseries",
+      "title": "Latencia pública · p95",
+      "description": "Estimación del histograma de servidor desde la entrada hasta la respuesta.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 12,
+        "x": 0,
+        "y": 12
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, service) (rate({__name__=~\"(urbanpulse_)?http_server_requests_seconds_bucket\",job=\"urbanpulse\",service=~\"$service\",uri=~\"/api/v1/.*\"}[$__rate_interval])))",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Errores y rechazos · todas las rutas",
+      "description": "Incluye rechazos de seguridad antes del controlador. Solo aparecen estados observados.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 12,
+        "x": 12,
+        "y": 12
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service,status) (rate({__name__=~\"(urbanpulse_)?http_server_requests_seconds_count\",job=\"urbanpulse\",service=~\"$service\",status=~\"[45]..\"}[$__rate_interval]))",
+          "legendFormat": "{{service}} · {{status}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 5
+    },
+    {
+      "type": "timeseries",
+      "title": "Memoria · JVM o residente de Python",
+      "description": "Java suma heap y áreas ajenas al heap. Python informa del conjunto residente. Estas medidas de proceso no equivalen a la memoria del contenedor.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (jvm_memory_used_bytes{service=~\"$service\"})",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "process_resident_memory_bytes{service=~\"$service\"}",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 6
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU por proceso",
+      "description": "Segundos de CPU consumidos por segundo transcurrido. La JVM informa en nanosegundos y el cliente de Python en segundos.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cores",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(process_cpu_time_ns_total{service=~\"$service\"}[$__rate_interval]) / 1e9",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "rate(process_cpu_seconds_total{service=~\"$service\"}[$__rate_interval])",
+          "legendFormat": "{{service}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 7
+    }
+  ]
+}

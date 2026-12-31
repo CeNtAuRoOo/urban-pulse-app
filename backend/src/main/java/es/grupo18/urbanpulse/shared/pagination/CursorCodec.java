@@ -20,9 +20,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Continuaciones locales con AES-GCM. La consulta y el sujeto autorizado son datos asociados,
- * nunca se incluyen en el token. Cambiar de clave invalida los cursores pendientes.
- * Cada servicio conserva la responsabilidad de autorizar la lectura antes de abrir el cursor.
+ * Continuaciones locales con AES-GCM. La consulta y el sujeto autorizado son datos asociados, nunca se incluyen en el
+ * token. Cambiar de clave invalida los cursores pendientes. Cada servicio conserva la responsabilidad de autorizar la
+ * lectura antes de abrir el cursor.
  */
 public final class CursorCodec {
     private static final String VERSION = "1.";
@@ -39,9 +39,9 @@ public final class CursorCodec {
     /**
      * Configura la protección del cursor y el rechazo uniforme de continuaciones inválidas.
      *
-     * @param secret clave exclusiva de 32 bytes aleatorios en Base64
-     * @param clock reloj usado para emitir y verificar el vencimiento
-     * @param json codificación interna de posiciones y ámbito
+     * @param secret  clave exclusiva de 32 bytes aleatorios en Base64
+     * @param clock   reloj usado para emitir y verificar el vencimiento
+     * @param json    codificación interna de posiciones y ámbito
      * @param invalid error uniforme de parámetros del servicio
      * @throws IllegalArgumentException si la clave no es válida
      */
@@ -51,7 +51,8 @@ public final class CursorCodec {
         this.invalid = invalid;
         try {
             byte[] raw = Base64.getDecoder().decode(secret);
-            if (raw.length != 32) throw new IllegalArgumentException();
+            if (raw.length != 32)
+                throw new IllegalArgumentException();
             key = new SecretKeySpec(raw, "AES");
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("La clave de cursores debe contener 32 bytes aleatorios en Base64.");
@@ -61,9 +62,9 @@ public final class CursorCodec {
     /**
      * Vincula la continuación temporal a esta consulta ya autorizada.
      *
-     * @param cursor continuación recibida o null para empezar
-     * @param size número de filas solicitado, de 1 a 100
-     * @param order recurso, ámbito y orden estable de ambas claves
+     * @param cursor  continuación recibida o null para empezar
+     * @param size    número de filas solicitado, de 1 a 100
+     * @param order   recurso, ámbito y orden estable de ambas claves
      * @param subject cuenta autenticada
      * @param filters padre, filtros normalizados y revisión de asociación si procede
      * @return posición temporal con desempate UUID, verificada antes de consultar
@@ -82,7 +83,8 @@ public final class CursorCodec {
         private final Position after;
 
         private Window(String cursor, int size, String order, UUID subject, Object[] filters) {
-            if (size < 1 || size > 100) throw invalid.get();
+            if (size < 1 || size > 100)
+                throw invalid.get();
             this.size = size;
             binding = json.writeValueAsBytes(new Object[] { VERSION, order, subject, size, filters });
             after = cursor == null ? null : decode(cursor, binding);
@@ -111,13 +113,14 @@ public final class CursorCodec {
          *
          * @param rows resultado ya filtrado, ordenado y limitado en base de datos
          * @param time fecha de ordenación de cada fila
-         * @param id desempate único
-         * @param <T> tipo de fila
+         * @param id   desempate único
+         * @param <T>  tipo de fila
          * @return filas visibles y continuación desde la última entregada, incluso si luego se elimina
          */
         public <T> CursorPage<T> page(List<T> rows, Function<T, Instant> time, Function<T, UUID> id) {
             Function<T, Position> position = row -> new Position(expiry(), time.apply(row), id.apply(row));
-            if (rows.size() > limit()) throw new IllegalStateException("Consulta sin límite de página.");
+            if (rows.size() > limit())
+                throw new IllegalStateException("Consulta sin límite de página.");
             String next = rows.size() > size ? encode(position.apply(rows.get(size - 1)), binding) : null;
             return new CursorPage<>(List.copyOf(rows.subList(0, Math.min(size, rows.size()))),
                     new CursorPage.Metadata(size, next));
@@ -133,22 +136,26 @@ public final class CursorCodec {
         random.nextBytes(nonce);
         try {
             byte[] payload = cipher(Cipher.ENCRYPT_MODE, nonce, binding).doFinal(json.writeValueAsBytes(position));
-            return VERSION + ENCODER.encodeToString(ByteBuffer.allocate(nonce.length + payload.length)
-                    .put(nonce).put(payload).array());
+            return VERSION + ENCODER
+                    .encodeToString(ByteBuffer.allocate(nonce.length + payload.length).put(nonce).put(payload).array());
         } catch (GeneralSecurityException ex) {
             throw new IllegalStateException("No se pudo emitir el cursor.", ex);
         }
     }
 
     private Position decode(String token, byte[] binding) {
-        if (token.length() > 384 || !token.startsWith(VERSION)) throw invalid.get();
+        if (token.length() > 384 || !token.startsWith(VERSION))
+            throw invalid.get();
         try {
             String encoded = token.substring(VERSION.length());
             byte[] bytes = Base64.getUrlDecoder().decode(encoded);
-            if (bytes.length <= NONCE_BYTES + 16 || !encoded.equals(ENCODER.encodeToString(bytes))) throw invalid.get();
+            if (bytes.length <= NONCE_BYTES + 16 || !encoded.equals(ENCODER.encodeToString(bytes)))
+                throw invalid.get();
             var cipher = cipher(Cipher.DECRYPT_MODE, Arrays.copyOf(bytes, NONCE_BYTES), binding);
-            var position = json.readValue(cipher.doFinal(bytes, NONCE_BYTES, bytes.length - NONCE_BYTES), Position.class);
-            if (position.expires() <= clock.instant().getEpochSecond()) throw invalid.get();
+            var position = json.readValue(cipher.doFinal(bytes, NONCE_BYTES, bytes.length - NONCE_BYTES),
+                    Position.class);
+            if (position.expires() <= clock.instant().getEpochSecond())
+                throw invalid.get();
             return position;
         } catch (GeneralSecurityException | IllegalArgumentException | JacksonException ex) {
             throw invalid.get();

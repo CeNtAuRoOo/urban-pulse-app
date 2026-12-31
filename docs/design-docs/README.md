@@ -17,3 +17,5 @@ Los ADR conservan los motivos de elección. Para proponer un cambio se utiliza l
 | [DD-009 Auditoría](DD-009-auditoría.md)                                | Integración con Outbox, consulta delegada e historial. [ADR-019](../adr/ADR-019-auditoria-integrada.md) |
 
 [Arquitectura y C4](../architecture.md) · [Decisiones](../adr/README.md) · [Cuestiones abiertas](../pending.md).
+
+El [diseño transversal de observabilidad](../architecture.md#observabilidad-y-calidad) reúne las decisiones de [ADR-021](../adr/ADR-021-observabilidad-local.md) y sus [indicadores](../observability.md). El dashboard municipal de DD-007 tiene alcance funcional propio.

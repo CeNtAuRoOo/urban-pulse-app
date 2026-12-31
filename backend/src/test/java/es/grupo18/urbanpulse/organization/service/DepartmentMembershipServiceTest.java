@@ -217,7 +217,8 @@ class DepartmentMembershipServiceTest {
     void assignThrowsWhenUserDoesNotExist() {
         when(users.findForUpdate(userId)).thenReturn(Optional.empty());
 
-        assertThrows(EntityNotFoundException.class, () -> service.assign(null, userId, departmentId, RoleCode.TECHNICIAN));
+        assertThrows(EntityNotFoundException.class,
+                () -> service.assign(null, userId, departmentId, RoleCode.TECHNICIAN));
     }
 
     @Test

@@ -19,6 +19,8 @@ import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -30,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.testcontainers.lifecycle.Startables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
@@ -64,7 +67,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Integración real con PostgreSQL 18, RabbitMQ y un doble HTTP; no depende del backend. */
-@org.junit.jupiter.api.extension.ExtendWith(AuditServiceIT.Resources.class)
+@ExtendWith({AuditServiceIT.Resources.class, OutputCaptureExtension.class})
 @org.springframework.test.annotation.DirtiesContext
 @SpringBootTest
 @org.springframework.test.context.TestPropertySource("classpath:application-test.properties")
@@ -146,6 +149,7 @@ class AuditServiceIT {
         r.add("AUDIT_MIGRATOR_USER", AUDIT::getUsername);
         r.add("AUDIT_MIGRATOR_PASSWORD", AUDIT::getPassword);
         r.add("BACKEND_BASE_URL", BACKEND::url);
+        r.add("URBANPULSE_METRICS_TOKEN", () -> "0ab3".repeat(16));
         r.add("AUDIT_SERVICE_KEY", () -> BackendFixture.KEY);
         r.add("RABBITMQ_HOST", RABBIT::getHost);
         r.add("spring.rabbitmq.port", RABBIT::getAmqpPort);
@@ -189,6 +193,27 @@ class AuditServiceIT {
     void stopListener() {
         registry.getListenerContainer("auditConsumer").stop();
         registry.getListenerContainer("auditConsumerV2").stop();
+    }
+
+    @Test
+    void scrapingIsIndependentOfBusinessIdentity() throws Exception {
+        String path = "/actuator/prometheus";
+        String scrape = "Scrape " + "0ab3".repeat(16);
+        String bearer = token(ADMIN);
+        mvc.perform(get(path)).andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization", bearer)).andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization", scrape, scrape)).andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization", "Scrape invalid")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/audit-events").header("Authorization", scrape)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/env").header("Authorization", scrape)).andExpect(status().is4xxClientError());
+        mvc.perform(get("/actuator").header("Authorization", bearer)).andExpect(status().is4xxClientError());
+        var response = mvc.perform(get(path).header("Authorization", scrape))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(response.getContentType()).startsWith("text/plain");
+        assertThat(response.getContentAsString()).contains("jvm_memory_used_bytes", "hikaricp_connections")
+                .contains("urbanpulse_audit_quarantined_total", "urbanpulse_audit_retries_total",
+                        "urbanpulse_audit_context_changes_total", "urbanpulse_operation_seconds_bucket")
+                .doesNotContain("http_server_requests_active", scrape.substring(7), bearer.substring(7));
     }
 
     @Test
@@ -788,7 +813,8 @@ class AuditServiceIT {
     }
 
     @Test
-    void crossedRoutesQuarantineTheExactValidBodiesAndCorrectRouteRestoresEachOnce() throws Exception {
+    void crossedRoutesQuarantineTheExactValidBodiesAndCorrectRouteRestoresEachOnce(CapturedOutput output)
+            throws Exception {
         registry.getListenerContainer("auditConsumer").start();
         registry.getListenerContainer("auditConsumerV2").start();
         awaitIngestion();
@@ -819,6 +845,14 @@ class AuditServiceIT {
         }
         assertThat(database.queryForObject("SELECT count(*) FROM audit_events", Integer.class)).isEqualTo(2);
         assertThat(queueCount("urbanpulse.audit.dlq")).isZero();
+        assertThat(output.getAll()).doesNotContain("AUDIT_DELIVERY_FAILED", "AmqpRejectAndDontRequeueException");
+        assertThat(output.getAll().lines().filter(line -> line.contains("AUDIT_QUARANTINED")))
+                .hasSize(2).allSatisfy(line -> {
+                    var entry = mapper.readTree(line);
+                    assertThat(entry.get("level").asString()).isEqualTo("ERROR");
+                    assertThat(entry.get("reason").asString()).isEqualTo("WRONG_QUEUE");
+                    assertThat(entry.has("requestId")).isFalse();
+                });
     }
 
     @Test

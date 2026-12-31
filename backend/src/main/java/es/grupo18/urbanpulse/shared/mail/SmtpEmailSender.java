@@ -10,6 +10,8 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
+
 /**
  * Implementación del envío de correos electrónicos mediante SMTP. Utiliza JavaMailSender para construir y enviar
  * mensajes MIME con contenido en texto plano y HTML, empleando el remitente configurado por la aplicación.
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class SmtpEmailSender implements EmailSender {
 
+    private final OperationMetrics metrics;
     private final JavaMailSender mail;
     private final MailProperties properties;
 
@@ -38,7 +41,10 @@ public class SmtpEmailSender implements EmailSender {
             helper.setTo(message.to());
             helper.setSubject(message.subject());
             helper.setText(message.text(), message.html());
-            mail.send(mime);
+            metrics.measure("smtp_send", () -> {
+                mail.send(mime);
+                return null;
+            });
         }
 
         catch (MessagingException ex) {

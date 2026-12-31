@@ -29,6 +29,8 @@ El backend reutiliza `shared/ratelimit/InMemoryRateLimiter` con token buckets **
 
 Las respuestas siguen un `ProblemDetail` uniforme: `400` para JSON no interpretable o tipos erróneos, `413` por exceso de cuerpo, `415` por formato de entrada incompatible, `406` por representación de éxito inaceptable, `401` para credenciales, JWT, cuenta o rol base inválidos; `403` para acceso sin permisos/correo pendiente; `409` para email ya existente; `422` para datos interpretables no válidos; `429` con `Retry-After` para cuota; `503` para indisponibilidad tipada de PostgreSQL y `500` saneado para fallos internos. No divulgar contraseñas, tokens, códigos, HMAC ni SQL interno en respuestas o logs. Evitar depender de cadenas de mensajes para control de errores en el cliente; emplear sus códigos.
 
+El [diagnóstico de identidad](../observability.md#registros-json) usa la correlación elegida por el servidor. El estado HTTP permite distinguir rechazos, límites y errores de disponibilidad sin identificar cuentas. La fase `smtp_send` mide el envío posterior al commit. Los avisos de verificación e invitación conservan el tipo de error sin exponer códigos, destinatarios ni el mensaje del proveedor.
+
 ## Incorporación de personal
 
 1. Solo `ADMIN` activo con `CITIZEN` y `EMAIL_VERIFIED` puede emitir, listar, consultar y revocar. Spring Security aplica autorización real; `x-roles` solo documenta.

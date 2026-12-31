@@ -1,11 +1,12 @@
 package es.grupo18.urbanpulse.organization.dto;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import org.hibernate.validator.constraints.CodePointLength;
+
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Alta de un departamento; Bean Validation comprueba los valores tras recortar nombre y código.

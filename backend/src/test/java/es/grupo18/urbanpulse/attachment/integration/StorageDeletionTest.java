@@ -7,14 +7,18 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Las respuestas de autorización o disponibilidad no demuestran que se haya retirado el objeto. */
+/**
+ * Las respuestas de autorización o disponibilidad no demuestran que se haya
+ * retirado el objeto.
+ */
 class StorageDeletionTest {
     @Test
     void onlyMissingObjectProvesDeletion() {
         NeonAttachmentStorageIT.assertMissingKey(error(404, "NoSuchKey"));
         for (var failure : java.util.List.of(error(403, "AccessDenied"), error(503, "ServiceUnavailable"),
                 error(404, "NoSuchBucket"))) {
-            assertThatThrownBy(() -> NeonAttachmentStorageIT.assertMissingKey(failure)).isInstanceOf(AssertionError.class);
+            assertThatThrownBy(() -> NeonAttachmentStorageIT.assertMissingKey(failure))
+                    .isInstanceOf(AssertionError.class);
         }
     }
 

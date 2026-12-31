@@ -5,11 +5,9 @@ import java.util.List;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 
-import org.apache.tomcat.util.http.fileupload.FileUploadException;
-import org.apache.tomcat.util.http.fileupload.InvalidFileNameException;
-import org.apache.tomcat.util.http.fileupload.MultipartStream;
-import org.apache.tomcat.util.http.fileupload.impl.FileCountLimitExceededException;
-import org.apache.tomcat.util.http.fileupload.impl.InvalidContentTypeException;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -25,12 +23,14 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartException;
+
+import org.apache.tomcat.util.http.fileupload.FileUploadException;
+import org.apache.tomcat.util.http.fileupload.InvalidFileNameException;
+import org.apache.tomcat.util.http.fileupload.MultipartStream;
+import org.apache.tomcat.util.http.fileupload.impl.FileCountLimitExceededException;
+import org.apache.tomcat.util.http.fileupload.impl.InvalidContentTypeException;
+
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
-
-import es.grupo18.urbanpulse.shared.security.RequestCorrelation;
-
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 /**
  * Gestiona globalmente las excepciones producidas durante las peticiones REST. Transforma los errores de negocio,
@@ -53,8 +53,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
     public ResponseEntity<ProblemDetail> multipartTooLarge(
             org.springframework.web.multipart.MaxUploadSizeExceededException ex, HttpServletRequest request) {
-        return response(HttpStatus.valueOf(413), "ATTACHMENT_TOO_LARGE", "Máximo de 10 MiB por fotografía y 11 MiB por petición multipart.",
-                request);
+        return response(HttpStatus.valueOf(413), "ATTACHMENT_TOO_LARGE",
+                "Máximo de 10 MiB por fotografía y 11 MiB por petición multipart.", request);
     }
 
     /**
@@ -173,12 +173,14 @@ public class GlobalExceptionHandler {
         }
 
         if (DatabaseFailure.classify(ex) != DatabaseFailure.OTHER) {
-            log.warn("event=API_DATABASE_UNAVAILABLE requestId={} exceptionType={}", RequestCorrelation.id(), ex.getClass().getName());
+            log.atWarn().addKeyValue("event", "API_DATABASE_UNAVAILABLE")
+                    .addKeyValue("exceptionType", ex.getClass().getName()).log("Base de datos no disponible");
             return response(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
                     "Servicio temporalmente no disponible.", request);
         }
 
-        log.error("event=API_INTERNAL_ERROR requestId={} exceptionType={}", RequestCorrelation.id(), ex.getClass().getName());
+        log.atError().addKeyValue("event", "API_INTERNAL_ERROR").addKeyValue("exceptionType", ex.getClass().getName())
+                .log("Fallo interno de la API");
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Error interno.", request);
     }
 
@@ -201,7 +203,8 @@ public class GlobalExceptionHandler {
                 || cause instanceof FileCountLimitExceededException) {
             return true;
         }
-        if (!(cause instanceof FileUploadException)) return false;
+        if (!(cause instanceof FileUploadException))
+            return false;
         try {
             String boundary = MediaType.parseMediaType(request.getContentType()).getParameter("boundary");
             return boundary == null || boundary.isBlank() || boundary.equals("\"\"");

@@ -33,13 +33,21 @@ Las variables siguientes usan el prefijo `CONTEXT_`. En Compose se interpolan po
 | `INTERVAL_SECONDS`, `RETRY_SECONDS` | 86400 tras éxito, 900 tras fallo. Son intervalos por conjunto desde el fin de la ejecución |
 | `AEMET_KEY`, `TTL_SECONDS` | Clave de OpenData solo para la API y TTL inicial de 1800 s. Sin clave, un refresco necesario usa el histórico o responde 503 |
 | `CONNECT_TIMEOUT`, `READ_TIMEOUT`, `WEATHER_TIMEOUT`, `ATTEMPTS`, `COOLDOWN_SECONDS` | Para AEMET, 2 s de conexión, 3 de lectura, 8 en total, 3 intentos por paso y 60 s de circuito abierto |
-| `LOG_LEVEL` | INFO, WARNING o ERROR. No habilitar trazas de cabeceras ni registrar URL temporales |
+| `LOG_LEVEL` | INFO por defecto. También DEBUG, WARNING o ERROR. No habilitar trazas de cabeceras ni registrar URL temporales |
 
 El [Dockerfile](Dockerfile) fija Python 3.13 y usa `uv sync --locked`. Pydantic valida configuración y DTO. FastAPI, SQLAlchemy Core con Psycopg asíncrono y HTTPX reutilizan recursos por proceso. El pool admite ocho conexiones y dos adicionales con espera de tres segundos. Las consultas SQL tienen un límite de 30 s. La transformación se delega a PostGIS. `cryptography` proporciona AES-GCM para cursores. Las dependencias de desarrollo se quedan fuera del runtime.
 
 El [lockfile](uv.lock) fija la resolución para las imágenes y para `uv run --locked`. Al cambiar una dependencia, revisa el árbol con `uv tree --locked` y los avisos con `uv audit --locked`. Conserva los avisos de licencia de las distribuciones al redistribuir la imagen. Entre las dependencias directas hay bibliotecas MIT y BSD, `cryptography` ofrece Apache 2.0 o BSD y `psycopg` y su distribución binaria usan LGPL 3.0. Las licencias de los datos se revisan por separado.
 
 En una base nueva prepara los roles `context_api` y `context_ingest` y el propietario de migración. El [auxiliar de desarrollo](dev/roles.sh) solo crea roles. El propietario aplica `alembic upgrade head` y verifica `alembic current --check-heads`. Requiere PostGIS en `public` y permisos de esquema. Solo [Alembic](migrations/versions/) crea las tablas y asigna los privilegios. La API lee el catálogo y escribe únicamente observaciones y estado de estación. La ingesta modifica el catálogo y sus ejecuciones. La base no publica puerto en Compose. El proceso de API usa el comando predeterminado de la imagen. La tarea independiente ejecuta `python -m urban_context_service.ingestion schedule` o `once`.
+
+## Registros y métricas
+
+La API y el programador usan `python-json-logger` sobre `logging` y el cliente oficial `prometheus-client`, fijados en [uv.lock](uv.lock). `CONTEXT_LOG_LEVEL` regula el código propio. En Compose `INGEST_LOG_LEVEL` permite cambiar solo la ingesta. Uvicorn conserva el registro de acceso desactivado. La correlación asíncrona termina con la petición y no se reutiliza en el programador.
+
+Prueba `./scripts/run.ps1 -Mode integration -Build -Seed -Observability` y `./scripts/run.ps1 -Mode integration -Action ingest -LogLevel DEBUG`. La consola de `once` identifica su turno y resultado. Consulta los procesos permanentes con `-Action logs -Service context-ingest` o `-Service urban-context-service`. Una ejecución repetida de `demo` comprueba 25 elementos sin crear otra versión.
+
+`/metrics` de FastAPI queda fuera de OpenAPI. El programador abre su propio `/metrics` en 9091 interno cuando hay clave. La ejecución puntual no abre listener. En [Contexto](http://127.0.0.1:3000/d/up-context) compara la recencia de comprobación y publicación, los últimos turnos guardados y las decisiones de AEMET. El modo sintético no descarga datos de proveedores. Los dobles de prueba ejercitan el refresco y el histórico degradado. [Configuración de recogida](../docs/observability.md#puertos-credenciales-y-retención) · [Significado de cada serie](../docs/observability.md#contexto-y-publicación).
 
 ## Publicación municipal
 
@@ -70,6 +78,6 @@ Cuando existan instalaciones con datos que deban conservarse, los cambios poster
 
 ## Pruebas y diagnóstico
 
-La distribución de fuentes incluye el código, las migraciones, las pruebas y los archivos de construcción indicados en [pyproject.toml](pyproject.toml). Hatchling excluye los archivos `.env*` incluso al empaquetar fuera del repositorio. La etapa de pruebas monta un `.env.production` sintético y [comprueba el contenido del archivo de fuentes y del wheel](tests/check_distribution.py).
+La distribución de fuentes y el wheel incluyen la [licencia del código propio](LICENSE). La distribución de fuentes incluye el código, las migraciones, las pruebas y los archivos de construcción indicados en [pyproject.toml](pyproject.toml). Hatchling excluye los archivos `.env*` incluso al empaquetar fuera del repositorio. La etapa de pruebas monta un `.env.production` sintético y [comprueba el contenido del archivo de fuentes y del wheel](tests/check_distribution.py).
 
 `./scripts/test.ps1 -Target context -Docker` construye el paquete, comprueba Ruff, ejecuta pytest contra PostGIS desechable y coteja FastAPI con el JSON publicado. `-Unit` excluye PostGIS y `-Integration` selecciona sus casos. `./scripts/openapi.ps1 -Context -Validate` compara también el esquema desde el host con uv y Python 3.13. [Operación](../docs/operations.md#contexto-urbano) · [Cobertura y límites](../docs/testing.md#contexto-urbano).

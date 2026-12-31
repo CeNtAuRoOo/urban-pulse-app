@@ -6,15 +6,19 @@ build-backend = "hatchling.build"
 name = "urban-context-service"
 version = "1.0.0"
 description = "Catálogo espacial y observaciones de UrbanPulse"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "alembic>=1.16,<2",
   "cryptography>=46",
   "fastapi>=0.121,<1",
   "httpx>=0.28,<1",
+  "prometheus-client>=0.27,<1",
   "psycopg[binary]>=3.2,<4",
   "pydantic>=2.12,<3",
   "pydantic-settings>=2.11,<3",
+  "python-json-logger>=4.2,<5",
   "sqlalchemy[asyncio]>=2.0.42,<3",
   "uvicorn>=0.38,<1",
 ]

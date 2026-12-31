@@ -17,13 +17,15 @@ import es.grupo18.urbanpulse.maps.service.MapQuery;
 import es.grupo18.urbanpulse.maps.service.MapVisibilityPolicy.Access;
 
 /**
- * PostgreSQL autoriza la posición antes del filtro espacial y del agrupamiento. La titularidad de un
- * reporte validado da precisión exacta, pero no concede por sí misma el detalle privado del expediente.
+ * PostgreSQL autoriza la posición antes del filtro espacial y del agrupamiento. La titularidad de un reporte validado
+ * da precisión exacta, pero no concede por sí misma el detalle privado del expediente.
  */
 @Repository
 public class MapIncidentRepository {
 
-    /** Para un lector sin acceso global, permite precisión por coordinación, trabajo vigente o reporte propio validado. */
+    /**
+     * Para un lector sin acceso global, permite precisión por coordinación, trabajo vigente o reporte propio validado.
+     */
     private static final String EXACT_SCOPE = """
             (exists (select 1 from reports own where own.incident_id = i.id
                       and own.reporter_user_id = :actor and own.status = 'VALIDATED')

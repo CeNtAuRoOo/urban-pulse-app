@@ -55,7 +55,7 @@ public class Department {
      *
      * @param fields campos normalizados cuya unicidad se ha comprobado
      * @param active estado inicial
-     * @param now hora de negocio del alta
+     * @param now    hora de negocio del alta
      */
     public Department(CatalogFields fields, boolean active, Instant now) {
         this.name = fields.name();
@@ -69,8 +69,8 @@ public class Department {
     /**
      * Aplica el estado completo bajo bloqueo, sin alterar la fecha de un parche equivalente.
      *
-     * @param fields valores finales, incluidos los que se conservan
-     * @param enabled actividad final compatible con el trabajo abierto
+     * @param fields   valores finales, incluidos los que se conservan
+     * @param enabled  actividad final compatible con el trabajo abierto
      * @param observed lectura del reloj de negocio
      * @return true si corresponde registrar un cambio
      */

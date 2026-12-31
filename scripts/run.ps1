@@ -9,7 +9,13 @@ param(
     [switch]$Seed,
     [ValidatePattern('^up-context-[a-z0-9]{8,32}$')]
     [string]$IntegrationProject,
-    [switch]$Web
+    [switch]$Web,
+    [switch]$Observability,
+    [ValidateSet('INFO', 'DEBUG')]
+    [string]$LogLevel,
+    [ValidateSet('backend', 'audit-service', 'urban-context-service', 'context-ingest', 'prometheus', 'grafana')]
+    [string]$Service,
+    [switch]$NoFollow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,7 +27,15 @@ if (($Seed -or $Web -or $IntegrationProject) -and $Mode -ne 'integration') {
 if ($Mode -eq 'audit' -and $Action -eq 'ingest') { throw 'El modo audit no incluye contexto.' }
 if ($Build -and $Action -ne 'up') { throw '-Build requiere la acción up.' }
 
-Invoke-UrbanPulse {
+if (($Service -or $NoFollow) -and $Action -ne 'logs') { throw '-Service y -NoFollow requieren logs.' }
+if ($LogLevel -and $Action -notin 'up', 'config', 'ingest') { throw '-LogLevel requiere up, config o ingest.' }
+
+# La clave es local a la invocación. No se guarda en el disco del host ni se muestra con config.
+$variables = 'URBANPULSE_LOG_LEVEL', 'URBANPULSE_TARGETS', 'URBANPULSE_PANELS', 'URBANPULSE_METRICS_TOKEN', 'URBANPULSE_REMOTE_WRITE'
+$previous = @{}
+foreach ($name in $variables) { $previous[$name] = [Environment]::GetEnvironmentVariable($name) }
+
+function Invoke-LocalStack {
     $profile = $Mode.ToLowerInvariant()
     # Compose da precedencia al proceso sobre --env-file. El laboratorio jamás debe
     # heredar claves, fuentes u orígenes de un entorno real.
@@ -29,6 +43,23 @@ Invoke-UrbanPulse {
         throw 'Usa una sesión sin variables CONTEXT_* exportadas para el entorno sintético.'
     }
     $development = $profile -in 'dev', 'backend'
+    $env:URBANPULSE_TARGETS = if ($profile -eq 'audit') { 'audit' } else { 'stack' }
+    $env:URBANPULSE_PANELS = if ($profile -eq 'audit') { 'audit' } else { 'urbanpulse' }
+    $env:URBANPULSE_REMOTE_WRITE = 'off'
+    if ($LogLevel) { $env:URBANPULSE_LOG_LEVEL = $LogLevel.ToUpperInvariant() }
+    if ($Observability -and $Action -eq 'up') {
+        # Compatible también con el runtime de PowerShell 7.0.
+        $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try {
+            $bytes = [byte[]]::new(32)
+            $random.GetBytes($bytes)
+            $env:URBANPULSE_METRICS_TOKEN = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $random.Dispose()
+        }
+    } else {
+        $env:URBANPULSE_METRICS_TOKEN = $null
+    }
     $auditFile = switch ($profile) {
         'audit'       { 'scripts/env/audit.independent.env' }
         'integration' { 'scripts/env/audit.integration.env' }
@@ -71,23 +102,59 @@ Invoke-UrbanPulse {
         if ($Web -or $inspect) { $stack += '--profile', 'web' }
     }
 
+    $monitored = $stack + '-f', 'compose.observability.yaml'
+    $base = $stack
+    if ($Observability -or $inspect) { $stack = $monitored }
+
     switch ($Action) {
         'ingest' {
             Invoke-Tool docker @stack run --rm --no-deps context-ingest python -m urban_context_service.ingestion once
         }
         'config' { Invoke-Tool docker @stack config --quiet }
         'status' { Invoke-Tool docker @stack ps --all }
-        'logs'   { Invoke-Tool docker @stack logs --tail 100 --follow }
+        'logs' {
+            $options = @('logs', '--tail', '100')
+            if (!$NoFollow) { $options += '--follow' }
+            if ($Service) {
+                $name = $Service.ToLowerInvariant()
+                if ($development -and $name -in 'backend', 'audit-service') { $name += '-dev' }
+                if ($profile -eq 'audit' -and $name -eq 'audit-service') { $name += '-fixture' }
+                $options += '--no-log-prefix', $name
+            }
+            Invoke-Tool docker @stack @options
+        }
         'stop'   { Invoke-Tool docker @stack stop }
         'up' {
             Invoke-Tool docker @stack config --quiet
             if ($Build) { Invoke-Tool docker @stack build }
+            # Reservar los puertos de consulta antes de renovar los datos de desarrollo.
+            if ($Observability) {
+                Invoke-Tool docker @monitored up -d --wait --wait-timeout 120 --no-deps prometheus grafana
+                foreach ($endpoint in @{prometheus = 9090; grafana = 3000}.GetEnumerator()) {
+                    $address = Invoke-Tool docker @monitored port $endpoint.Key $endpoint.Value
+                    Write-Host "$($endpoint.Key) en http://$address"
+                }
+            } else {
+                Invoke-Tool docker @monitored stop prometheus grafana
+            }
             if ($development) {
                 # Solo los contenedores de este proyecto y sus volúmenes anónimos.
                 # Las cachés de dependencias tienen nombre y se conservan.
-                Invoke-Tool docker @stack rm -s -f -v
+                Invoke-Tool docker @base rm -s -f -v
             }
             Invoke-Tool docker @stack up -d
+        }
+    }
+}
+
+try {
+    Invoke-UrbanPulse { Invoke-LocalStack }
+} finally {
+    foreach ($name in $variables) {
+        if ($null -eq $previous[$name]) {
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $previous[$name])
         }
     }
 }

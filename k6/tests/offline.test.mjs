@@ -1004,6 +1004,10 @@ test("Auditoría solo marca completado tras comprobar las respuestas, el 404 y l
       assert.deepEqual(run.calls.map(call => call.params.responseCallback.statuses[0]).filter(s => s >= 400),
         [404, 403, 403]);
     }
+    assert.ok(!run.api.options.systemTags.includes("url"));
+    assert.ok(run.calls.every(({ params: { tags } }) => tags.name === tags.operation &&
+      /^[a-z_]+$/.test(tags.operation) && tags.traffic === "nominal"));
+    assert.ok(run.checks.every(check => check.tags.traffic === "nominal"));
     assert.equal(run.samples.filter(s => s.name === "audit_completed" && s.value === 1).length, fault ? 0 : 1);
   }
 });

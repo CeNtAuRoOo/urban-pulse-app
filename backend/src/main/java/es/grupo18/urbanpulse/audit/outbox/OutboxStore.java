@@ -3,6 +3,7 @@ package es.grupo18.urbanpulse.audit.outbox;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
@@ -13,35 +14,41 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.REQUIRES_NEW)
 public class OutboxStore {
     private final JdbcClient jdbc;
+
     /**
      * Cada llamada abre y completa una transacción independiente.
      *
      * @param jdbc acceso a la base de dominio
      */
-    public OutboxStore(JdbcClient jdbc) { this.jdbc = jdbc; }
+    public OutboxStore(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
 
     /**
      * Identifica el intento que puede confirmar o reprogramar este hecho.
      *
-     * @param id UUIDv7 del hecho original
-     * @param payload JSON inmutable que se reenvía íntegro
-     * @param version versión que determina la ruta AMQP
+     * @param id       UUIDv7 del hecho original
+     * @param payload  JSON inmutable que se reenvía íntegro
+     * @param version  versión que determina la ruta AMQP
      * @param attempts número de reservas, incluida esta
-     * @param lease token de la reserva actual, distinto en cada intento
+     * @param lease    token de la reserva actual, distinto en cada intento
      */
-    public record Delivery(UUID id, String payload, int version, long attempts, UUID lease) { }
+    public record Delivery(UUID id, String payload, int version, long attempts, UUID lease) {
+    }
 
     /**
      * Describe la presión de publicación local en el instante de consulta.
      *
-     * @param pending filas pendientes o con reserva, incluso si el próximo intento es futuro
+     * @param pending       filas pendientes o con reserva, incluso si el próximo intento es futuro
      * @param oldestSeconds edad desde el registro de la primera de esas filas, cero sin pendientes
-     * @param failed pendientes con fallo registrado en un intento anterior
+     * @param failed        pendientes con fallo registrado en un intento anterior
      */
-    public record Metrics(long pending, double oldestSeconds, long failed) { }
+    public record Metrics(long pending, double oldestSeconds, long failed) {
+    }
 
     /**
      * Reserva una única entrega elegible y confirma la reserva antes de volver al publicador.
+     *
      * @param lease periodo de exclusión antes de que otro trabajador pueda recuperar la fila
      * @return entrega reservada, o vacío si no hay ninguna disponible y libre de bloqueo
      */
@@ -58,12 +65,15 @@ public class OutboxStore {
                   lease_until=clock_timestamp()+(? * interval '1 millisecond'),attempts=attempts+1
                 from candidate c where o.id=c.id
                 returning o.id,o.payload,o.schema_version,o.attempts,o.lease_token
-                """).params(UUID.randomUUID(), lease.toMillis()).query((rs, row) -> new Delivery(
-                        rs.getObject(1,UUID.class),rs.getString(2),rs.getInt(3),rs.getLong(4),rs.getObject(5,UUID.class))).optional();
+                """).params(UUID.randomUUID(), lease.toMillis())
+                .query((rs, row) -> new Delivery(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3),
+                        rs.getLong(4), rs.getObject(5, UUID.class)))
+                .optional();
     }
 
     /**
      * Marca la confirmación de enrutamiento del broker, sin afirmar que el consumidor ya haya persistido.
+     *
      * @param d entrega confirmada
      * @return si el token todavía correspondía a esta reserva
      */
@@ -77,9 +87,9 @@ public class OutboxStore {
     /**
      * Libera solo la reserva del intento que falló. Si fue sustituida, deja intacta la fila.
      *
-     * @param d entrega fallida o sin confirmación concluyente
+     * @param d       entrega fallida o sin confirmación concluyente
      * @param failure diagnóstico de transporte sin contenido ni credenciales
-     * @param delay demora mínima del siguiente intento
+     * @param delay   demora mínima del siguiente intento
      * @return si se pudo reprogramar bajo la misma reserva
      */
     public boolean retry(Delivery d, String failure, Duration delay) {

@@ -13,6 +13,9 @@ import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.maps.dto.MapFeatureDTO;
 import es.grupo18.urbanpulse.maps.repository.MapIncidentRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -21,9 +24,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class MapQueryServiceTest {
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private final OperationMetrics metrics = new OperationMetrics(registry);
     private final MapVisibilityPolicy visibility = mock(MapVisibilityPolicy.class);
     private final MapIncidentRepository repository = mock(MapIncidentRepository.class);
-    private final MapQueryService service = new MapQueryService(visibility, repository, new MapTitlePolicy());
+    private final MapQueryService service = new MapQueryService(metrics, visibility, repository, new MapTitlePolicy());
     private final UUID actor = UUID.randomUUID();
     private final MapQuery query = new MapQuery(36, -6, 38, -3, 8, null, null);
     private final MapVisibilityPolicy.Access access = new MapVisibilityPolicy.Access(actor, false);
@@ -33,6 +38,8 @@ class MapQueryServiceTest {
         when(visibility.authorize(actor, 0)).thenReturn(access);
         when(repository.find(query, access)).thenReturn(List.of(row(3, false), row(1, false), row(1, true)));
         var result = service.find(actor, 0, query);
+        assertThat(registry.get("urbanpulse.operation").tag("operation", "map_query").tag("outcome", "success").timer()
+                .count()).isOne();
         assertThat(result.count()).isEqualTo(3);
         assertThat(result.totalIncidents()).isEqualTo(5);
         assertThat(result.items().getFirst()).isInstanceOf(MapFeatureDTO.ClusterFeature.class);

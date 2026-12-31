@@ -31,6 +31,7 @@ import es.grupo18.urbanpulse.reports.repository.ReportRepository;
 import es.grupo18.urbanpulse.reports.service.ReportService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.error.DatabaseFailure;
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
 /** Consulta explicable y confirmación humana sobre el vínculo efectivo del reporte. */
@@ -38,6 +39,7 @@ import es.grupo18.urbanpulse.shared.time.BusinessTime;
 @RequiredArgsConstructor
 public class DuplicateService {
 
+    private final OperationMetrics metrics;
     private final IncidentAccess access;
     private final IncidentRepository incidents;
     private final ReportRepository reports;
@@ -63,7 +65,7 @@ public class DuplicateService {
             authorize(actor, token, false);
             Report report = reports.findById(id).orElseThrow(DuplicateService::missing);
             eligibleSource(report, report.getIncident());
-            return candidates.find(id);
+            return metrics.measure("duplicate_candidates", () -> candidates.find(id));
         } catch (RuntimeException failure) {
             if (DatabaseFailure.classify(failure) != DatabaseFailure.TIMEOUT)
                 throw failure;

@@ -32,10 +32,11 @@ final class PhotoUpload implements TransactionSynchronization {
         // Después de entrar en commit exigimos además un rechazo explícito, nunca una desconexión o un timeout.
         if (!committing || failure instanceof org.springframework.transaction.UnexpectedRollbackException)
             return true;
-        if (org.springframework.core.NestedExceptionUtils.getMostSpecificCause(failure) instanceof java.sql.SQLException sql) {
+        if (org.springframework.core.NestedExceptionUtils
+                .getMostSpecificCause(failure) instanceof java.sql.SQLException sql) {
             String state = sql.getSQLState();
-            return state != null && (state.startsWith("23") || state.equals("P0001")
-                    || state.equals("40001") || state.equals("40P01"));
+            return state != null && (state.startsWith("23") || state.equals("P0001") || state.equals("40001")
+                    || state.equals("40P01"));
         }
         return false;
     }
@@ -46,16 +47,16 @@ final class PhotoUpload implements TransactionSynchronization {
     }
 
     /**
-     * Almacena fuera de SQL y observa la finalización de la transacción de metadatos. Los dos servicios suspenden
-     * la transacción del llamador. El diagnóstico se ejecuta después de salir de la plantilla, con otra lectura.
+     * Almacena fuera de SQL y observa la finalización de la transacción de metadatos. Los dos servicios suspenden la
+     * transacción del llamador. El diagnóstico se ejecuta después de salir de la plantilla, con otra lectura.
      */
     static <T> T save(ObjectStorageService storage, String key, PreparedPhoto photo, TransactionTemplate write,
             Supplier<T> persist, BooleanSupplier referenced) {
         try {
             storage.upload(key, photo.bytes(), photo.type().getMimeType());
         } catch (RuntimeException failure) {
-            // La clave aleatoria solo aparece en el registro restringido de conciliación.
-            log.warn("event=PHOTO_PUT_UNKNOWN key={} type={}", key, failure.getClass().getSimpleName());
+            log.atWarn().addKeyValue("event", "PHOTO_PUT_UNKNOWN").addKeyValue("objectId", objectId(key))
+                    .addKeyValue("exceptionType", failure.getClass().getSimpleName()).log("PUT sin confirmar");
             throw unavailable(failure);
         }
 
@@ -73,23 +74,34 @@ final class PhotoUpload implements TransactionSynchronization {
                 } catch (RuntimeException cleanup) {
                     if (cleanup != failure)
                         failure.addSuppressed(cleanup);
-                    log.error("event=PHOTO_COMPENSATION_FAILED key={} primaryType={} cleanupType={}", key,
-                            failure.getClass().getSimpleName(), cleanup.getClass().getSimpleName());
+                    log.atError().addKeyValue("event", "PHOTO_COMPENSATION_FAILED")
+                            .addKeyValue("objectId", objectId(key))
+                            .addKeyValue("primaryType", failure.getClass().getSimpleName())
+                            .addKeyValue("cleanupType", cleanup.getClass().getSimpleName())
+                            .log("Compensación de fotografía fallida");
                 }
                 throw failure;
             }
             if (completion.outcome != STATUS_COMMITTED) {
                 // La ausencia inmediata de una referencia no demuestra rollback.
                 try {
-                    log.warn("event=PHOTO_COMMIT_UNKNOWN key={} referenced={}", key, referenced.getAsBoolean());
+                    log.atWarn().addKeyValue("event", "PHOTO_COMMIT_UNKNOWN").addKeyValue("objectId", objectId(key))
+                            .addKeyValue("referenced", referenced.getAsBoolean()).log("Commit sin confirmar");
                 } catch (RuntimeException diagnostic) {
                     if (diagnostic != failure)
                         failure.addSuppressed(diagnostic);
-                    log.warn("event=PHOTO_COMMIT_UNKNOWN key={} verification=unavailable", key);
+                    log.atWarn().addKeyValue("event", "PHOTO_COMMIT_UNKNOWN").addKeyValue("objectId", objectId(key))
+                            .addKeyValue("verification", "unavailable").log("Commit y referencia sin confirmar");
                 }
             }
             throw unavailable(failure);
         }
+    }
+
+    // Solo el UUID v4 generado por los dos servicios, sin rutas ni nombres de cliente.
+    private static String objectId(String key) {
+        String id = key.substring(key.lastIndexOf('/') + 1);
+        return id.matches("[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}") ? id : null;
     }
 
     private static ApiException unavailable(RuntimeException cause) {

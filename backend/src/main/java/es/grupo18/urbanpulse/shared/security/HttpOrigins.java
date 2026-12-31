@@ -6,7 +6,8 @@ import java.util.Set;
 
 /** Valida al arrancar orígenes HTTP concretos, sin patrones ni componentes ajenos a un origen. */
 public final class HttpOrigins {
-    private HttpOrigins() { }
+    private HttpOrigins() {
+    }
 
     /**
      * Valida toda la lista antes de habilitar CORS en el servicio.
@@ -23,7 +24,8 @@ public final class HttpOrigins {
     }
 
     private static boolean valid(String origin) {
-        if (origin == null || origin.contains("*") || origin.contains(",")) return false;
+        if (origin == null || origin.contains("*") || origin.contains(","))
+            return false;
         try {
             var uri = URI.create(origin);
             return uri.getHost() != null && uri.getScheme() != null && Set.of("http", "https").contains(uri.getScheme())

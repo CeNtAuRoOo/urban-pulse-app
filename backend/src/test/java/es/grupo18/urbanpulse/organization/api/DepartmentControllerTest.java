@@ -1,22 +1,8 @@
 package es.grupo18.urbanpulse.organization.api;
 
-import static org.hamcrest.Matchers.hasSize;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import java.util.List;
 import java.util.UUID;
 
-import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -26,6 +12,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+
+import org.junit.jupiter.api.Test;
 
 import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.organization.dto.DepartmentResponse;
@@ -39,9 +27,22 @@ import es.grupo18.urbanpulse.shared.security.RestAccessDeniedHandler;
 import es.grupo18.urbanpulse.shared.security.RestAuthenticationEntryPoint;
 import es.grupo18.urbanpulse.shared.security.SecurityConfig;
 
+import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 @WebMvcTest(DepartmentController.class)
-@Import({ SecurityConfig.class, DatabaseJwtAuthenticationConverter.class,
-        RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class, ProblemDetailFactory.class })
+@Import({ SecurityConfig.class, DatabaseJwtAuthenticationConverter.class, RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class, ProblemDetailFactory.class })
 @TestPropertySource("classpath:application-test.properties")
 class DepartmentControllerTest {
 
@@ -49,8 +50,8 @@ class DepartmentControllerTest {
     private static final UUID ID = UUID.fromString("0199f6de-0001-7000-8000-000000000001");
 
     private org.springframework.test.web.servlet.request.RequestPostProcessor admin() {
-        return jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(new SimpleGrantedAuthority("EMAIL_VERIFIED"),
-                new SimpleGrantedAuthority("ROLE_ADMIN"));
+        return jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L))
+                .authorities(new SimpleGrantedAuthority("EMAIL_VERIFIED"), new SimpleGrantedAuthority("ROLE_ADMIN"));
     }
 
     @Test
@@ -93,8 +94,8 @@ class DepartmentControllerTest {
         mockMvc.perform(get(URL + "/" + ID).with(admin())).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("DEPARTMENT_NOT_FOUND"))
                 .andExpect(jsonPath("$.instance").value(URL + "/" + ID));
-        when(departmentService.create(eq(ID), eq(7L), any())).thenThrow(
-                new es.grupo18.urbanpulse.organization.service.DuplicateDepartmentException());
+        when(departmentService.create(eq(ID), eq(7L), any()))
+                .thenThrow(new es.grupo18.urbanpulse.organization.service.DuplicateDepartmentException());
         mockMvc.perform(post(URL).with(admin()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"Duplicado\",\"code\":\"DUP\"}")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DEPARTMENT_DUPLICATE"));
@@ -103,13 +104,15 @@ class DepartmentControllerTest {
     @Test
     void allOperationsRejectUnverifiedEvenAdmin() throws Exception {
         for (var request : List.of(get(URL), get(URL + "/" + ID), post(URL), patch(URL + "/" + ID))) {
-            mockMvc.perform(request.with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+            mockMvc.perform(request.with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L))
+                    .authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
         }
         mockMvc.perform(get(URL)).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        mockMvc.perform(patch(URL + "/" + ID).with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(new SimpleGrantedAuthority("EMAIL_VERIFIED"))))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(patch(URL + "/" + ID).with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L))
+                .authorities(new SimpleGrantedAuthority("EMAIL_VERIFIED")))).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Autowired
@@ -130,11 +133,12 @@ class DepartmentControllerTest {
     @Test
     void authenticatedUserCanListDepartments() throws Exception {
         UUID id = UUID.fromString("0199f6de-0001-7000-8000-000000000001");
-        when(departmentService.findAll(null, 1, 20))
-                .thenReturn(new OffsetPage<>(List.of(new DepartmentResponse(id, "Mantenimiento Urbano", "MANT", "Conservación", true)), new PageMetadata(1, 20, 1, 1)));
+        when(departmentService.findAll(null, 1, 20)).thenReturn(new OffsetPage<>(
+                List.of(new DepartmentResponse(id, "Mantenimiento Urbano", "MANT", "Conservación", true)),
+                new PageMetadata(1, 20, 1, 1)));
 
-        mockMvc.perform(get("/api/v1/departments")
-                .with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED))))
+        mockMvc.perform(get("/api/v1/departments").with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L))
+                .authorities(new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data", hasSize(1)))
                 .andExpect(jsonPath("$.pagination.totalItems").value(1))
                 .andExpect(jsonPath("$.data[0].code").value("MANT"));
@@ -149,7 +153,8 @@ class DepartmentControllerTest {
     @Test
     void nonAdminWriteIsRejected() throws Exception {
         mockMvc.perform(post("/api/v1/departments")
-                .with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED)))
+                .with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L))
+                        .authorities(new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED)))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Movilidad\",\"code\":\"MOV\"}"))
                 .andExpect(status().isForbidden());
     }
@@ -157,10 +162,12 @@ class DepartmentControllerTest {
     @Test
     void adminCanCreateDepartmentAndReceivesLocation() throws Exception {
         UUID id = UUID.fromString("0199f6de-0004-7000-8000-000000000004");
-        when(departmentService.create(eq(ID), eq(7L), any())).thenReturn(new DepartmentResponse(id, "Movilidad", "MOV", null, true));
+        when(departmentService.create(eq(ID), eq(7L), any()))
+                .thenReturn(new DepartmentResponse(id, "Movilidad", "MOV", null, true));
 
         mockMvc.perform(post("/api/v1/departments")
-                .with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED),
+                .with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(
+                        new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED),
                         new SimpleGrantedAuthority("ROLE_ADMIN")))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Movilidad\",\"code\":\"MOV\"}"))
                 .andExpect(status().isCreated())
@@ -175,7 +182,8 @@ class DepartmentControllerTest {
                 .thenReturn(new DepartmentResponse(id, "Limpieza", "LIMP", null, false));
 
         mockMvc.perform(patch("/api/v1/departments/{departmentId}", id)
-                .with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED),
+                .with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(
+                        new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED),
                         new SimpleGrantedAuthority("ROLE_ADMIN")))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"active\":false}")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(false));
@@ -186,7 +194,8 @@ class DepartmentControllerTest {
     @Test
     void invalidRequestReturnsContractValidationStatus() throws Exception {
         mockMvc.perform(post("/api/v1/departments")
-                .with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED),
+                .with(jwt().jwt(b -> b.subject(ID.toString()).claim("ver", 7L)).authorities(
+                        new SimpleGrantedAuthority(DatabaseJwtAuthenticationConverter.EMAIL_VERIFIED),
                         new SimpleGrantedAuthority("ROLE_ADMIN")))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"X\",\"code\":\"invalid code\"}"))
                 .andExpect(status().isUnprocessableContent());

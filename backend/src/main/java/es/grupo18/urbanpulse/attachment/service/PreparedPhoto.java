@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.attachment.service;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.io.IOException;
 
 import org.springframework.http.HttpStatus;
@@ -8,6 +7,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import es.grupo18.urbanpulse.attachment.model.ContentType;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /** Fotografía decodificada y recodificada antes de entrar en la transacción SQL. */
 record PreparedPhoto(String filename, ContentType type, byte[] bytes) {

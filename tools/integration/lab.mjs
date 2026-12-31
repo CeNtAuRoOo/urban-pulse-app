@@ -7,6 +7,8 @@ import { createServer, isIPv4 } from "node:net";
 import { basename, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseEnv } from "node:util";
+import { checkMonitoringContainer, checkMonitoringModel, checkMonitoringSettings,
+  localUrl, monitoringReady, monitors } from "./monitoring.mjs";
 
 const projectLabel = "com.docker.compose.project";
 const serviceLabel = "com.docker.compose.service";
@@ -14,19 +16,22 @@ const stores = {
   postgres: ["domain-data", "/var/lib/postgresql"],
   "audit-postgres": ["audit-data", "/var/lib/postgresql"],
   rabbitmq: ["rabbit-data", "/var/lib/rabbitmq"],
+  prometheus: ["prometheus-data", "/prometheus"],
+  grafana: ["grafana-data", "/var/lib/grafana"],
 };
 const local = "127.0.0.1";
 const timeout = 45_000;
 const prefix = "up-audit-check-";
-const serviceNames = (independent) => ["audit-service", "audit-postgres", "rabbitmq", "rabbit-init",
-  ...(independent ? ["backend-fixture"] : ["backend", "postgres", "mailpit"])];
+const serviceNames = ({ independent, observability }) => ["audit-service", "audit-postgres", "rabbitmq", "rabbit-init",
+  ...(independent ? ["backend-fixture"] : ["backend", "postgres", "mailpit"]), ...(observability ? monitors : [])];
 // El perfil lab quita los puertos de infraestructura. Las funciones de prueba usan nombres lógicos.
 const composeService = (independent, name) =>
-  independent || ["backend", "postgres", "db-seed"].includes(name) ? name : name + "-lab";
+  independent || ["backend", "postgres", "db-seed", ...monitors].includes(name) ? name : name + "-lab";
 const publications = (lab) => lab.independent
   ? { "audit-service": { 8081: 8081 }, "backend-fixture": { 8082: 8082 },
       "audit-postgres": { 5432: 5433 }, rabbitmq: { 5672: 5673, 15672: 15673 } }
-  : { backend: { 8080: lab.domainPort }, "audit-service": { 8181: lab.auditPort } };
+  : { backend: { 8080: lab.domainPort }, "audit-service": { 8181: lab.auditPort },
+      ...(lab.observability ? { prometheus: { 9090: lab.prometheusPort }, grafana: { 3000: lab.grafanaPort } } : {}) };
 const assertProject = name => assert.match(name, /^up-audit-check-[0-9a-f]{16}$/);
 const versions = directory => readdirSync(directory).map(name => /^V(\d+)__.*\.sql$/.exec(name))
   .filter(Boolean).map(match => Number(match[1])).sort((a, b) => a - b).join(",");
@@ -58,6 +63,8 @@ function checkSettings(lab, settings) {
   assert.equal(audit.BACKEND_BASE_URL, lab.independent ? "http://backend-fixture:8082" : "http://backend:8080");
   assert.ok(audit.AUDIT_SERVICE_KEY && audit.AUDIT_SERVICE_KEY === (backend ?? settings["backend-fixture"]).AUDIT_SERVICE_KEY,
     "No coinciden las credenciales de delegación.");
+  if (lab.observability) checkMonitoringSettings(settings, lab.scrapeToken);
+  else assert.ok(!audit.URBANPULSE_METRICS_TOKEN && !backend?.URBANPULSE_METRICS_TOKEN);
   if (lab.independent) return;
   assert.ok(backend.JWT_SECRET && backend.CURSOR_SECRET && backend.CURSOR_SECRET !== audit.AUDIT_CURSOR_SECRET,
     "Configuración de firma incompleta.");
@@ -76,7 +83,7 @@ function checkSettings(lab, settings) {
 
 export function checkContainers(lab, containers, seeded = false) {
   assertProject(lab.project);
-  const expected = new Set(serviceNames(lab.independent));
+  const expected = new Set(serviceNames(lab));
   if (seeded) expected.add("db-seed");
   const services = {};
   const settings = {};
@@ -101,6 +108,7 @@ export function checkContainers(lab, containers, seeded = false) {
       for (const [target, pub] of Object.entries(bindings)) {
         assert.deepEqual(ports[target + "/tcp"], [{ HostIp: local, HostPort: String(pub) }], "Puerto ajeno o cambiado.");
       }
+      if (monitors.includes(service)) checkMonitoringContainer(service, container, lab.monitorImages[service]);
       if (stores[service]) {
         const [name, path] = stores[service];
         const mounts = container.Mounts.filter(m => m.RW);
@@ -146,7 +154,10 @@ export function childEnvironment() {
 }
 
 /** Crea, verifica y elimina solo recursos del proyecto aleatorio de esta invocación. */
-export async function withLab(run, { independent = false, envFile = "scripts/env/audit.independent.env" } = {}) {
+export async function withLab(run, {
+  independent = false, envFile = "scripts/env/audit.independent.env", observability = false,
+} = {}) {
+  assert.ok(!independent || !observability, "El laboratorio independiente usa solo el lector y su doble.");
   const project = prefix + randomBytes(8).toString("hex");
   const env = childEnvironment();
   const docker = (args, options = {}) => (execFileSync("docker", args,
@@ -155,32 +166,48 @@ export async function withLab(run, { independent = false, envFile = "scripts/env
   env.DOCKER_CONTEXT = docker(["context", "show"]);
   requireLocal(docker(["context", "inspect", env.DOCKER_CONTEXT, "--format", "{{.Endpoints.docker.Host}}"]));
   assert.equal(docker(["info", "--format", "{{.OSType}}"]), "linux");
-  const lab = { project, independent, domainPort: independent ? 8082 : await freePort(),
+  const lab = { project, independent, observability, domainPort: independent ? 8082 : await freePort(),
     auditPort: independent ? 8081 : await freePort() };
-  assert.notEqual(lab.domainPort, lab.auditPort);
+  if (observability) {
+    lab.prometheusPort = await freePort();
+    lab.grafanaPort = await freePort();
+    lab.monitorImages = {};
+    Object.assign(env, {
+      PROMETHEUS_PORT: String(lab.prometheusPort), GRAFANA_PORT: String(lab.grafanaPort),
+      URBANPULSE_TARGETS: "lab", URBANPULSE_REMOTE_WRITE: "lab",
+      URBANPULSE_METRICS_TOKEN: randomBytes(32).toString("hex"),
+    });
+  }
   const ports = publications(lab);
-  for (const port of Object.values(ports).flatMap(Object.values)) await freePort(port);
+  const reserved = Object.values(ports).flatMap(Object.values);
+  assert.equal(new Set(reserved).size, reserved.length, "Los puertos del laboratorio deben ser distintos.");
+  for (const port of reserved) await freePort(port);
   const file = resolve(independent ? envFile : "scripts/env/audit.integration.env");
   assert.notEqual(basename(file).toLowerCase(), ".env.production", "Usa un entorno de prueba sintético.");
   const inputs = parseEnv(readFileSync(file, "utf8"));
 
   env.LAB_DOMAIN_PORT = String(lab.domainPort);
   env.LAB_AUDIT_PORT = String(lab.auditPort);
-  const stack = ["-f", "compose.yaml", "--env-file", "scripts/env/compose.env", "--env-file", "scripts/env/backend.integration.env",
+  const stack = ["-f", "compose.yaml", ...(observability ? ["-f", "compose.observability.yaml"] : []),
+    "--env-file", "scripts/env/compose.env", "--env-file", "scripts/env/backend.integration.env",
     "--env-file", file, "--profile", independent ? "independent" : "lab"];
   const serviceName = name => composeService(independent, name);
   const compose = (args, options) => docker(["compose", "-p", project, ...stack, ...args], options);
   const config = JSON.parse(compose(["config", "--format", "json"]));
   if (!independent) compose(["--profile", "seed", "config", "--quiet"]);
   assert.equal(config.name, project);
-  const logical = serviceNames(independent);
+  const logical = serviceNames(lab);
+  if (observability) checkMonitoringModel(config, ports);
   assert.deepEqual(Object.keys(config.services).sort(), logical.map(serviceName).sort());
-  checkSettings(lab, Object.fromEntries(logical.map(key => [key, config.services[serviceName(key)].environment ?? {}])));
+  // El escenario solo recibe las URL y operaciones necesarias. La clave no sale del control de sesión.
+  const checks = () => ({ ...lab, scrapeToken: env.URBANPULSE_METRICS_TOKEN });
+  checkSettings(checks(), Object.fromEntries(logical.map(key => [key, config.services[serviceName(key)].environment ?? {}])));
   const volumes = Object.keys(stores).filter(key => logical.includes(key)).map(key => {
     const source = config.services[serviceName(key)].volumes.find(mount => mount.type === "volume").source;
     return config.volumes[source].name;
   }).sort();
-  assert.deepEqual(volumes, ["audit-data", ...(independent ? [] : ["domain-data"]), "rabbit-data"]
+  assert.deepEqual(volumes, ["audit-data", ...(independent ? [] : ["domain-data"]),
+    ...(observability ? ["grafana-data", "prometheus-data"] : []), "rabbit-data"]
     .map(name => project + "_" + name));
   const owned = "label=" + projectLabel + "=" + project;
   const ids = () => docker(["ps", "-aq", "--no-trunc", "--filter", owned]).split(/\s+/).filter(Boolean);
@@ -225,11 +252,18 @@ export async function withLab(run, { independent = false, envFile = "scripts/env
   // Una sonda nueva por destino. Los procesos de carga pueden durar más que el keep-alive del servidor.
   const probe = (url, ms) => fetch(url, { headers: { Connection: "close" }, redirect: "error", signal: AbortSignal.timeout(ms) });
   const ready = async (seeded = loaded) => {
-    services = checkContainers(lab, verifyOwnership(true), loaded || seeded);
+    services = checkContainers(checks(), verifyOwnership(true), loaded || seeded);
     for (const [service, binding] of Object.entries(ports)) {
       for (const [target, pub] of Object.entries(binding)) {
         assert.equal(compose(["port", serviceName(service), target]), local + ":" + pub);
       }
+    }
+    for (const tag of images) {
+      const current = Object.values(services).find(c => tag === project + "-" + c.Config.Labels[serviceLabel]);
+      assert.equal(current?.Image, built[tag], "El servicio debe usar la imagen recién construida.");
+    }
+    if (observability) {
+      await until(() => monitoringReady(lab, config.services.grafana.environment), "recogida y paneles de la sesión");
     }
     for (const group of ["liveness", "queries", "ingestion"]) {
       await until(async () => {
@@ -295,11 +329,25 @@ export async function withLab(run, { independent = false, envFile = "scripts/env
     if (!independent) {
       execFileSync(process.execPath, ["tools/integration/check-images.mjs", ...images], { env, stdio: "inherit", timeout });
     }
+    if (observability) {
+      for (const name of monitors) {
+        const image = config.services[name].image;
+        const inspectImage = ["image", "inspect", "-f", "{{.Id}}", image];
+        try {
+          lab.monitorImages[name] = docker(inspectImage, { stdio: ["ignore", "pipe", "ignore"] });
+        } catch {
+          docker(["pull", image], { stdio: "inherit", timeout: 600_000 });
+          lab.monitorImages[name] = docker(inspectImage);
+        }
+      }
+    }
     compose(["up", "--no-build", "-d", "--wait", "--wait-timeout", "240"], { stdio: "inherit", timeout: 600_000 });
     await ready();
     for (const [service, container] of Object.entries(services)) {
-      if (built[project + "-" + serviceName(service)]) assert.equal(container.Image, built[project + "-" + serviceName(service)]);
       console.log(service, container.Image);
+    }
+    if (observability) {
+      console.log("Grafana", localUrl(lab.grafanaPort), "Prometheus", localUrl(lab.prometheusPort));
     }
     await run(attached, inputs);
   } catch (error) {

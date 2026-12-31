@@ -156,7 +156,8 @@ public class MunicipalOrganization {
                     """).params(scope.department(), fields.name(), fields.code(), fields.description(),
                     !Boolean.FALSE.equals(request.active()), at, at).query(UUID.class).single();
         } catch (DuplicateKeyException duplicate) {
-            if (!UniqueViolation.matches(duplicate, "teams_department_name", "teams_department_id_code_key")) throw duplicate;
+            if (!UniqueViolation.matches(duplicate, "teams_department_name", "teams_department_id_code_key"))
+                throw duplicate;
             throw conflict("TEAM_DUPLICATE", "El departamento ya utiliza ese nombre o código.");
         }
         var created = findTeam(scope.department(), id);
@@ -204,7 +205,8 @@ public class MunicipalOrganization {
                             Timestamp.from(BusinessTime.after(clock.instant(), editFloor(team, active))), id)
                     .update();
         } catch (DuplicateKeyException duplicate) {
-            if (!UniqueViolation.matches(duplicate, "teams_department_name", "teams_department_id_code_key")) throw duplicate;
+            if (!UniqueViolation.matches(duplicate, "teams_department_name", "teams_department_id_code_key"))
+                throw duplicate;
             throw conflict("TEAM_DUPLICATE", "El departamento ya utiliza ese nombre o código.");
         }
         var changed = findTeam(scope.department(), id);
@@ -265,7 +267,8 @@ public class MunicipalOrganization {
                     """).params(scope.department(), teamId, episode, scope.actor(),
                     Timestamp.from(BusinessTime.after(clock.instant(), previous))).query(UUID.class).single();
         } catch (DuplicateKeyException duplicate) {
-            if (!UniqueViolation.matches(duplicate, "team_memberships_current")) throw duplicate;
+            if (!UniqueViolation.matches(duplicate, "team_memberships_current"))
+                throw duplicate;
             throw conflict("TEAM_MEMBERSHIP_DUPLICATE", "El episodio ya pertenece al equipo.");
         }
         var joined = findMember(scope.department(), teamId, id);
@@ -331,20 +334,23 @@ public class MunicipalOrganization {
             throw occupied();
         }
         guardTeams(episode, null);
-        Instant floor = sql.sql("select episode_activity(?)").param(episode).query(Timestamp.class).single().toInstant();
+        Instant floor = sql.sql("select episode_activity(?)").param(episode).query(Timestamp.class).single()
+                .toInstant();
         Timestamp at = Timestamp.from(BusinessTime.after(clock.instant(), floor));
         var ended = sql.sql("""
                 update team_memberships set left_at=?,ended_by=? where department_membership_id=? and left_at is null
                 returning id,team_id
-                """).params(at, scope.actor(), episode).query((rs, row) -> new AuditRecorder.Fact(
-                        "TEAM_MEMBERSHIP_ENDED", "TEAM_MEMBERSHIP", rs.getObject("id", UUID.class), null, null,
-                        memberDetails(scope, rs.getObject("team_id", UUID.class), episode, current.userId()))).list();
+                """).params(at, scope.actor(), episode)
+                .query((rs, row) -> new AuditRecorder.Fact("TEAM_MEMBERSHIP_ENDED", "TEAM_MEMBERSHIP",
+                        rs.getObject("id", UUID.class), null, null,
+                        memberDetails(scope, rs.getObject("team_id", UUID.class), episode, current.userId())))
+                .list();
         recorder.recordAll(scope.actor(), at.toInstant(), ended);
         var result = sql.sql("update department_memberships set left_at=?,ended_by=? where id=? returning *")
                 .params(at, scope.actor(), episode).query(EndedMembershipDTO.class).single();
         recorder.record("DEPARTMENT_MEMBERSHIP_ENDED", "DEPARTMENT_MEMBERSHIP", episode, scope.actor(), null, null,
-                result.leftAt(), Map.of("role", result.roleCode(), "userId", result.userId().toString(),
-                        "departmentId", scope.department().toString()));
+                result.leftAt(), Map.of("role", result.roleCode(), "userId", result.userId().toString(), "departmentId",
+                        scope.department().toString()));
         return result;
     }
 
@@ -354,8 +360,8 @@ public class MunicipalOrganization {
     }
 
     private static Map<String, String> memberDetails(Scope scope, UUID team, UUID episode, UUID user) {
-        return Map.of("teamId", team.toString(), "technicianMembershipId", episode.toString(),
-                "departmentId", scope.department().toString(), "userId", user.toString());
+        return Map.of("teamId", team.toString(), "technicianMembershipId", episode.toString(), "departmentId",
+                scope.department().toString(), "userId", user.toString());
     }
 
     /** Detecta equipos con trabajo para los que la baja eliminaría el último destinatario. */
@@ -398,8 +404,9 @@ public class MunicipalOrganization {
             throw missing();
         }
         return sql.sql("select active, created_at from departments where id=?" + (write ? " for update" : ""))
-                .param(scope.department()).query((rs, row) -> new DepartmentAccess(admin, coordinator,
-                        rs.getBoolean("active"), rs.getTimestamp("created_at").toInstant()))
+                .param(scope.department())
+                .query((rs, row) -> new DepartmentAccess(admin, coordinator, rs.getBoolean("active"),
+                        rs.getTimestamp("created_at").toInstant()))
                 .optional().orElseThrow(MunicipalOrganization::missing);
     }
 

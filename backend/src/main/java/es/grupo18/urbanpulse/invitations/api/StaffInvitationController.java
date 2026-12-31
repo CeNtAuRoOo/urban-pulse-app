@@ -5,6 +5,8 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,8 +31,6 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
 
-import lombok.RequiredArgsConstructor;
-
 /**
  * Cinco operaciones de invitación, separadas del registro público ciudadano.
  */
@@ -48,8 +48,7 @@ public class StaffInvitationController {
      * @param request variante estricta validada
      * @return 201 sin secreto y con no-store
      */
-    @PostMapping(value = "/staff-invitations", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/staff-invitations", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasRole('ADMIN') and hasAuthority('EMAIL_VERIFIED')")
     public ResponseEntity<InvitationDTO> create(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody InvitationRequest request) {
@@ -120,8 +119,7 @@ public class StaffInvitationController {
      * @throws ApiException si falta autorización (401/403), el código o departamento no es válido (422), o el permiso
      *                      ya existe (409)
      */
-    @PostMapping(value = "/users/me/staff-invitation-redemptions", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/users/me/staff-invitation-redemptions", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasRole('CITIZEN') and hasAuthority('EMAIL_VERIFIED')")
     public ResponseEntity<InvitationRedemptionDTO> redeem(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody InvitationRedemptionRequest request) {

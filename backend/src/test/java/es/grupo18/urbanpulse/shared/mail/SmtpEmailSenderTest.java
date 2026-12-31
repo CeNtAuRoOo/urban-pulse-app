@@ -18,6 +18,9 @@ import org.mockito.ArgumentCaptor;
 
 import es.grupo18.urbanpulse.auth.mail.EmailVerificationRequested;
 import es.grupo18.urbanpulse.auth.mail.VerificationEmailListener;
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,24 +31,29 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(OutputCaptureExtension.class)
 class SmtpEmailSenderTest {
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private final OperationMetrics metrics = new OperationMetrics(registry);
+
     @Test
     void listenerContainsUnexpectedAdapterFailuresWithoutExposingEventOrCause(CapturedOutput output) {
         var sender = mock(EmailSender.class);
         doThrow(new IllegalStateException("PRIVATE_SMTP_SECRET")).when(sender).send(any());
         new VerificationEmailListener(sender).send(new EmailVerificationRequested("private@example.org", "01234567"));
-        assertThat(output.getAll()).contains("event=VERIFICATION_EMAIL_INTERNAL_ERROR")
-                .doesNotContain("PRIVATE_SMTP_SECRET", "private@example.org", "01234567");
+        assertThat(output.getAll()).contains("VERIFICATION_EMAIL_INTERNAL_ERROR").doesNotContain("PRIVATE_SMTP_SECRET",
+                "private@example.org", "01234567");
     }
 
     @Test
     void buildsUtf8MultipartWithConfiguredFromAndPlainAndHtmlAlternatives() throws Exception {
         var mail = mock(JavaMailSender.class);
         when(mail.createMimeMessage()).thenReturn(new MimeMessage(Session.getInstance(new Properties())));
-        var sender = new SmtpEmailSender(mail, new MailProperties("no-reply@urbanpulse.test"));
+        var sender = new SmtpEmailSender(metrics, mail, new MailProperties("no-reply@urbanpulse.test"));
         sender.send(new EmailMessage("registered@example.org", "Verifica tu correo", "Código: 01234567",
                 "<p>Código: <strong>01234567</strong></p>"));
         var capture = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mail).send(capture.capture());
+        assertThat(registry.get("urbanpulse.operation").tag("operation", "smtp_send").tag("outcome", "success").timer()
+                .count()).isOne();
         MimeMessage message = capture.getValue();
         message.saveChanges();
         assertThat(message.getAllRecipients()).containsExactly(new InternetAddress("registered@example.org"));

@@ -197,7 +197,7 @@ public interface IncidentRepository extends JpaRepository<Incident, UUID> {
     /**
      * Incluye la cuenta y el episodio vigente del actor tras bloquear el expediente y la topología.
      *
-     * @param id expediente bloqueado
+     * @param id    expediente bloqueado
      * @param actor cuenta que realiza la operación
      * @return fecha más reciente que debe preceder a la escritura
      */

@@ -11,12 +11,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 import es.grupo18.urbanpulse.shared.storage.StorageProperties;
 import software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider;
 import software.amazon.awssdk.core.exception.SdkException;
@@ -26,8 +28,13 @@ import software.amazon.awssdk.services.s3.S3Client;
 import static org.assertj.core.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
 
-/** SDK síncrono real y un servidor de bucle local. Los plazos breves solo rigen en esta prueba. */
+/**
+ * SDK síncrono real y un servidor de bucle local. Los plazos breves solo rigen
+ * en esta prueba.
+ */
 class ObjectStorageServiceTest {
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private final OperationMetrics metrics = new OperationMetrics(registry);
     private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
     private final AtomicInteger active = new AtomicInteger();
     private final AtomicInteger progress = new AtomicInteger();
@@ -45,9 +52,12 @@ class ObjectStorageServiceTest {
         s3 = S3Client.builder().endpointOverride(uri).region(Region.EU_CENTRAL_1).forcePathStyle(true)
                 .credentialsProvider(AnonymousCredentialsProvider.create())
                 .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofMillis(1400))
-                        .apiCallAttemptTimeout(Duration.ofMillis(850))).build();
-        storage = new ObjectStorageService(s3, new StorageProperties(uri, "eu-central-1", "fixture"));
+                        .apiCallAttemptTimeout(Duration.ofMillis(850)))
+                .build();
+        storage = new ObjectStorageService(metrics, s3, new StorageProperties(uri, "eu-central-1", "fixture"));
         assertThat(storage.download("warmup")).containsExactly(1);
+        assertThat(registry.get("urbanpulse.operation").tag("operation", "storage_download")
+                .tag("outcome", "success").timer().count()).isOne();
     }
 
     private void reply(HttpExchange exchange) throws IOException {
@@ -113,6 +123,8 @@ class ObjectStorageServiceTest {
         assertThat(storage.download("maximum")).hasSize(ImageSanitizer.MAX_BYTES);
         assertThatThrownBy(() -> storage.download("excess")).hasStackTraceContaining("Object exceeds allowed size");
         assertThatThrownBy(() -> storage.download("truncated")).isInstanceOf(RuntimeException.class);
+        assertThat(registry.get("urbanpulse.operation").tag("operation", "storage_download")
+                .tag("outcome", "failure").timer().count()).isEqualTo(2);
         assertThat(storage.download("next")).containsExactly(1);
     }
 

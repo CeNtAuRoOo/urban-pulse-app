@@ -12,13 +12,13 @@ import es.grupo18.urbanpulse.identity.model.User;
 /**
  * Detalle de la cuenta para su titular o administración. Los episodios se consultan por separado.
  *
- * @param id identificador de cuenta
- * @param displayName nombre público
- * @param email correo de la cuenta
+ * @param id            identificador de cuenta
+ * @param displayName   nombre público
+ * @param email         correo de la cuenta
  * @param emailVerified estado de verificación del correo
- * @param active estado de la cuenta
- * @param createdAt alta de la cuenta
- * @param roles roles globales de la cuenta
+ * @param active        estado de la cuenta
+ * @param createdAt     alta de la cuenta
+ * @param roles         roles globales de la cuenta
  */
 public record UserDTO(UUID id, String displayName, String email, boolean emailVerified, boolean active,
         Instant createdAt, Set<RoleCode> roles) {

@@ -1,9 +1,10 @@
 package es.grupo18.urbanpulse.categories.dto;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import jakarta.validation.constraints.NotBlank;
 
 import org.hibernate.validator.constraints.CodePointLength;
+
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Datos de alta con límites en puntos de código Unicode.

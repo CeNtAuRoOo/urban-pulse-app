@@ -48,11 +48,13 @@ public class VerificationEmailListener {
         }
 
         catch (MailException ex) {
-            log.warn("event=VERIFICATION_EMAIL_FAILED exceptionType={}", ex.getClass().getName());
+            log.atWarn().addKeyValue("event", "VERIFICATION_EMAIL_FAILED")
+                    .addKeyValue("exceptionType", ex.getClass().getName()).log("No se pudo enviar la verificación");
         }
 
         catch (RuntimeException ex) {
-            log.error("event=VERIFICATION_EMAIL_INTERNAL_ERROR exceptionType={}", ex.getClass().getName());
+            log.atError().addKeyValue("event", "VERIFICATION_EMAIL_INTERNAL_ERROR")
+                    .addKeyValue("exceptionType", ex.getClass().getName()).log("Error al preparar la verificación");
         }
     }
 }

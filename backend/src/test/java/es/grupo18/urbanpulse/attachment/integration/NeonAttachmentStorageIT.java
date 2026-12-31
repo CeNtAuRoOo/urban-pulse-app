@@ -24,7 +24,10 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Ensayo manual de escritura en un bucket desechable. Requiere perfil, consentimiento y destino explícitos. */
+/**
+ * Ensayo manual de escritura en un bucket desechable. Requiere perfil,
+ * consentimiento y destino explícitos.
+ */
 @EnabledIfSystemProperty(named = "urbanpulse.neon.profile", matches = "storage")
 @EnabledIfEnvironmentVariable(named = "NEON_STORAGE_TEST_AUTHORIZED", matches = "true")
 @EnabledIfEnvironmentVariable(named = "NEON_TEST_ENVIRONMENT", matches = "disposable")

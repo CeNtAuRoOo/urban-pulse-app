@@ -1,28 +1,11 @@
 package es.grupo18.urbanpulse.identity.api;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -35,6 +18,9 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import es.grupo18.urbanpulse.identity.dto.AccountSummaryDTO;
 import es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest;
@@ -51,6 +37,21 @@ import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
 import es.grupo18.urbanpulse.shared.security.RestAccessDeniedHandler;
 import es.grupo18.urbanpulse.shared.security.RestAuthenticationEntryPoint;
 import es.grupo18.urbanpulse.shared.security.SecurityConfig;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(UserController.class)
 @Import({ SecurityConfig.class, DatabaseJwtAuthenticationConverter.class, RestAuthenticationEntryPoint.class,
@@ -225,7 +226,9 @@ class UserControllerTest {
     void adminCanListUsers() throws Exception {
         state(RoleCode.CITIZEN, RoleCode.ADMIN);
 
-        OffsetPage<AccountSummaryDTO> page = new OffsetPage<>(List.of(new AccountSummaryDTO(admin.id(), admin.displayName(), true, true, admin.roles())), new PageMetadata(1, 20, 1, 1));
+        OffsetPage<AccountSummaryDTO> page = new OffsetPage<>(
+                List.of(new AccountSummaryDTO(admin.id(), admin.displayName(), true, true, admin.roles())),
+                new PageMetadata(1, 20, 1, 1));
 
         when(userService.getUsers(1, 20, null, null)).thenReturn(page);
 
@@ -241,7 +244,9 @@ class UserControllerTest {
     void adminCanFilterUsers() throws Exception {
         state(RoleCode.CITIZEN, RoleCode.ADMIN);
 
-        OffsetPage<AccountSummaryDTO> page = new OffsetPage<>(List.of(new AccountSummaryDTO(admin.id(), admin.displayName(), true, true, admin.roles())), new PageMetadata(2, 10, 11, 2));
+        OffsetPage<AccountSummaryDTO> page = new OffsetPage<>(
+                List.of(new AccountSummaryDTO(admin.id(), admin.displayName(), true, true, admin.roles())),
+                new PageMetadata(2, 10, 11, 2));
 
         when(userService.getUsers(2, 10, RoleCode.ADMIN, true)).thenReturn(page);
 

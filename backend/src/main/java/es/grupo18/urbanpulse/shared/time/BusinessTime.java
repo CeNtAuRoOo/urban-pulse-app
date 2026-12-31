@@ -9,8 +9,8 @@ public final class BusinessTime {
     }
 
     /**
-     * Selecciona un único instante UTC para el cambio y sus hechos de dominio o auditoría.
-     * Las fechas previas proceden de los agregados bloqueados por la operación.
+     * Selecciona un único instante UTC para el cambio y sus hechos de dominio o auditoría. Las fechas previas proceden
+     * de los agregados bloqueados por la operación.
      *
      * @param observed lectura del reloj inyectado
      * @param previous fechas que deben preceder estrictamente al nuevo hecho
@@ -34,7 +34,8 @@ public final class BusinessTime {
      * @return primer microsegundo admisible o null si no hay límite
      */
     public static Instant lowerBound(Instant from) {
-        if (from == null || from.getNano() % 1_000 == 0) return from;
+        if (from == null || from.getNano() % 1_000 == 0)
+            return from;
         return from.truncatedTo(ChronoUnit.MICROS).plus(1, ChronoUnit.MICROS);
     }
 

@@ -54,11 +54,11 @@ public interface ReportRepository extends JpaRepository<Report, UUID> {
     /**
      * Proyecta los campos del listado administrativo y cuenta solo reportes del mismo ámbito.
      *
-     * @param status estado autorizado, opcional
+     * @param status     estado autorizado, opcional
      * @param incidentId expediente específico o null para el listado global
-     * @param fromDate inicio inclusivo en microsegundos
-     * @param toDate fin inclusivo en microsegundos
-     * @param page desplazamiento y tamaño validados
+     * @param fromDate   inicio inclusivo en microsegundos
+     * @param toDate     fin inclusivo en microsegundos
+     * @param page       desplazamiento y tamaño validados
      * @return selección con total derivado de los mismos predicados
      */
     @Query(SUMMARY + """
@@ -74,9 +74,9 @@ public interface ReportRepository extends JpaRepository<Report, UUID> {
      * Recupera los reportes del titular sin contar el historial ni cargar entidades relacionadas.
      *
      * @param reporter titular autenticado
-     * @param at última fecha entregada o null al inicio
-     * @param id UUID de desempate
-     * @param limit tamaño más una fila para decidir si hay continuación
+     * @param at       última fecha entregada o null al inicio
+     * @param id       UUID de desempate
+     * @param limit    tamaño más una fila para decidir si hay continuación
      * @return tramo de reportes propios sin contar todo el histórico
      */
     @Query(SUMMARY + """

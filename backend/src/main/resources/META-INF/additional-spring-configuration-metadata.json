@@ -3,28 +3,42 @@
     {
       "name": "security.cursor.secret",
       "type": "java.lang.String",
+      "sourceType": "es.grupo18.urbanpulse.shared.security.SecurityConfig",
       "description": "Clave para firmar los cursores de paginación."
     },
     {
       "name": "security.email-verification.cleanup-cron",
       "type": "java.lang.String",
+      "sourceType": "es.grupo18.urbanpulse.auth.service.EmailVerificationCleanup",
       "description": "Expresión cron de Spring de seis campos para la limpieza periódica de verificaciones caducadas. El valor '-' deshabilita la tarea.",
       "defaultValue": "0 0 * * * *"
     },
     {
       "name": "audit.publisher.enabled",
       "type": "java.lang.Boolean",
+      "sourceType": "es.grupo18.urbanpulse.SchedulingConfig",
       "description": "Activa el envío de eventos de la Outbox a RabbitMQ."
     },
     {
       "name": "audit.publisher.poll-delay",
       "type": "java.lang.Long",
-      "description": "Espera en milisegundos entre ciclos de publicación."
+      "sourceType": "es.grupo18.urbanpulse.audit.outbox.OutboxPublisher",
+      "description": "Espera en milisegundos entre ciclos de publicación.",
+      "defaultValue": 250
     },
     {
       "name": "audit.publisher.batch-size",
       "type": "java.lang.Integer",
-      "description": "Número máximo de eventos por lote de publicación."
+      "sourceType": "es.grupo18.urbanpulse.audit.outbox.OutboxPublisher",
+      "description": "Número máximo de eventos por lote de publicación.",
+      "defaultValue": 100
+    },
+    {
+      "name": "audit.publisher.metrics-delay",
+      "type": "java.lang.Long",
+      "sourceType": "es.grupo18.urbanpulse.SchedulingConfig",
+      "description": "Espera en milisegundos entre muestras del estado de la Outbox, incluso con la publicación desactivada.",
+      "defaultValue": 60000
     }
   ]
 }

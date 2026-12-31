@@ -17,14 +17,15 @@ public enum JsonBodyLimits {
     /** Resto de escrituras JSON y terminaciones municipales que prohíben el cuerpo. */
     GENERAL(65_536);
 
-    private static final Pattern AUTH = Pattern.compile("/api/v1/(auth/(login|register|email-verifications/(confirm|resend))"
-            + "|users/me/(password-changes|staff-invitation-redemptions)|staff-invitations(/[^/]+/revocations)?)");
+    private static final Pattern AUTH = Pattern
+            .compile("/api/v1/(auth/(login|register|email-verifications/(confirm|resend))"
+                    + "|users/me/(password-changes|staff-invitation-redemptions)|staff-invitations(/[^/]+/revocations)?)");
     private static final Pattern CREATE = Pattern.compile("/api/v1/(categories|departments|reports"
             + "|reports/[^/]+/(reviews|information-responses)"
             + "|incidents/[^/]+/(priority-decisions|status-changes|comments|assignments(/[^/]+/(acceptance|termination))?)"
             + "|departments/[^/]+/(teams(/[^/]+/members(/[^/]+/termination)?)?|memberships/[^/]+/termination))");
-    private static final Pattern PATCH = Pattern.compile("/api/v1/((reports|users|categories|departments)/[^/]+"
-            + "|departments/[^/]+/teams/[^/]+)");
+    private static final Pattern PATCH = Pattern
+            .compile("/api/v1/((reports|users|categories|departments)/[^/]+" + "|departments/[^/]+/teams/[^/]+)");
     private static final Pattern PUT = Pattern.compile("/api/v1/(reports/[^/]+/incident|incidents/[^/]+/department)");
 
     private final int limit;
@@ -41,8 +42,8 @@ public enum JsonBodyLimits {
      */
     public static String path(HttpServletRequest request) {
         String path = request.getServletPath();
-        return path == null || path.isEmpty()
-                ? request.getRequestURI().substring(request.getContextPath().length()) : path;
+        return path == null || path.isEmpty() ? request.getRequestURI().substring(request.getContextPath().length())
+                : path;
     }
 
     /**
@@ -54,17 +55,17 @@ public enum JsonBodyLimits {
     public boolean applies(HttpServletRequest request) {
         String path = path(request);
         return switch (request.getMethod()) {
-            case "POST" -> (this == IDENTITY ? AUTH : CREATE).matcher(path).matches();
-            case "PATCH" -> this == GENERAL && PATCH.matcher(path).matches();
-            case "PUT" -> this == GENERAL && PUT.matcher(path).matches();
-            default -> false;
+        case "POST" -> (this == IDENTITY ? AUTH : CREATE).matcher(path).matches();
+        case "PATCH" -> this == GENERAL && PATCH.matcher(path).matches();
+        case "PUT" -> this == GENERAL && PUT.matcher(path).matches();
+        default -> false;
         };
     }
 
     /**
      * Lee hasta un byte adicional para detectar el exceso incluso sin Content-Length.
      *
-     * @param request petición original cuyo flujo solo se consume aquí
+     * @param request  petición original cuyo flujo solo se consume aquí
      * @param response destino del rechazo antes de continuar la cadena
      * @param problems emisor de errores HTTP
      * @return contenido íntegro, o null después de responder con 413
@@ -73,7 +74,8 @@ public enum JsonBodyLimits {
     public byte[] read(HttpServletRequest request, HttpServletResponse response, ProblemDetailFactory problems)
             throws IOException {
         byte[] body = request.getInputStream().readNBytes(limit + 1);
-        if (body.length <= limit) return body;
+        if (body.length <= limit)
+            return body;
         problems.write(request, response, HttpStatus.valueOf(413), "PAYLOAD_TOO_LARGE",
                 "El cuerpo JSON no puede superar " + limit + " bytes.");
         return null;

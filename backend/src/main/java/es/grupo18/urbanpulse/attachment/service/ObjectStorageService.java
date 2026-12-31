@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 
 import org.springframework.stereotype.Service;
 
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 import es.grupo18.urbanpulse.shared.storage.StorageProperties;
 
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -19,6 +20,7 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 @RequiredArgsConstructor
 public class ObjectStorageService {
 
+    private final OperationMetrics metrics;
     private final S3Client s3Client;
     private final StorageProperties properties;
 
@@ -34,7 +36,7 @@ public class ObjectStorageService {
         PutObjectRequest request = PutObjectRequest.builder().bucket(properties.bucket()).key(storageKey)
                 .contentType(contentType).build();
 
-        s3Client.putObject(request, RequestBody.fromBytes(data));
+        metrics.measure("storage_upload", () -> s3Client.putObject(request, RequestBody.fromBytes(data)));
     }
 
     /**
@@ -49,14 +51,14 @@ public class ObjectStorageService {
         GetObjectRequest request = GetObjectRequest.builder().bucket(properties.bucket()).key(storageKey).build();
 
         // Consumir el cuerpo dentro de la llamada del SDK mantiene activos tanto el plazo como la cancelación.
-        return s3Client.getObject(request, (metadata, response) -> {
+        return metrics.measure("storage_download", () -> s3Client.getObject(request, (metadata, response) -> {
             byte[] data = response.readNBytes(ImageSanitizer.MAX_BYTES + 1);
             if (data.length > ImageSanitizer.MAX_BYTES) {
                 response.abort();
                 throw new IllegalStateException("Object exceeds allowed size");
             }
             return data;
-        });
+        }));
     }
 
     /**
@@ -68,6 +70,6 @@ public class ObjectStorageService {
 
         DeleteObjectRequest request = DeleteObjectRequest.builder().bucket(properties.bucket()).key(storageKey).build();
 
-        s3Client.deleteObject(request);
+        metrics.measure("storage_compensation", () -> s3Client.deleteObject(request));
     }
 }

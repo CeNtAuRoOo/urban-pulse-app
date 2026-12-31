@@ -6,6 +6,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -29,8 +31,6 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
-
-import lombok.RequiredArgsConstructor;
 
 /**
  * Consulta el detalle y las bandejas de expedientes con los permisos vigentes en la misma instantánea.
@@ -62,15 +62,16 @@ public class IncidentService {
     /**
      * Consulta la bandeja global o de coordinación sobre la misma instantánea que los permisos y el total.
      *
-     * @param actor cuenta autenticada
+     * @param actor        cuenta autenticada
      * @param tokenVersion versión de seguridad
-     * @param page número de página desde uno
-     * @param pageSize tamaño de la página
-     * @param query filtros y ámbito definidos por la operación
+     * @param page         número de página desde uno
+     * @param pageSize     tamaño de la página
+     * @param query        filtros y ámbito definidos por la operación
      * @return incidencias en orden determinista, con prioridad ausente al final cuando se ordena por prioridad
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public OffsetPage<IncidentDTO> directory(UUID actor, long tokenVersion, int page, int pageSize, IncidentDirectory query) {
+    public OffsetPage<IncidentDTO> directory(UUID actor, long tokenVersion, int page, int pageSize,
+            IncidentDirectory query) {
         User user = account(actor, tokenVersion, false);
         if (!query.departmental() && !isStaff(user)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Permisos insuficientes.");
@@ -79,10 +80,10 @@ public class IncidentService {
         query.validate();
         PageMetadata.validate(page, pageSize);
         var keys = incidents.directory(actor, query.departmental(), f.departmentId(), query.unassigned(),
-                query.reviewComplete(), query.readyForRouting(),
-                f.status() == null ? null : f.status().name(), f.priority() == null ? null : f.priority().name(), f.categoryId(),
-                BusinessTime.lowerBound(f.createdFrom()), BusinessTime.upperBound(f.createdTo()), f.sort() == null ? "" : f.sort(),
-                PageRequest.of(page - 1, pageSize));
+                query.reviewComplete(), query.readyForRouting(), f.status() == null ? null : f.status().name(),
+                f.priority() == null ? null : f.priority().name(), f.categoryId(),
+                BusinessTime.lowerBound(f.createdFrom()), BusinessTime.upperBound(f.createdTo()),
+                f.sort() == null ? "" : f.sort(), PageRequest.of(page - 1, pageSize));
         return page(keys, !query.departmental());
     }
 
@@ -166,9 +167,9 @@ public class IncidentService {
     private static IncidentDTO detail(Incident i, boolean global, CurrentAssignment work) {
         var d = i.getAssignedDepartment();
         return new IncidentDTO(i.getId(), "Incidencia " + i.getId(), global ? i.getReportCount() : null,
-                i.getValidatedReportCount(), CategoryResponse.from(i.getCategory()), location(i), i.getStatus(), i.getPriority(),
-                DepartmentSummaryDTO.from(d), i.getCreatedAt(), i.getUpdatedAt(), i.getResolvedAt(), i.getClosedAt(),
-                i.getVersion(), work);
+                i.getValidatedReportCount(), CategoryResponse.from(i.getCategory()), location(i), i.getStatus(),
+                i.getPriority(), DepartmentSummaryDTO.from(d), i.getCreatedAt(), i.getUpdatedAt(), i.getResolvedAt(),
+                i.getClosedAt(), i.getVersion(), work);
     }
 
     /** @return localización sin enriquecimientos ficticios */

@@ -4,6 +4,12 @@ Registro de cambios relevantes de UrbanPulse, inspirado en [Keep a Changelog](ht
 
 ## Sin publicar
 
+### Observabilidad y licencia
+
+- [ADR-021](docs/adr/ADR-021-observabilidad-local.md) incorpora registros JSON en INFO y DEBUG, correlación y métricas de los dos servicios Java, la API de contexto y el programador. La [referencia de indicadores](docs/observability.md) explica los límites de cada señal.
+- `run.ps1 -Observability` activa Prometheus y Grafana locales con recogida protegida y vistas provisionadas. `k6.ps1 -Observability` crea sus propios visores durante el ensayo y conserva el resumen junto a los [informes](k6/README.md). [Comparación de rendimiento](docs/testing.md#observabilidad-y-rendimiento).
+- Se añade la [licencia MIT](LICENSE) al código propio y a sus paquetes. La titularidad debe confirmarse antes de integrar el cambio.
+
 ### Contexto urbano
 
 - [ADR-020](docs/adr/ADR-020-contexto-urbano-microservicio.md) traslada la lectura de activos del dominio a un servicio Python REST en 8083. Expo conserva catálogo, ficha y proximidad mediante `EXPO_PUBLIC_CONTEXT_API_URL`. Las continuaciones antiguas dejan de ser válidas.

@@ -35,6 +35,7 @@
 ## Entorno, pruebas y documentación
 
 - Protege secretos y datos personales según [SECURITY.md](SECURITY.md). Usa plantillas y datos sintéticos. No sobrescribas configuraciones privadas ni expongas credenciales en comandos, registros o informes.
+- Al cambiar la instrumentación, contrasta [registros, series y paneles](docs/observability.md) con la salida real. Conserva el funcionamiento sin visores y el aislamiento de `-Observability` en k6. No incluyas identificadores de petición o recurso en las etiquetas.
 - Usa los [scripts de la raíz](scripts/README.md) en local y en CI. Mantén en `scripts/` los comandos públicos y separa los auxiliares internos por responsabilidad. Deja los derivados públicos de OpenAPI fuera de Git.
 - Sigue la [guía del backend](backend/README.md) y los workflows de `.github/workflows/` para elegir comprobaciones según el alcance. Distingue las pruebas rápidas de los perfiles `postgres-it` e `integration`. Clasifica los nuevos IT y revisa los recuentos de Surefire y Failsafe. Las pruebas contra proveedores reales requieren consentimiento explícito y un entorno desechable.
 - Ejecuta [k6](k6/README.md) y los ensayos con escritura en laboratorios aislados. Verifica proyecto, puertos, bases, montajes y destinos antes de usar credenciales de prueba. Retira solo recursos de pertenencia comprobada. Distingue el smoke de la medición de carga. Cada arranque de desarrollo renueva los tres volúmenes de datos.

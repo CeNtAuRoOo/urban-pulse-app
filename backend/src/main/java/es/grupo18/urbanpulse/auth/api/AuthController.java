@@ -4,6 +4,8 @@ import java.net.URI;
 
 import jakarta.validation.Valid;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -22,8 +24,6 @@ import es.grupo18.urbanpulse.auth.service.AuthService;
 import es.grupo18.urbanpulse.auth.service.EmailVerificationService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
-
-import lombok.RequiredArgsConstructor;
 
 /**
  * Controlador REST encargado de gestionar la autenticación y verificación del correo electrónico de los usuarios.
@@ -82,8 +82,7 @@ public class AuthController {
      * @param request datos necesarios para registrar al nuevo usuario
      * @return 201 con Location de la cuenta creada, JWT e identidad de sesión
      */
-    @PostMapping(value = "/auth/register", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/auth/register", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<TokenDTO> register(@Valid @RequestBody RegisterRequest request) {
         var result = auth.register(request);
         return ResponseEntity.created(URI.create("/api/v1/users/" + result.user().id())).body(result);
@@ -96,8 +95,7 @@ public class AuthController {
      * @param request credenciales de inicio de sesión
      * @return respuesta con el JWT y los datos públicos del usuario autenticado
      */
-    @PostMapping(value = "/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public TokenDTO login(@Valid @RequestBody LoginRequest request) {
         return auth.login(request);
     }

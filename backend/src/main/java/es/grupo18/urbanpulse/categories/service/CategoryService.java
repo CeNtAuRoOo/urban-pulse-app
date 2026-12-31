@@ -41,13 +41,12 @@ public class CategoryService {
     /**
      * Configura el acceso transaccional al catálogo.
      *
-     * @param users bloqueo de la identidad administradora
-     * @param clock reloj de negocio de la escritura
-     * @param recorder registro transaccional de cambios
+     * @param users      bloqueo de la identidad administradora
+     * @param clock      reloj de negocio de la escritura
+     * @param recorder   registro transaccional de cambios
      * @param repository repositorio con unicidad y bloqueo de escritura
      */
-    public CategoryService(CategoryRepository repository,
-            UserRepository users, Clock clock, AuditRecorder recorder) {
+    public CategoryService(CategoryRepository repository, UserRepository users, Clock clock, AuditRecorder recorder) {
         this.clock = clock;
         this.users = users;
         this.recorder = recorder;
@@ -57,16 +56,16 @@ public class CategoryService {
     /**
      * Lee las categorías y el total exacto sobre la misma instantánea del filtro.
      *
-     * @param active si se omite incluye activos e inactivos
-     * @param page número de página desde uno
+     * @param active   si se omite incluye activos e inactivos
+     * @param page     número de página desde uno
      * @param pageSize tamaño de 1 a 100
      * @return resultados ordenados por nombre e identidad y total del mismo filtro
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public OffsetPage<CategoryResponse> findAll(Boolean active, int page, int pageSize) {
         PageMetadata.validate(page, pageSize);
-        return OffsetPage.from(repository.search(active, PageRequest.of(page - 1, pageSize))
-                .map(CategoryResponse::from));
+        return OffsetPage
+                .from(repository.search(active, PageRequest.of(page - 1, pageSize)).map(CategoryResponse::from));
     }
 
     /**
@@ -84,7 +83,7 @@ public class CategoryService {
     /**
      * Normaliza y valida el alta antes de persistir; las categorías inactivas reservan su nombre.
      *
-     * @param actor administrador autenticado
+     * @param actor   administrador autenticado
      * @param version versión de credencial comprobada bajo bloqueo
      * @param request datos de alta; descripción y active pueden ser null
      * @return categoría creada con UUIDv7 y active true si se omitió o era null
@@ -108,7 +107,7 @@ public class CategoryService {
      * Bloquea la fila hasta finalizar la transacción y modifica solo los campos presentes. El índice único protege
      * también renombrados concurrentes; una infracción revierte todo el cambio.
      *
-     * @param actor administrador autenticado
+     * @param actor   administrador autenticado
      * @param version versión de credencial comprobada bajo bloqueo
      * @param id      identidad a conservar
      * @param request campos presentes; descripción vacía limpia el contenido
@@ -139,7 +138,8 @@ public class CategoryService {
         }
         var result = persist(category);
         if (!result.equals(before)) {
-            recorder.record("CATEGORY_UPDATED", "CATEGORY", id, admin.getId(), null, null, BusinessTime.after(clock.instant()),
+            recorder.record("CATEGORY_UPDATED", "CATEGORY", id, admin.getId(), null, null,
+                    BusinessTime.after(clock.instant()),
                     CatalogChanges.details(before.active(), result.active(), !before.name().equals(result.name()),
                             false, !java.util.Objects.equals(before.description(), result.description())));
         }
@@ -204,7 +204,8 @@ public class CategoryService {
      * @throws ApiException si supera el límite
      */
     private void validateDescription(String description) {
-        if (!BusinessText.representable(description)) throw invalid("La descripción contiene texto no válido.");
+        if (!BusinessText.representable(description))
+            throw invalid("La descripción contiene texto no válido.");
         if (description != null && description.codePointCount(0, description.length()) > 500) {
             throw invalid("La descripción no puede superar los 500 caracteres.");
         }

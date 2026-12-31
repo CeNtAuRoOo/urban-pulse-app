@@ -39,14 +39,14 @@ public class InternalAccessSecurityConfig {
     }
 
     /**
-     * Exige una única clave técnica antes de admitir la correlación delegada o procesar el JWT.
-     * La sonda de salud solo requiere la clave. Las consultas requieren además un usuario verificado.
+     * Exige una única clave técnica antes de admitir la correlación delegada o procesar el JWT. La sonda de salud solo
+     * requiere la clave. Las consultas requieren además un usuario verificado.
      *
-     * @param http cadena exclusiva del prefijo interno
-     * @param converter validación de la cuenta en el dominio
-     * @param entry respuesta de autenticación
-     * @param denied respuesta de acceso denegado
-     * @param problems errores del canal técnico
+     * @param http       cadena exclusiva del prefijo interno
+     * @param converter  validación de la cuenta en el dominio
+     * @param entry      respuesta de autenticación
+     * @param denied     respuesta de acceso denegado
+     * @param problems   errores del canal técnico
      * @param serviceKey secreto de servicio, vacío para responder 503
      * @return cadena sin sesión ni acceso CORS
      * @throws Exception si la configuración de seguridad es inválida
@@ -66,13 +66,13 @@ public class InternalAccessSecurityConfig {
     /**
      * Limita la clave de contexto a la decisión de lectura de un usuario verificado.
      *
-     * @param http cadena del prefijo de contexto
-     * @param converter comprobación de cuenta, rol base y versión
-     * @param entry respuesta de autenticación
-     * @param denied respuesta de acceso denegado
-     * @param problems errores del canal técnico
+     * @param http       cadena del prefijo de contexto
+     * @param converter  comprobación de cuenta, rol base y versión
+     * @param entry      respuesta de autenticación
+     * @param denied     respuesta de acceso denegado
+     * @param problems   errores del canal técnico
      * @param serviceKey clave independiente de auditoría, vacía para desactivar
-     * @param auditKey clave reservada a auditoría, para impedir su reutilización
+     * @param auditKey   clave reservada a auditoría, para impedir su reutilización
      * @return cadena interna sin sesión ni CORS
      * @throws Exception si la configuración es inválida
      */
@@ -80,8 +80,8 @@ public class InternalAccessSecurityConfig {
     @Order(2)
     public SecurityFilterChain contextAccessSecurity(HttpSecurity http, DatabaseJwtAuthenticationConverter converter,
             RestAuthenticationEntryPoint entry, RestAccessDeniedHandler denied, ProblemDetailFactory problems,
-            @Value("${CONTEXT_SERVICE_KEY:}") String serviceKey,
-            @Value("${AUDIT_SERVICE_KEY:}") String auditKey) throws Exception {
+            @Value("${CONTEXT_SERVICE_KEY:}") String serviceKey, @Value("${AUDIT_SERVICE_KEY:}") String auditKey)
+            throws Exception {
         if (!serviceKey.isEmpty() && serviceKey.equals(auditKey)) {
             throw new IllegalArgumentException("La clave de contexto debe ser distinta de la de auditoría.");
         }

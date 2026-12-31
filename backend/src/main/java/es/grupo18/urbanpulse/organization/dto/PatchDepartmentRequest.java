@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.organization.dto;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -11,6 +10,8 @@ import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Parche parcial: distingue propiedades omitidas de null explícito y rechaza el objeto vacío.

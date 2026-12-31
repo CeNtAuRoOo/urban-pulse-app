@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.reports.dto.CreateReportRequest;
 import es.grupo18.urbanpulse.reports.dto.ReportDTO;
@@ -33,6 +32,8 @@ import es.grupo18.urbanpulse.shared.pagination.CursorPage;
 import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
 
+import tools.jackson.databind.json.JsonMapper;
+
 /** Registro, consulta y corrección de reportes ciudadanos. */
 @RestController
 @RequestMapping("/api/v1")
@@ -44,8 +45,9 @@ public class ReportController {
 
     /**
      * Configura las rutas y sus precondiciones de representación.
+     *
      * @param service casos de uso autorizados del reporte
-     * @param mapper serialización de la proyección que determina la ETag
+     * @param mapper  serialización de la proyección que determina la ETag
      */
     public ReportController(ReportService service, JsonMapper mapper) {
         this.service = service;
@@ -61,8 +63,7 @@ public class ReportController {
      * @param request datos de alta
      * @return 201, Location y ETag
      */
-    @PostMapping(value = "/reports", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/reports", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<ReportDTO> create(@AuthenticationPrincipal Jwt jwt,
             @RequestBody CreateReportRequest request) {
         ReportDTO result = service.create(subject(jwt), version(jwt), request);
@@ -96,9 +97,9 @@ public class ReportController {
      * Página SQL del titular, incluso cuando también tiene permisos municipales.
      *
      * @throws ApiException 400 por paginación o parámetros no admitidos
-     * @param jwt        titular
-     * @param cursor     continuación opcional del titular
-     * @param pageSize   tamaño
+     * @param jwt      titular
+     * @param cursor   continuación opcional del titular
+     * @param pageSize tamaño
      * @return página propia
      */
     @GetMapping(value = "/reports/mine", produces = "application/json;charset=UTF-8")
@@ -134,8 +135,7 @@ public class ReportController {
      * @param request  correcciones
      * @return detalle y ETag resultante
      */
-    @PatchMapping(value = "/reports/{reportId}", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PatchMapping(value = "/reports/{reportId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<ReportDTO> patch(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @RequestHeader HttpHeaders headers, @RequestBody UpdateReportRequest request) {
         String expected = ReportETags.parse(headers.get(HttpHeaders.IF_MATCH));
@@ -155,9 +155,9 @@ public class ReportController {
      * @return miembros paginados
      */
     @GetMapping(value = "/incidents/{incidentId}/reports", produces = "application/json;charset=UTF-8")
-    public ResponseEntity<OffsetPage<ReportSummaryDTO>> reports(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
-            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam(required = false) ReportStatus status) {
+    public ResponseEntity<OffsetPage<ReportSummaryDTO>> reports(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID incidentId, @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int pageSize, @RequestParam(required = false) ReportStatus status) {
         return ok(service.members(subject(jwt), version(jwt), incidentId, page, pageSize, status));
     }
 

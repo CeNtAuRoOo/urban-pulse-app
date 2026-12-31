@@ -60,6 +60,10 @@ Editar las [fuentes modulares](docs/api/README.md#validar-y-regenerar) y ejecuta
 
 Las migraciones instaladas en bases conservables son inmutables. Coordinar las nuevas versiones entre ramas y ensayarlas tanto en una BD vacía como desde el esquema anterior sobre copias desechables. Consultar [instalación y archivo](docs/deployment.md). El SQL sintético pertenece exclusivamente al entorno Compose. Los tests ordinarios utilizan PostgreSQL efímero y dobles S3.
 
+Para **observabilidad**, contrasta los [indicadores](docs/observability.md) con los nombres exportados, los permisos, las unidades y los paneles. Comprueba INFO y DEBUG con datos sintéticos, la denegación sin clave y la aplicación sin visores. Ejecuta `./scripts/test.ps1 -Target tools` y los perfiles afectados. Al cambiar una utilidad Java compartida, edita la fuente del dominio y ejecuta `node tools/contracts/sync-http.mjs`. Valida con `node tools/contracts/sync-http.mjs --check`. Conserva los informes locales fuera de Git y resume en [pruebas](docs/testing.md) las condiciones de la medición.
+
+La [licencia MIT](LICENSE) del código propio se incluye en ambos JAR y en la distribución Python. Cuando el equipo confirme año y titulares, actualiza la línea de copyright de la raíz y sincroniza `backend/src/main/resources/META-INF/LICENSE`, `audit-service/src/main/resources/META-INF/LICENSE` y `urban-context-service/LICENSE`. El test de herramientas comprueba la igualdad de los cuatro textos. Conserva los avisos independientes de terceros.
+
 ## Pull Requests
 
 Usar la [plantilla](.github/pull_request_template.md): descripción, tipo, alcance, pruebas, checklist e issue asociado cuando exista. Para un tag funcional, incluir operaciones y DTO revisados, entidades/relaciones comprobadas, decisiones abiertas, migraciones, pruebas ejecutadas y compatibilidad con otros tags.

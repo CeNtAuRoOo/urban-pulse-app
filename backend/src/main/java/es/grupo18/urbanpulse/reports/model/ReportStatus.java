@@ -16,6 +16,7 @@ public enum ReportStatus {
 
     /**
      * Comprueba la transición individual de revisión solicitada.
+     *
      * @param target destino propuesto por la revisión o la respuesta del informante
      * @return si la transición pertenece al ciclo de revisión
      */

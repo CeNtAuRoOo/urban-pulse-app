@@ -24,7 +24,6 @@ import es.grupo18.urbanpulse.processing.repository.DepartmentReferralRepository;
 import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.service.ReportAccess;
 import es.grupo18.urbanpulse.shared.error.ApiException;
-import es.grupo18.urbanpulse.shared.security.RequestCorrelation;
 
 /** Adaptador interno que reutiliza las decisiones vigentes de identidad y acceso al reporte. */
 @Service
@@ -81,8 +80,8 @@ public class AuditAccessService {
             referrals.visibleLabels(incident.getId(), report.getAssociatedAt())
                     .forEach(label -> names.put(label.getId(), label.getName()));
         if (names.size() > 1_000) {
-            LoggerFactory.getLogger(AuditAccessService.class).warn("event=CONTEXT_DESTINATION_LIMIT requestId={}",
-                    RequestCorrelation.id());
+            LoggerFactory.getLogger(AuditAccessService.class).atWarn().addKeyValue("event", "CONTEXT_DESTINATION_LIMIT")
+                    .log("Demasiados destinos en el contexto");
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
                     "Contexto demasiado extenso.");
         }

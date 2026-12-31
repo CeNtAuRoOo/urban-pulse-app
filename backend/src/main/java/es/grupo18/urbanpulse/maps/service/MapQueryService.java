@@ -2,6 +2,8 @@ package es.grupo18.urbanpulse.maps.service;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -12,14 +14,14 @@ import es.grupo18.urbanpulse.maps.dto.MapIncidentsDTO;
 import es.grupo18.urbanpulse.maps.repository.MapIncidentRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.error.DatabaseFailure;
-
-import lombok.RequiredArgsConstructor;
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 
 /** Compone una vista del mapa con los permisos y los datos de la misma instantánea. */
 @Service
 @RequiredArgsConstructor
 public class MapQueryService {
 
+    private final OperationMetrics metrics;
     private final MapVisibilityPolicy visibility;
     private final MapIncidentRepository incidents;
     private final MapTitlePolicy titles;
@@ -37,7 +39,7 @@ public class MapQueryService {
     public MapIncidentsDTO find(UUID actor, long tokenVersion, MapQuery query) {
         try {
             var access = visibility.authorize(actor, tokenVersion);
-            var rows = incidents.find(query, access);
+            var rows = metrics.measure("map_query", () -> incidents.find(query, access));
             if (rows.size() > MapIncidentRepository.MAX_FEATURES) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "MAP_RESULT_LIMIT",
                         "Hay demasiados elementos. Reduce el área o el zoom para agrupar más.");
@@ -56,7 +58,8 @@ public class MapQueryService {
             }).toList();
             return new MapIncidentsDTO(items, items.size(), rows.stream().mapToLong(r -> r.incidentCount()).sum());
         } catch (RuntimeException failure) {
-            if (DatabaseFailure.classify(failure) != DatabaseFailure.TIMEOUT) throw failure;
+            if (DatabaseFailure.classify(failure) != DatabaseFailure.TIMEOUT)
+                throw failure;
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "MAP_QUERY_TIMEOUT",
                     "Consulta temporalmente no disponible. Reduce el área o vuelve a intentarlo.");
         }

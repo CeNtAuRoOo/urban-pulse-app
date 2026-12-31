@@ -7,6 +7,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
@@ -15,9 +16,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.audit.config.SecurityConfig;
 import es.grupo18.urbanpulse.audit.exception.ProblemHandler;
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 import es.grupo18.urbanpulse.shared.security.HttpOrigins;
 
 class HttpOriginsTest {
+    private static final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private static final OperationMetrics metrics = new OperationMetrics(registry);
     @Test
     void acceptsOnlyExplicitHttpOriginsAtConfigurationTime() {
         var allowed = List.of("http://localhost:8888", "https://example.org", "http://[::1]:8080/");
@@ -52,7 +56,7 @@ class HttpOriginsTest {
                         new ApplicationConversionService()))
                 .withBean(JsonMapper.class, () -> JsonMapper.builder().build())
                 .withBean(BackendIdentityClient.class, () -> new BackendIdentityClient(URI.create("http://127.0.0.1:9"),
-                        "k".repeat(32), Duration.ofSeconds(1), Duration.ofSeconds(1)))
+                        "k".repeat(32), Duration.ofSeconds(1), Duration.ofSeconds(1), metrics))
                 .withPropertyValues("audit.cursor-secret=BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
                         "audit.allowed-origins=" + origins);
     }

@@ -20,6 +20,14 @@
     <name>UrbanPulse</name>
     <description>Plataforma cloud para la gestión inteligente de incidencias urbanas mediante una API REST.</description>
 
+    <licenses>
+        <license>
+            <name>MIT</name>
+            <url>https://opensource.org/license/mit</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
     <properties>
         <java.version>25</java.version>
         <aws.sdk.version>2.56.0</aws.sdk.version>
@@ -83,6 +91,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+            <scope>runtime</scope>
         </dependency>
 
         <!-- Correo transaccional y almacenamiento privado de fotografías. -->

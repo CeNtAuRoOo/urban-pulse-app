@@ -41,13 +41,13 @@ public class DepartmentService {
     /**
      * Configura la persistencia compartida con Invitaciones.
      *
-     * @param clock reloj de negocio de la escritura
-     * @param recorder registro transaccional de cambios
+     * @param clock                reloj de negocio de la escritura
+     * @param recorder             registro transaccional de cambios
      * @param users                bloqueo transaccional de organización
      * @param departmentRepository repositorio único de departamentos
      */
-    public DepartmentService(DepartmentRepository departmentRepository, UserRepository users,
-            Clock clock, AuditRecorder recorder) {
+    public DepartmentService(DepartmentRepository departmentRepository, UserRepository users, Clock clock,
+            AuditRecorder recorder) {
         this.clock = clock;
         this.recorder = recorder;
         this.users = users;
@@ -57,16 +57,16 @@ public class DepartmentService {
     /**
      * Lee las unidades y el total exacto sobre la misma instantánea del filtro.
      *
-     * @param active si se omite incluye activos e inactivos
-     * @param page número de página desde uno
+     * @param active   si se omite incluye activos e inactivos
+     * @param page     número de página desde uno
      * @param pageSize tamaño de 1 a 100
      * @return resultados ordenados por nombre e identidad y total del mismo filtro
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public OffsetPage<DepartmentResponse> findAll(Boolean active, int page, int pageSize) {
         PageMetadata.validate(page, pageSize);
-        return OffsetPage.from(departmentRepository.search(active, PageRequest.of(page - 1, pageSize))
-                .map(this::toResponse));
+        return OffsetPage
+                .from(departmentRepository.search(active, PageRequest.of(page - 1, pageSize)).map(this::toResponse));
     }
 
     /**
@@ -84,7 +84,7 @@ public class DepartmentService {
     /**
      * Normaliza nombre y código y persiste una unidad en una única transacción.
      *
-     * @param actor administrador autenticado
+     * @param actor   administrador autenticado
      * @param version versión de credencial comprobada bajo bloqueo
      * @param request alta validada; active omitido o null equivale a true
      * @return unidad persistida con UUIDv7
@@ -108,7 +108,7 @@ public class DepartmentService {
      * Bloquea la unidad hasta finalizar la transacción para conservar cambios concurrentes y coordinarse con
      * Invitaciones.
      *
-     * @param actor administrador autenticado
+     * @param actor   administrador autenticado
      * @param version versión de credencial comprobada bajo bloqueo
      * @param id      UUID de departamento
      * @param request parche validado; null en la representación Java significa campo omitido
@@ -122,8 +122,7 @@ public class DepartmentService {
             users.lockAccountAdministration();
         }
         var admin = AccountAccess.administrator(users, actor, version, true);
-        Department department = departmentRepository.findForUpdate(id)
-                .orElseThrow(DepartmentNotFoundException::new);
+        Department department = departmentRepository.findForUpdate(id).orElseThrow(DepartmentNotFoundException::new);
         var before = toResponse(department);
         var fields = fields(Objects.requireNonNullElse(request.name(), department.getName()),
                 Objects.requireNonNullElse(request.code(), department.getCode()),
@@ -135,11 +134,13 @@ public class DepartmentService {
             throw new ApiException(HttpStatus.CONFLICT, "DEPARTMENT_HAS_OPEN_INCIDENTS",
                     "El departamento tiene incidencias abiertas.");
         }
-        if (!department.update(fields, active, clock.instant())) return before;
+        if (!department.update(fields, active, clock.instant()))
+            return before;
         var result = persist(department);
         recorder.record("DEPARTMENT_UPDATED", "DEPARTMENT", id, admin.getId(), null, null, department.getUpdatedAt(),
                 CatalogChanges.details(before.active(), result.active(), !before.name().equals(result.name()),
-                        !before.code().equals(result.code()), !Objects.equals(before.description(), result.description())));
+                        !before.code().equals(result.code()),
+                        !Objects.equals(before.description(), result.description())));
         return result;
     }
 
@@ -156,7 +157,8 @@ public class DepartmentService {
         try {
             return toResponse(departmentRepository.saveAndFlush(department));
         } catch (DataIntegrityViolationException exception) {
-            if (UniqueViolation.matches(exception, "uk_departments_name_normalized", "uk_departments_code_normalized")) {
+            if (UniqueViolation.matches(exception, "uk_departments_name_normalized",
+                    "uk_departments_code_normalized")) {
                 throw new DuplicateDepartmentException();
             }
             throw exception;

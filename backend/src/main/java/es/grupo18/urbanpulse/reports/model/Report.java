@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.reports.model;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -31,6 +30,7 @@ import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.model.Location;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Reporte con titular inmutable, corrección limitada a REPORTED y versión optimista. Las fechas del núcleo se truncan a
@@ -168,10 +168,11 @@ public class Report {
     }
 
     /**
-     * Traslada el reporte bajo los bloqueos de ambos expedientes y del reporte.
-     * Conserva contenido y revisión, y fecha la nueva asociación en la misma modificación.
+     * Traslada el reporte bajo los bloqueos de ambos expedientes y del reporte. Conserva contenido y revisión, y fecha
+     * la nueva asociación en la misma modificación.
+     *
      * @param target expediente operativo de destino autorizado
-     * @param at instante común de la operación
+     * @param at     instante común de la operación
      */
     public void reassociate(Incident target, Instant at) {
         incident = Objects.requireNonNull(target);

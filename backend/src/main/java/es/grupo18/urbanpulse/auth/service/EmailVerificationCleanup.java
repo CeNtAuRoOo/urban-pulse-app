@@ -18,8 +18,8 @@ import es.grupo18.urbanpulse.auth.config.EmailVerificationProperties;
 /**
  * Limpieza limitada por lotes y número de transacciones por barrido.
  *
- * Las cuentas con referencias históricas desde pertenencias, invitaciones o hechos de dominio se conservan íntegramente y se
- * excluyen antes de limitar el lote. Se revalida la ausencia de referencias bajo bloqueo de usuario; no se borra
+ * Las cuentas con referencias históricas desde pertenencias, invitaciones o hechos de dominio se conservan íntegramente
+ * y se excluyen antes de limitar el lote. Se revalida la ausencia de referencias bajo bloqueo de usuario; no se borra
  * historia ni se añade CASCADE. Los códigos caducados se limpian por separado.
  *
  * Retención: 24 h sin verificar; barrido horario, sin garantía exacta antes de 25 h si hay bloqueos, fallos o más filas
@@ -83,12 +83,14 @@ public class EmailVerificationCleanup {
             var result = clean();
 
             if (result.codes() + result.users() > 0) {
-                log.info("event=VERIFICATION_CLEANUP codes={} users={}", result.codes(), result.users());
+                log.atInfo().addKeyValue("event", "VERIFICATION_CLEANUP").addKeyValue("codes", result.codes())
+                        .addKeyValue("users", result.users()).log("Limpieza de verificaciones");
             }
         }
 
         catch (RuntimeException ex) {
-            log.error("event=VERIFICATION_CLEANUP_FAILED exceptionType={}", ex.getClass().getName());
+            log.atError().addKeyValue("event", "VERIFICATION_CLEANUP_FAILED")
+                    .addKeyValue("exceptionType", ex.getClass().getName()).log("Falló la limpieza de verificaciones");
         }
     }
 
@@ -146,14 +148,16 @@ public class EmailVerificationCleanup {
                 """ + WITHOUT_HISTORY + " order by u.created_at, u.id limit ? for update of u skip locked",
                 (rs, row) -> rs.getObject(1, UUID.class), cutoff, properties.cleanupBatchSize());
 
-        if (ids.isEmpty()) return 0;
+        if (ids.isEmpty())
+            return 0;
 
         // Nueva sentencia y nueva instantánea READ COMMITTED una vez adquiridos todos los bloqueos.
         UUID[] expired = jdbc.queryForList("""
                 select u.id from users u
                 where u.id = any (?::uuid[]) and not u.email_verified and u.created_at <= ? and
                 """ + WITHOUT_HISTORY, UUID.class, ids.toArray(UUID[]::new), cutoff).toArray(UUID[]::new);
-        if (expired.length == 0) return 0;
+        if (expired.length == 0)
+            return 0;
 
         jdbc.update("delete from email_verifications where user_id = any (?::uuid[])", (Object) expired);
         jdbc.update("delete from user_roles where user_id = any (?::uuid[])", (Object) expired);

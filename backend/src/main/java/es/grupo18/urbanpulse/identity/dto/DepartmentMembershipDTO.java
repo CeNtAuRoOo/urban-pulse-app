@@ -10,13 +10,14 @@ import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
 /**
  * Episodio de pertenencia. Un reingreso crea otro identificador, aunque coincidan usuario, rol y unidad.
  *
- * @param id identificador del episodio, usado para finalizar esta pertenencia
+ * @param id         identificador del episodio, usado para finalizar esta pertenencia
  * @param department departamento al que corresponde la pertenencia
  * @param role       código del rol departamental
  * @param joinedAt   fecha y hora de inicio de la pertenencia
  * @param leftAt     fecha y hora de finalización, o null si continúa activa
  */
-public record DepartmentMembershipDTO(UUID id, DepartmentResponse department, RoleCode role, Instant joinedAt, Instant leftAt) {
+public record DepartmentMembershipDTO(UUID id, DepartmentResponse department, RoleCode role, Instant joinedAt,
+        Instant leftAt) {
 
     /**
      * Construye el DTO a partir de una entidad de pertenencia departamental. Selecciona únicamente los datos del

@@ -115,11 +115,11 @@ public class WorkEvidenceService {
                             """).params(job, s.actor(), photo.filename(), photo.type().getMimeType(),
                             photo.bytes().length, key, description, Timestamp.from(at))
                     .query(WorkEvidence.class).single();
-            recorder.record("TECHNICAL_EVIDENCE_CREATED","TECHNICAL_EVIDENCE",evidence.id(),s.actor(),null,s.incident(),at,
-                    java.util.Map.of("assignmentId",job.toString()));
+            recorder.record("TECHNICAL_EVIDENCE_CREATED", "TECHNICAL_EVIDENCE", evidence.id(), s.actor(), null,
+                    s.incident(), at, java.util.Map.of("assignmentId", job.toString()));
             return evidence;
-        }, () -> read.execute(tx -> sql.sql("select exists(select from work_evidence where storage_key=?)")
-                .param(key).query(Boolean.class).single()));
+        }, () -> read.execute(tx -> sql.sql("select exists(select from work_evidence where storage_key=?)").param(key)
+                .query(Boolean.class).single()));
     }
 
     /**
@@ -198,8 +198,8 @@ public class WorkEvidenceService {
             Instant at = BusinessTime.after(clock.instant(), incidents.latestActorActivity(s.incident(), s.actor()));
             sql.sql("update work_evidence set deleted_at=?,deleted_by=? where id=?")
                     .params(Timestamp.from(at), s.actor(), id).update();
-            recorder.record("TECHNICAL_EVIDENCE_DELETED","TECHNICAL_EVIDENCE",id,s.actor(),null,s.incident(),at,
-                    java.util.Map.of("assignmentId",job.toString()));
+            recorder.record("TECHNICAL_EVIDENCE_DELETED", "TECHNICAL_EVIDENCE", id, s.actor(), null, s.incident(), at,
+                    java.util.Map.of("assignmentId", job.toString()));
         });
     }
 

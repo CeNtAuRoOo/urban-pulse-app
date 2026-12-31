@@ -2,6 +2,8 @@ package es.grupo18.urbanpulse.maps.api;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -22,8 +24,6 @@ import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.ratelimit.RateLimitProperties.Policy;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
-
-import lombok.RequiredArgsConstructor;
 
 /** Publica marcadores y agrupaciones del mapa provincial para la identidad autenticada. */
 @RestController

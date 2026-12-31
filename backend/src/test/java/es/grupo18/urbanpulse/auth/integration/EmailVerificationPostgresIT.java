@@ -137,7 +137,8 @@ class EmailVerificationPostgresIT {
         jdbc.update("delete from user_roles");
         jdbc.update("delete from users");
         messages.clear();
-        // El JWT y su validación comparten el mismo instante, incluso si se reajusta el reloj de Docker.
+        // El JWT y su validación comparten el mismo instante, incluso si se reajusta el
+        // reloj de Docker.
         // Las pruebas de caducidad avanzan explícitamente este reloj.
         when(clock.instant()).thenReturn(Instant.now());
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
@@ -218,7 +219,7 @@ class EmailVerificationPostgresIT {
                 "Bearer " + token.accessToken())).andExpect(status().isAccepted()).andExpect(content().string(""));
         assertThat(requests.findById(token.user().id()).orElseThrow().getCodeHash()).isNotEqualTo(previous);
         assertThat(auth.login(new LoginRequest("person@example.org", "password-123")).user().emailVerified()).isFalse();
-        assertThat(output.getAll()).contains("event=VERIFICATION_EMAIL_FAILED").doesNotContain("PRIVATE_SMTP",
+        assertThat(output.getAll()).contains("VERIFICATION_EMAIL_FAILED").doesNotContain("PRIVATE_SMTP",
                 "PRIVATE_SECRET", token.accessToken(), "person@example.org");
     }
 
@@ -511,7 +512,7 @@ class EmailVerificationPostgresIT {
                 .when(brokenJdbc).update(anyString(), any(Object[].class));
         var broken = new EmailVerificationCleanup(brokenJdbc, manager, settings, clock);
         broken.scheduledCleanup();
-        assertThat(output.getAll()).contains("event=VERIFICATION_CLEANUP_FAILED")
+        assertThat(output.getAll()).contains("VERIFICATION_CLEANUP_FAILED")
                 .doesNotContain("PRIVATE_DB_CREDENTIAL");
         assertThat(cleanup.clean()).isEqualTo(new EmailVerificationCleanup.Result(0, 0));
     }
@@ -522,20 +523,20 @@ class EmailVerificationPostgresIT {
         UUID id = token.user().id();
         assertThatThrownBy(
                 () -> jdbc.update("update email_verifications set code_hash=? where user_id=?", new byte[31], id))
-                        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThatThrownBy(
                 () -> jdbc.update("update email_verifications set expires_at=created_at where user_id=?", id))
-                        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbc.update(
                 "update email_verifications set expires_at=created_at + interval '11 minutes' where user_id=?", id))
-                        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbc
                 .update("insert into email_verifications select * from email_verifications where user_id=?", id))
-                        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThatThrownBy(
                 () -> jdbc.update("insert into email_verifications values (?, ?, now(), now() + interval '1 minute')",
                         UUID.randomUUID(), new byte[32]))
-                                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
     @Test

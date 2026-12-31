@@ -9,16 +9,22 @@ import { drain, seedTwice } from "../tools/integration/reconcile.mjs";
 import { acceptance, corrected, incidentId, ranking, reportId, routed } from "./lib/fixtures.js";
 import { measure } from "./measure.mjs";
 import { plan } from "./plan.mjs";
+import { evidence, remoteWrite, serverSample } from "./observability.mjs";
 
-const [, , mode = "acceptance", selection] = process.argv;
-assert.ok(process.argv.length <= 4, "Uso: scripts/k6.ps1 -Suite o -Scenario");
+const args = process.argv.slice(2);
+const observability = args.at(-1) === "--observability";
+if (observability) args.pop();
+const [mode = "acceptance", selection] = args;
+assert.ok(args.length <= 2, "Uso: scripts/k6.ps1 -Suite o -Scenario [-Observability]");
 const selected = plan(mode, selection);
 const env = childEnvironment();
 const run = (binary, args) => execFileSync(binary, args, { env, encoding: "utf8" }).trim();
 const version = run("k6", ["version"]);
 assert.match(version, /\bv(?:1\.4\.2|2\.4\.0)\b/);
 const head = run("git", ["rev-parse", "HEAD"]);
-const edited = !!run("git", ["status", "--porcelain", "--", "backend", "audit-service", "k6", "compose.yaml", "scripts/k6.ps1", "tools/integration"]);
+const edited = !!run("git", ["status", "--porcelain", "--", "backend", "audit-service", "k6",
+  "compose.yaml", "compose.observability.yaml", "observability", "scripts/k6.ps1", "scripts/lib/common.ps1",
+  "scripts/env", "tools/integration"]);
 execFileSync(process.execPath, ["--experimental-vm-modules", "--test", "k6/tests/offline.test.mjs",
   "k6/tests/measure.test.mjs", "k6/tests/plan.test.mjs"], { env, stdio: "inherit" });
 
@@ -82,7 +88,7 @@ async function token(lab, role) {
 await withLab(async lab => {
   await seedTwice(lab);
   const fixture = lab.sql("select count(*) from audit_outbox");
-  const baseline = { head, edited, version, mode, selected: [...selected], fixture, ingestion: "drained", project: lab.project,
+  const baseline = { head, edited, version, mode, observability, selected: [...selected], fixture, ingestion: "drained", project: lab.project,
     docker: run("docker", ["info", "--format", "{{.ServerVersion}} {{.OSType}} {{.NCPU}} CPU {{.MemTotal}} bytes"]),
     backend: lab.inspect("backend").Image, audit: lab.inspect("audit-service").Image };
   const settings = { ...config, BASE_URL: lab.backend, AUDIT_BASE_URL: lab.audit, K6_PROJECT: lab.project };
@@ -91,6 +97,8 @@ await withLab(async lab => {
     if (!selected.has(name)) return;
     if (role && !tokens[role]) tokens[role] = await token(lab, role);
     await lab.ready(true);
+    const output = observability ? remoteWrite(lab.prometheusPort, name) : { args: [], env: {} };
+    const before = observability && await serverSample(lab.prometheusPort);
     console.log("Ensayo", name);
     const file = resolve(directory, name);
     const log = openSync(file + ".log", "w");
@@ -98,8 +106,8 @@ await withLab(async lab => {
     let exit;
     try {
       const child = spawn("k6", ["run", "--quiet", "--no-color", "--config", "k6/isolated.json",
-        "--out", "json=" + file + ".json", "k6/scenarios/" + script + ".js"], {
-        env: { ...env, ...options, ...(role ? { [role + "_TOKEN"]: tokens[role] } : {}),
+        "--out", "json=" + file + ".json", ...output.args, "k6/scenarios/" + script + ".js"], {
+        env: { ...env, ...options, ...output.env, ...(role ? { [role + "_TOKEN"]: tokens[role] } : {}),
           K6_WEB_DASHBOARD: "true", K6_WEB_DASHBOARD_PORT: "-1", K6_WEB_DASHBOARD_EXPORT: file + ".html",
           K6_WEB_DASHBOARD_PERIOD: script.startsWith("smoke-") ? "50ms" : "1s" },
         stdio: ["ignore", log, log], timeout: 1_200_000,
@@ -109,6 +117,14 @@ await withLab(async lab => {
     const raw = existsSync(file + ".json") ? readFileSync(file + ".json", "utf8") : "";
     const points = raw.split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
     const metrics = measure(points, expected, script === "smoke-audit");
+    if (observability && exit === 0 && !metrics.problems.length) {
+      try {
+        metrics.observation = await evidence(lab.prometheusPort, name, metrics, before);
+      } catch (error) {
+        console.error("Fallo al contrastar la telemetría", error);
+        metrics.problems.push("Recepción incompleta o incoherente en Prometheus");
+      }
+    }
     const ok = exit === 0 && !metrics.problems.length;
     const record = { name, script, exit, ok, ...baseline, options, expected, ...metrics,
       ...(options.READ_PROFILE === "acceptance" ? { scenario: acceptance } : {}) };
@@ -167,4 +183,4 @@ await withLab(async lab => {
   assert.equal(lab.sql("select count(*) from reports where title='Prueba k6 " + runId +
     "-1-0' and version=1 and reporter_user_id='" + reportId("001") + "'"), "1");
   console.log("Verificados un alta, una corrección y sus tres hechos.");
-});
+}, { observability });

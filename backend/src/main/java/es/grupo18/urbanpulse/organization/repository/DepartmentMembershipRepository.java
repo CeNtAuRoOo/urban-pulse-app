@@ -21,9 +21,9 @@ public interface DepartmentMembershipRepository extends JpaRepository<Department
      *
      * @param userId titular del historial
      * @param active true para vigentes, false para finalizados, null para todos
-     * @param at última alta entregada, con precisión de base de datos
-     * @param id último episodio entregado en ese instante
-     * @param limit tamaño solicitado más uno
+     * @param at     última alta entregada, con precisión de base de datos
+     * @param id     último episodio entregado en ese instante
+     * @param limit  tamaño solicitado más uno
      * @return tramo en orden de alta descendente y UUID ascendente
      */
     @EntityGraph(attributePaths = { "department", "role" })

@@ -483,8 +483,8 @@ class MapPostgresIT {
 
         // Solo el reloj y el UUID dependen de la ejecución. El resto se comparte con los dobles de k6.
         for (var entry : java.util.Map.of("maps-incident", markerHttp, "maps-owner", http(author, CLOSE)).entrySet()) {
-            var example = json.readTree(java.nio.file.Files.readString(
-                    java.nio.file.Path.of("../k6/fixtures", entry.getKey() + ".json")));
+            var example = json.readTree(
+                    java.nio.file.Files.readString(java.nio.file.Path.of("../k6/fixtures", entry.getKey() + ".json")));
             var item = (tools.jackson.databind.node.ObjectNode) example.at("/items/0");
             item.put("incidentId", id.toString()).put("title", "Incidencia " + id);
             var actual = json.readTree(entry.getValue());

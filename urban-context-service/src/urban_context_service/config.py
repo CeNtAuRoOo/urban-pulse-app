@@ -1,7 +1,6 @@
 """Configuración por proceso. Los secretos de identidad no llegan al planificador."""
 
 import base64
-import logging
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -21,7 +20,7 @@ class Database(BaseSettings):
     db_user: str
     db_password: SecretStr = Field(min_length=1)
     db_sslmode: Literal["disable", "require", "verify-full"] = "verify-full"
-    log_level: Literal["INFO", "WARNING", "ERROR"] = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     def url(self) -> URL:
         return URL.create(
@@ -47,10 +46,6 @@ class Database(BaseSettings):
                 "options": "-c statement_timeout=30000 -c timezone=UTC",
             },
         )
-
-    def configure_logs(self):
-        logging.basicConfig(level=self.log_level, format="%(asctime)s %(levelname)s %(message)s")
-        logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class ApiSettings(Database):

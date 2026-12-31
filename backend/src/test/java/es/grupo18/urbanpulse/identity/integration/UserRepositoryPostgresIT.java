@@ -149,8 +149,7 @@ class UserRepositoryPostgresIT {
     void findForEmailVerificationReturnsUserInsideTransaction() {
         UUID id = insertUser("Verification", "verification@example.org", true, false, 0, Instant.now());
 
-        User result = new TransactionTemplate(manager)
-                .execute(status -> users.findForUpdate(id).orElseThrow());
+        User result = new TransactionTemplate(manager).execute(status -> users.findForUpdate(id).orElseThrow());
 
         assertThat(result).isNotNull();
         assertThat(result.getId()).isEqualTo(id);
@@ -376,8 +375,9 @@ class UserRepositoryPostgresIT {
                 release.countDown();
             }
             password.get(20, java.util.concurrent.TimeUnit.SECONDS);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> profile.get(20, java.util.concurrent.TimeUnit.SECONDS))
-                    .cause().isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status().value()).isEqualTo(401));
+            org.assertj.core.api.Assertions
+                    .assertThatThrownBy(() -> profile.get(20, java.util.concurrent.TimeUnit.SECONDS)).cause()
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status().value()).isEqualTo(401));
         }
         User persisted = users.findById(id).orElseThrow();
         assertThat(persisted.getTokenVersion()).isEqualTo(1);
@@ -426,7 +426,8 @@ class UserRepositoryPostgresIT {
                 new es.grupo18.urbanpulse.auth.config.EmailVerificationProperties("unused-test-secret", 1, 10),
                 java.time.Clock.systemUTC());
         assertThat(smallBatch.clean().users()).isEqualTo(4);
-        assertThat(users.findAll()).extracting(user -> user.getId()).containsExactlyInAnyOrder(creator, redeemer, revoker);
+        assertThat(users.findAll()).extracting(user -> user.getId()).containsExactlyInAnyOrder(creator, redeemer,
+                revoker);
         assertThat(jdbc.queryForObject("select count(*) from staff_invitations", Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from audit_outbox", Integer.class)).isEqualTo(1);
     }
@@ -441,8 +442,10 @@ class UserRepositoryPostgresIT {
         writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         var first = BeforePageCount.during(() -> service.getUsers(1, 1, RoleCode.TECHNICIAN, true),
                 () -> writer.executeWithoutResult(tx -> {
-                    assertThat(jdbc.update("update department_memberships set left_at=now() where user_id=?", id)).isOne();
-                    assertThat(jdbc.update("delete from user_roles where user_id=? and role_code='OPERATOR'", id)).isOne();
+                    assertThat(jdbc.update("update department_memberships set left_at=now() where user_id=?", id))
+                            .isOne();
+                    assertThat(jdbc.update("delete from user_roles where user_id=? and role_code='OPERATOR'", id))
+                            .isOne();
                 }));
         assertThat(first.pagination().totalItems()).isOne();
         assertThat(first.data().getFirst().id()).isEqualTo(id);
@@ -463,7 +466,8 @@ class UserRepositoryPostgresIT {
             var id = insertUser("Persona " + i, "size" + i + "@example.org", true, true, 0,
                     Instant.parse("2026-01-01T00:00:00Z").minusSeconds(i));
             assignRole(id, RoleCode.CITIZEN);
-            if (i == 0) target = id;
+            if (i == 0)
+                target = id;
         }
         var first = target;
         jdbc.update("update users set password_hash=? where id=?", passwords.encode("synthetic-login"), first);
@@ -478,8 +482,9 @@ class UserRepositoryPostgresIT {
         requests.put("page1", () -> service.getUsers(1, 1, null, null));
         requests.put("page100", () -> service.getUsers(1, 100, null, null));
         try {
-            for (var call : requests.values()) json.writeValueAsBytes(call.get());
-            for (int episodes : new int[] {0, 1, 100}) {
+            for (var call : requests.values())
+                json.writeValueAsBytes(call.get());
+            for (int episodes : new int[] { 0, 1, 100 }) {
                 if (episodes > 0) {
                     jdbc.update("""
                             insert into department_memberships(id,user_id,department_id,role_code,joined_at,left_at)
@@ -494,8 +499,10 @@ class UserRepositoryPostgresIT {
                     Object response = request.getValue().get();
                     long allocated = memory.getCurrentThreadAllocatedBytes() - baseline;
                     int bytes = json.writeValueAsBytes(response).length;
-                    System.out.printf("ACCOUNT_SIZE episodes=%d request=%s bytes=%d allocated=%d statements=%d entities=%d%n",
-                            episodes, request.getKey(), bytes, allocated, stats.getPrepareStatementCount(), stats.getEntityLoadCount());
+                    System.out.printf(
+                            "ACCOUNT_SIZE episodes=%d request=%s bytes=%d allocated=%d statements=%d entities=%d%n",
+                            episodes, request.getKey(), bytes, allocated, stats.getPrepareStatementCount(),
+                            stats.getEntityLoadCount());
                     reference.putIfAbsent(request.getKey(), bytes);
                     assertThat(bytes).as(request.getKey()).isEqualTo(reference.get(request.getKey()));
                     assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(3);

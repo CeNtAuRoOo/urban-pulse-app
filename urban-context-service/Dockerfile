@@ -6,7 +6,7 @@ RUN useradd --uid 10001 --create-home context
 
 FROM base AS build
 RUN pip install --no-cache-dir uv==0.14.0
-COPY pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock LICENSE ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable

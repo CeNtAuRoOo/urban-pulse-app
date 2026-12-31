@@ -30,6 +30,22 @@ Con la pila iniciada, `./scripts/run.ps1 -Mode integration -Action ingest` ejecu
 
 `config` comprueba la configuración sin imprimir secretos. `status` incluye los contenedores finalizados y `logs` sigue los registros. Solo `up`, la acción predeterminada, arranca los servicios.
 
+### Observabilidad opcional
+
+`-Observability` añade [Prometheus y Grafana](../compose.observability.yaml) al modo seleccionado. `dev`, `backend` e `integration` recogen los cuatro procesos. `audit` solo recoge auditoría. `-Action config` admite la misma opción. `status`, `logs` y `stop` incluyen los visores del proyecto aunque se omita el parámetro. Las interfaces se publican en loopback, por defecto en 9090 y 3000. [Acceso, configuración por servicio, retención y parada selectiva](../docs/observability.md#arranque-reproducible).
+
+```powershell
+./scripts/run.ps1 -Mode integration -Build -Seed -Observability
+./scripts/run.ps1 -Mode integration -Action status -Observability
+./scripts/run.ps1 -Mode integration -Observability -LogLevel DEBUG
+./scripts/run.ps1 -Mode integration -Action logs -Service audit-service -NoFollow
+./scripts/run.ps1 -Mode integration -Action ingest -LogLevel DEBUG
+./scripts/run.ps1 -Mode integration -Observability -LogLevel INFO
+./scripts/run.ps1 -Mode integration -Action stop -Observability
+```
+
+`-LogLevel` acepta `INFO` y `DEBUG` en `up`, `config` e `ingest`. No requiere recompilación. `-Service` selecciona un proceso para leer su salida sin prefijos y `-NoFollow` termina después de las últimas 100 líneas. Consulta los [filtros JSON](../docs/observability.md#registros-json). Un arranque ordinario deja los visores detenidos.
+
 ## Pruebas
 
 | Comando | Alcance |
@@ -43,6 +59,7 @@ Con la pila iniciada, `./scripts/run.ps1 -Mode integration -Action ingest` ejecu
 | `./scripts/test.ps1 -Target independent` | Auditoría con el doble de identidad |
 | `./scripts/test.ps1 -Target e2e` | Integración real entre servicios. Admite `-Seed` |
 | `./scripts/k6.ps1 -Suite smoke` | Lecturas y una escritura en un laboratorio aislado |
+| `./scripts/k6.ps1 -Suite acceptance -Observability` | [Carga monitorizada](../k6/README.md#monitorización-en-directo) en un proyecto propio con puertos dinámicos |
 | `./scripts/k6.ps1 -Scenario citizen,map` | Solo los escenarios seleccionados |
 
 En las pruebas Java, `-Docker` usa Maven en contenedor. Monta en lectura las fuentes, el POM y los datos de prueba. Compila dentro del contenedor y copia los informes de Surefire y Failsafe a `target/` del módulo. La caché Maven tiene un volumen propio. Las pruebas de integración necesitan acceso al socket de Docker para crear contenedores con Testcontainers. Usa esta opción solo con código de confianza y un motor local.

@@ -8,6 +8,12 @@ Desde la raíz, ejecuta `./scripts/run.ps1 -Mode audit -Build` para trabajar con
 
 [Dockerfile.dev](Dockerfile.dev) monta el código y utiliza Maven dentro del contenedor. [Dockerfile](Dockerfile) genera la imagen optimizada desde la raíz para incluir los ejemplos publicados en las pruebas del lector.
 
+## Diagnóstico del lector y del consumidor
+
+El [POM](pom.xml) usa Actuator, Micrometer y el registro Prometheus de Spring Boot. El JSON de consola conserva la correlación HTTP y distingue el UUID de entrega. `AUDIT_LOG_LEVEL` parte de INFO. Para investigar el lector independiente ejecuta `./scripts/run.ps1 -Mode audit -Build -Observability -LogLevel DEBUG` y `./scripts/run.ps1 -Mode audit -Action logs -Service audit-service -NoFollow`. El script selecciona `audit-service-fixture`, el lector que consulta al doble de autorización. Los registros del doble se consultan por separado. Restablece `-LogLevel INFO` al finalizar.
+
+El [dashboard de Auditoría](http://127.0.0.1:3000/d/up-audit) compara persistencia, duplicados, reintentos, cuarentena, autorización y consultas. La vista Java incluye el pool HikariCP propio. El perfil `audit` carece de publicador y de Outbox municipal. Para seguir el transporte completo usa `integration`. Si la lectura falla y el consumidor sigue activo, contrasta `queries` e `ingestion` con la [autorización delegada](../docs/observability.md#fases-internas). Para localizar mensajes rechazados consulta las decisiones del consumidor y verifica la cola real antes de actuar.
+
 ## Referencias
 
 - [Arquitectura y entrega](../docs/architecture.md#entrega-de-eventos) y [ADR-019](../docs/adr/ADR-019-auditoria-integrada.md).

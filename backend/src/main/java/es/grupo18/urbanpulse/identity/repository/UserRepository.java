@@ -27,12 +27,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     /**
      * Proyección mínima para comparar la contraseña fuera de la transacción.
      *
-     * @param id identidad vigente al iniciar la comparación
+     * @param id           identidad vigente al iniciar la comparación
      * @param passwordHash hash que se contrasta fuera de la transacción
      * @param tokenVersion versión que debe seguir vigente al emitir
      */
     record Credential(UUID id, String passwordHash, long tokenVersion) {
-        @Override public String toString() { return "Credential[REDACTED]"; }
+        @Override
+        public String toString() {
+            return "Credential[REDACTED]";
+        }
     }
 
     /**
@@ -53,8 +56,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByEmail(String email);
 
     /**
-     * Busca un usuario aplicando un bloqueo pesimista de escritura sin cargar colecciones. Los permisos se
-     * consultan después de adquirir la fila y se mantienen protegidos hasta finalizar la transacción.
+     * Busca un usuario aplicando un bloqueo pesimista de escritura sin cargar colecciones. Los permisos se consultan
+     * después de adquirir la fila y se mantienen protegidos hasta finalizar la transacción.
      *
      * @param id identificador del usuario
      * @return usuario bloqueado, o un Optional vacío si no existe
@@ -169,8 +172,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findAllWithRolesByIdIn(@Param("ids") List<UUID> ids);
 
     /**
-     * Reserva en modo exclusivo la misma clave que las decisiones de trabajo toman en modo compartido.
-     * Se adquiere antes de bloquear cuentas y PostgreSQL la libera tanto al confirmar como al abortar.
+     * Reserva en modo exclusivo la misma clave que las decisiones de trabajo toman en modo compartido. Se adquiere
+     * antes de bloquear cuentas y PostgreSQL la libera tanto al confirmar como al abortar.
      *
      * @return true al adquirir la reserva exclusiva de esta transacción
      */

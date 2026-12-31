@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.reports.model;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.List;
 
@@ -11,13 +10,15 @@ import es.grupo18.urbanpulse.incidents.model.Coordinates;
 import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.model.Location;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReportTest {
     private final Instant now = Instant.parse("2026-11-05T10:00:00Z");
-    private final User reporter = new User("Ciudadano", "synthetic@example.org", "x".repeat(60), java.time.Instant.now());
+    private final User reporter = new User("Ciudadano", "synthetic@example.org", "x".repeat(60),
+            java.time.Instant.now());
     private final Location position = new Location(new Coordinates(90.0, -180.0, null));
 
     @Test
