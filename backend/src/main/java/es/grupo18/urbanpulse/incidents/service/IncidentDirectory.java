@@ -13,10 +13,10 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 /**
  * Criterios de la bandeja. La ruta decide el ámbito, que no forma parte del modelo enlazable.
  *
- * @param filters selección común a las dos bandejas
- * @param departmental restringe a unidades coordinadas por la cuenta
- * @param unassigned presencia o ausencia de unidad, null para omitir el filtro
- * @param reviewComplete exige revisión completa con al menos un reporte validado
+ * @param filters         selección común a las dos bandejas
+ * @param departmental    restringe a unidades coordinadas por la cuenta
+ * @param unassigned      presencia o ausencia de unidad, null para omitir el filtro
+ * @param reviewComplete  exige revisión completa con al menos un reporte validado
  * @param readyForRouting exige además prioridad, categoría disponible y ausencia de conflicto de interés
  */
 public record IncidentDirectory(Filters filters, boolean departmental, Boolean unassigned, boolean reviewComplete,
@@ -24,12 +24,12 @@ public record IncidentDirectory(Filters filters, boolean departmental, Boolean u
     /**
      * Reúne las condiciones que se pueden solicitar en ambos ámbitos de lectura.
      *
-     * @param status estado operativo
-     * @param categoryId categoría, incluidas las históricas inactivas
-     * @param createdFrom límite inferior inclusivo
-     * @param createdTo límite superior inclusivo
-     * @param priority prioridad exacta
-     * @param sort orden de prioridad opcional
+     * @param status       estado operativo
+     * @param categoryId   categoría, incluidas las históricas inactivas
+     * @param createdFrom  límite inferior inclusivo
+     * @param createdTo    límite superior inclusivo
+     * @param priority     prioridad exacta
+     * @param sort         orden de prioridad opcional
      * @param departmentId unidad responsable
      */
     public record Filters(IncidentStatus status, UUID categoryId, Instant createdFrom, Instant createdTo,
@@ -39,9 +39,9 @@ public record IncidentDirectory(Filters filters, boolean departmental, Boolean u
     /**
      * Crea el filtro de la bandeja general con sus condiciones de tramitación adicionales.
      *
-     * @param filters filtros comunes
-     * @param unassigned filtro de asignación de departamento
-     * @param reviewComplete solo con revisión completada
+     * @param filters         filtros comunes
+     * @param unassigned      filtro de asignación de departamento
+     * @param reviewComplete  solo con revisión completada
      * @param readyForRouting solo listos para derivar
      * @return selección global, sujeta a permiso de operación o administración
      */
@@ -63,10 +63,13 @@ public record IncidentDirectory(Filters filters, boolean departmental, Boolean u
 
     void validate() {
         if (filters.departmentId() != null && unassigned != null) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Filtros departamentales incompatibles.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
+                    "Filtros departamentales incompatibles.");
         }
-        if (filters.createdFrom() != null && filters.createdTo() != null && filters.createdFrom().isAfter(filters.createdTo())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "El intervalo de creación está invertido.");
+        if (filters.createdFrom() != null && filters.createdTo() != null
+                && filters.createdFrom().isAfter(filters.createdTo())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
+                    "El intervalo de creación está invertido.");
         }
         if (filters.sort() != null && !List.of("priority,asc", "priority,desc").contains(filters.sort())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Orden no admitido.");

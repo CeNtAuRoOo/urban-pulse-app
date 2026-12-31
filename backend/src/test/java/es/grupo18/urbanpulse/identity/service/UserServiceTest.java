@@ -1,6 +1,40 @@
 
 package es.grupo18.urbanpulse.identity.service;
 
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import jakarta.persistence.EntityNotFoundException;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest;
+import es.grupo18.urbanpulse.identity.dto.DepartmentMembershipDTO;
+import es.grupo18.urbanpulse.identity.dto.UpdateMyProfileRequest;
+import es.grupo18.urbanpulse.identity.dto.UserDTO;
+import es.grupo18.urbanpulse.identity.model.Role;
+import es.grupo18.urbanpulse.identity.model.RoleCode;
+import es.grupo18.urbanpulse.identity.model.User;
+import es.grupo18.urbanpulse.identity.repository.UserRepository;
+import es.grupo18.urbanpulse.organization.model.Department;
+import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
+import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipRepository;
+import es.grupo18.urbanpulse.shared.error.ApiException;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,39 +49,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
-import java.time.Instant;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
-
-import jakarta.persistence.EntityNotFoundException;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-
-import es.grupo18.urbanpulse.identity.dto.AdminUpdateUserRequest;
-import es.grupo18.urbanpulse.identity.dto.DepartmentMembershipDTO;
-import es.grupo18.urbanpulse.identity.dto.UpdateMyProfileRequest;
-import es.grupo18.urbanpulse.identity.dto.UserDTO;
-import es.grupo18.urbanpulse.identity.model.Role;
-import es.grupo18.urbanpulse.identity.model.RoleCode;
-import es.grupo18.urbanpulse.identity.model.User;
-import es.grupo18.urbanpulse.identity.repository.UserRepository;
-import es.grupo18.urbanpulse.organization.model.Department;
-import es.grupo18.urbanpulse.organization.model.DepartmentMembership;
-import es.grupo18.urbanpulse.organization.repository.DepartmentMembershipRepository;
-import es.grupo18.urbanpulse.shared.error.ApiException;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
@@ -150,7 +151,8 @@ class UserServiceTest {
 
         UpdateMyProfileRequest request = new UpdateMyProfileRequest("Nuevo Nombre");
 
-        assertEquals(401, assertThrows(ApiException.class, () -> userService.updateMe(userId, 0, request)).status().value());
+        assertEquals(401,
+                assertThrows(ApiException.class, () -> userService.updateMe(userId, 0, request)).status().value());
 
         verify(user, never()).updateDisplayName(anyString());
     }
@@ -211,8 +213,8 @@ class UserServiceTest {
         assertTrue(userService.updateUser(actor, 0, userId, activate).active());
         assertTrue(userService.updateUser(actor, 0, userId, activate).active());
         assertEquals(1L, user.getTokenVersion());
-        verify(recorder).record("USER_ACTIVATED", "USER", userId, actor, null, null,
-                user.getUpdatedAt(), java.util.Map.of());
+        verify(recorder).record("USER_ACTIVATED", "USER", userId, actor, null, null, user.getUpdatedAt(),
+                java.util.Map.of());
         org.mockito.Mockito.verifyNoMoreInteractions(recorder);
     }
 

@@ -30,10 +30,10 @@ class AuthenticationBackendExceptionTest {
                 new QueryTimeoutException("private"), new SQLTransientConnectionException("private"),
                 new SQLNonTransientConnectionException("private"), new SQLRecoverableException("private"),
                 new SQLTimeoutException("private"))) {
-            assertThat(DatabaseFailure.classify(failure))
-                    .as(failure.getClass().getSimpleName()).isNotEqualTo(DatabaseFailure.OTHER);
+            assertThat(DatabaseFailure.classify(failure)).as(failure.getClass().getSimpleName())
+                    .isNotEqualTo(DatabaseFailure.OTHER);
             assertThat(DatabaseFailure.classify(new CannotCreateTransactionException("private transaction", failure)))
-                            .isNotEqualTo(DatabaseFailure.OTHER);
+                    .isNotEqualTo(DatabaseFailure.OTHER);
         }
         for (String sqlState : List.of("08001", "08006", "53300", "57P01", "57P02", "57P03")) {
             var failure = new TransactionSystemException("private transaction",
@@ -65,8 +65,8 @@ class AuthenticationBackendExceptionTest {
                 new CannotCreateTransactionException("connection unavailable"),
                 new IllegalStateException("connection refused"), new SQLException("connection refused"),
                 new SQLException("private", "40001"), new SQLException("private", "40P01"))) {
-            assertThat(DatabaseFailure.classify(failure))
-                    .as(failure.getClass().getSimpleName()).isEqualTo(DatabaseFailure.OTHER);
+            assertThat(DatabaseFailure.classify(failure)).as(failure.getClass().getSimpleName())
+                    .isEqualTo(DatabaseFailure.OTHER);
         }
     }
 }

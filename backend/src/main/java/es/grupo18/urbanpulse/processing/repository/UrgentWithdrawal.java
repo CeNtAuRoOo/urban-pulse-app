@@ -38,8 +38,8 @@ class UrgentWithdrawal implements AccountWork {
     /**
      * Dependencias de la operación municipal.
      *
-     * @param sql   conexión de la transacción
-     * @param clock reloj de negocio
+     * @param sql      conexión de la transacción
+     * @param clock    reloj de negocio
      * @param recorder registro transaccional de las retiradas
      */
     UrgentWithdrawal(JdbcClient sql, Clock clock, AuditRecorder recorder) {
@@ -49,12 +49,12 @@ class UrgentWithdrawal implements AccountWork {
     }
 
     /**
-     * Con las cuentas y la organización ya bloqueadas en exclusiva, bloquea por UUID los expedientes
-     * que perderían su último ejecutor elegible. Retira cada trabajo, devuelve el expediente al departamento
-     * y registra ambos efectos dentro de la transacción de baja. Conserva los trabajos que tienen relevo.
+     * Con las cuentas y la organización ya bloqueadas en exclusiva, bloquea por UUID los expedientes que perderían su
+     * último ejecutor elegible. Retira cada trabajo, devuelve el expediente al departamento y registra ambos efectos
+     * dentro de la transacción de baja. Conserva los trabajos que tienen relevo.
      *
-     * @param actor administrador responsable de la baja
-     * @param target usuario que deja de ser elegible
+     * @param actor    administrador responsable de la baja
+     * @param target   usuario que deja de ser elegible
      * @param previous última actualización de la cuenta
      * @return instante común de la baja y de sus retiradas, posterior a la actividad afectada
      */
@@ -89,20 +89,24 @@ class UrgentWithdrawal implements AccountWork {
                 )
                 select m.at_time,f.id,f.incident_id,f.assignment_id,f.from_status,f.to_status
                 from moment m left join facts f on true
-                """.formatted(IncidentRepository.LAST_WORK_ACTIVITY, AFFECTED)).param("target", target).param("actor", actor)
-                .param("observed", Timestamp.from(observed)).query((rs,row) -> new Withdrawal(
-                        rs.getTimestamp(1).toInstant(),rs.getObject(2,UUID.class),rs.getObject(3,UUID.class),
-                        rs.getObject(4,UUID.class),rs.getString(5),rs.getString(6))).list();
+                """.formatted(IncidentRepository.LAST_WORK_ACTIVITY, AFFECTED)).param("target", target)
+                .param("actor", actor).param("observed", Timestamp.from(observed))
+                .query((rs, row) -> new Withdrawal(rs.getTimestamp(1).toInstant(), rs.getObject(2, UUID.class),
+                        rs.getObject(3, UUID.class), rs.getObject(4, UUID.class), rs.getString(5), rs.getString(6)))
+                .list();
         var facts = new ArrayList<Fact>();
         for (var row : rows) {
-            if (row.id() == null) continue;
+            if (row.id() == null)
+                continue;
             facts.add(WorkHistoryRepository.ended(row.incident(), row.assignment(), "WITHDRAWN"));
-            facts.add(WorkHistoryRepository.transition(row.incident(), row.id(), row.assignment(), row.from(), row.to()));
+            facts.add(
+                    WorkHistoryRepository.transition(row.incident(), row.id(), row.assignment(), row.from(), row.to()));
         }
         Instant at = rows.getFirst().at();
         recorder.recordAll(actor, at, facts);
         return at;
     }
 
-    private record Withdrawal(Instant at,UUID id,UUID incident,UUID assignment,String from,String to) { }
+    private record Withdrawal(Instant at, UUID id, UUID incident, UUID assignment, String from, String to) {
+    }
 }

@@ -21,9 +21,9 @@ public interface ReportInformationResponseRepository extends JpaRepository<Repor
      * Recupera las respuestas de un reporte desde el ancla temporal exclusiva.
      *
      * @param parent identificador del recurso ya autorizado
-     * @param at última fecha entregada o null al inicio
-     * @param id identificador de desempate
-     * @param limit tamaño solicitado más uno
+     * @param at     última fecha entregada o null al inicio
+     * @param id     identificador de desempate
+     * @param limit  tamaño solicitado más uno
      * @return hechos en orden descendente con sus relaciones de lectura
      */
     @EntityGraph(attributePaths = { "respondedBy" })

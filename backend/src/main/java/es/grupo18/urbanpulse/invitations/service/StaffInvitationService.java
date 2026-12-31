@@ -13,6 +13,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Validator;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -48,13 +50,11 @@ import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 import es.grupo18.urbanpulse.shared.security.AccountAccess;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
 
-import lombok.RequiredArgsConstructor;
-
 /**
- * La emisión bloquea al administrador y, cuando procede, al departamento. La revocación bloquea
- * al administrador y después la invitación. El canje reserva primero la organización en modo exclusivo
- * y luego bloquea cuenta, invitación y departamento opcional. Así también se serializan dos códigos
- * diferentes que conceden el mismo permiso. Cada escritura y sus hechos comparten transacción.
+ * La emisión bloquea al administrador y, cuando procede, al departamento. La revocación bloquea al administrador y
+ * después la invitación. El canje reserva primero la organización en modo exclusivo y luego bloquea cuenta, invitación
+ * y departamento opcional. Así también se serializan dos códigos diferentes que conceden el mismo permiso. Cada
+ * escritura y sus hechos comparten transacción.
  */
 @Service
 @RequiredArgsConstructor
@@ -86,7 +86,8 @@ public class StaffInvitationService {
     @Transactional
     public InvitationDTO create(UUID actor, long version, InvitationRequest request) {
         User admin = AccountAccess.administrator(users, actor, version, true);
-        if (invalid(request)) throw invalidInput();
+        if (invalid(request))
+            throw invalidInput();
 
         if (request.role() == RoleCode.CITIZEN || request.role().isDepartmental() != (request.departmentId() != null)) {
             throw invalidInput();
@@ -175,9 +176,9 @@ public class StaffInvitationService {
 
     /**
      * Canjea una invitación activa de un solo uso para el titular autenticado. Comprueba la identidad, el destinatario,
-     * el estado de la invitación y la ausencia de un permiso equivalente antes de concederlo y auditarlo.
-     * Comprueba la vigencia tras las esperas y para el instante efectivo del episodio, que debe ser anterior
-     * a la caducidad. Un fallo revierte también la concesión del permiso.
+     * el estado de la invitación y la ausencia de un permiso equivalente antes de concederlo y auditarlo. Comprueba la
+     * vigencia tras las esperas y para el instante efectivo del episodio, que debe ser anterior a la caducidad. Un
+     * fallo revierte también la concesión del permiso.
      *
      * @param actor   identificador del usuario autenticado
      * @param version versión del JWT presentada por el usuario
@@ -209,13 +210,15 @@ public class StaffInvitationService {
                 : activeDepartment(invitation.getDepartment().getId());
 
         Instant observed = BusinessTime.after(clock.instant());
-        if (!invitation.usableAt(observed)) throw invalidCode();
+        if (!invitation.usableAt(observed))
+            throw invalidCode();
         Instant now = observed;
         if (department == null) {
             grantGlobal(user, role, now);
         } else {
             now = memberships.openingTime(user, department, role.getCode(), observed);
-            if (!invitation.usableAt(now)) throw invalidCode();
+            if (!invitation.usableAt(now))
+                throw invalidCode();
             memberships.open(actor, user, department, role, now, StaffInvitationService::duplicatePermission);
         }
         invitation.redeem(user, now);
@@ -243,12 +246,14 @@ public class StaffInvitationService {
 
     /** Fuerza INSERT para que merge no absorba una colisión de la clave compuesta. */
     private void grantGlobal(User user, Role role, Instant now) {
-        if (userRoles.existsById(new UserRoleId(user.getId(), role.getCode()))) throw duplicatePermission();
+        if (userRoles.existsById(new UserRoleId(user.getId(), role.getCode())))
+            throw duplicatePermission();
         try {
             entityManager.persist(new UserRole(user, role));
             entityManager.flush();
         } catch (jakarta.persistence.PersistenceException ex) {
-            if (UniqueViolation.matches(ex, "user_roles_pkey")) throw duplicatePermission();
+            if (UniqueViolation.matches(ex, "user_roles_pkey"))
+                throw duplicatePermission();
             throw ex;
         }
         recorder.record("USER_ROLE_GRANTED", "USER", user.getId(), user.getId(), null, null, now,
@@ -274,8 +279,7 @@ public class StaffInvitationService {
             details.put("departmentId", invitation.getDepartment().getId().toString());
         }
 
-        recorder.record(action,"StaffInvitation",invitation.getId(),actor.getId(),null,null,
-                now, details);
+        recorder.record(action, "StaffInvitation", invitation.getId(), actor.getId(), null, null, now, details);
     }
 
     /**

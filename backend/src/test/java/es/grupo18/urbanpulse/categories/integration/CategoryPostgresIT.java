@@ -1,14 +1,5 @@
 package es.grupo18.urbanpulse.categories.integration;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.http.MediaType.APPLICATION_JSON;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -18,7 +9,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -32,6 +22,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -47,6 +39,15 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.mail.EmailSender;
 import es.grupo18.urbanpulse.shared.pagination.PageMetadata;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -67,7 +68,7 @@ class CategoryPostgresIT {
         UUID id = jdbc.queryForObject("""
                 insert into users(id,display_name,email,password_hash,email_verified,created_at,updated_at)
                 values(uuidv7(),'Administración', ?, repeat('x',60), true, now(), now()) returning id
-                """, UUID.class, UUID.randomUUID()+"@example.org");
+                """, UUID.class, UUID.randomUUID() + "@example.org");
         jdbc.update("insert into user_roles values (?, 'CITIZEN'), (?, 'ADMIN')", id, id);
         return id;
     }
@@ -107,8 +108,8 @@ class CategoryPostgresIT {
                         "municipal_technicians", "active_work_technicians", "incident_comments", "work_evidence");
         assertThat(jdbc.queryForObject("select count(*) from categories", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from departments", Integer.class)).isZero();
-        assertThat(jdbc.queryForList("select code from roles", String.class)).containsExactlyInAnyOrder("CITIZEN", "AUDITOR",
-                "ADMIN", "OPERATOR", "DEPARTMENT_COORDINATOR", "TECHNICIAN");
+        assertThat(jdbc.queryForList("select code from roles", String.class)).containsExactlyInAnyOrder("CITIZEN",
+                "AUDITOR", "ADMIN", "OPERATOR", "DEPARTMENT_COORDINATOR", "TECHNICIAN");
     }
 
     @Test
@@ -129,8 +130,9 @@ class CategoryPostgresIT {
         assertThat(reactivated.id()).isEqualTo(created.id());
         assertThat(reactivated.active()).isTrue();
         assertThat(reactivated.description()).isEmpty();
-        assertThat(service.findAll(null, 1, 100).data().stream().map(category -> category.id()).toList()).containsExactlyElementsOf(
-                jdbc.queryForList("select id from categories order by name, id", UUID.class));
+        assertThat(service.findAll(null, 1, 100).data().stream().map(category -> category.id()).toList())
+                .containsExactlyElementsOf(
+                        jdbc.queryForList("select id from categories order by name, id", UUID.class));
     }
 
     @Test
@@ -232,7 +234,8 @@ class CategoryPostgresIT {
             List<Future<Integer>> results = List.of(one, two).stream().map(category -> executor.submit(() -> {
                 assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
                 try {
-                    service.patch(category == one ? admin : secondAdmin, 0, category.id(), new PatchCategoryRequest("Same target", "Changed", false));
+                    service.patch(category == one ? admin : secondAdmin, 0, category.id(),
+                            new PatchCategoryRequest("Same target", "Changed", false));
                     return 200;
                 } catch (DuplicateCategoryException ex) {
                     return 409;
@@ -307,9 +310,10 @@ class CategoryPostgresIT {
                 insert into categories(id,name,active)
                 select uuidv7(), 'Vías ' || n, n%2=0 from generate_series(1,43) n
                 """);
-        for (Boolean active : new Boolean[] {null, true, false}) {
-            var ids = jdbc.queryForList("select id from categories where ?::boolean is null or active=? order by name,id",
-                    UUID.class, active, active);
+        for (Boolean active : new Boolean[] { null, true, false }) {
+            var ids = jdbc.queryForList(
+                    "select id from categories where ?::boolean is null or active=? order by name,id", UUID.class,
+                    active, active);
             var results = new java.util.ArrayList<UUID>();
             int pages = Math.ceilDiv(ids.size(), 7);
             for (int page = 1; page <= pages + 1; page++) {
@@ -320,11 +324,10 @@ class CategoryPostgresIT {
             }
             assertThat(results).containsExactlyElementsOf(ids);
         }
-        assertThatThrownBy(() -> service.findAll(true, 1, 101))
-                .isInstanceOfSatisfying(ApiException.class, error -> {
-                    assertThat(error.status().value()).isEqualTo(400);
-                    assertThat(error.code()).isEqualTo("INVALID_PARAMETER");
-                });
+        assertThatThrownBy(() -> service.findAll(true, 1, 101)).isInstanceOfSatisfying(ApiException.class, error -> {
+            assertThat(error.status().value()).isEqualTo(400);
+            assertThat(error.code()).isEqualTo("INVALID_PARAMETER");
+        });
     }
 
     @Test

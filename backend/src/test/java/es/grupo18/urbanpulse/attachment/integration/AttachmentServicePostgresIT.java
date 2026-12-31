@@ -215,7 +215,7 @@ class AttachmentServicePostgresIT {
                 String.class)).containsExactly("ATTACHMENT_CREATED", "ATTACHMENT_DELETED");
         assertThat(jdbc.queryForObject(
                 "select count(*) from audit_outbox where payload::jsonb->>'resourceType'='REPORT'", Integer.class))
-                        .isOne();
+                .isOne();
     }
 
     @Test
@@ -341,7 +341,10 @@ class AttachmentServicePostgresIT {
         assertThat(jdbc.queryForObject("select count(*) from attachments", Integer.class)).isEqualTo(6);
     }
 
-    /** La FK y los permisos se revalidan después de la subida externa, en la transacción de metadatos. */
+    /**
+     * La FK y los permisos se revalidan después de la subida externa, en la
+     * transacción de metadatos.
+     */
     @Test
     void moveDuringUploadKeepsTheImageOnItsReportAndControlsDepartmentalContent() throws Exception {
         var operator = account("OPERATOR");
@@ -589,7 +592,7 @@ class AttachmentServicePostgresIT {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         body.write(("--" + boundary
                 + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"large.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n")
-                        .getBytes(StandardCharsets.US_ASCII));
+                .getBytes(StandardCharsets.US_ASCII));
         body.write(new byte[ImageSanitizer.MAX_BYTES + 1]);
         body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.US_ASCII));
         try (var client = HttpClient.newHttpClient()) {
@@ -657,7 +660,8 @@ class AttachmentServicePostgresIT {
     }
 
     /**
-     * La identidad municipal no sale por alta, listado o detalle; permanece en SQL y auditoría.
+     * La identidad municipal no sale por alta, listado o detalle; permanece en SQL
+     * y auditoría.
      */
     @Test
     void municipalUploadHidesUploaderButPreservesInternalAttribution() throws Exception {
@@ -698,7 +702,8 @@ class AttachmentServicePostgresIT {
     }
 
     /**
-     * Documenta que la versión del reporte no representa el conjunto de fotografías consultado.
+     * Documenta que la versión del reporte no representa el conjunto de fotografías
+     * consultado.
      */
     @Test
     void evidenceChangesAfterOperatorReadDoNotInvalidateExpectedReportVersion() throws Exception {
@@ -928,10 +933,10 @@ class AttachmentServicePostgresIT {
         assertThat(send(jsonRequest(verb, destination, exact, chunked)).statusCode()).isEqualTo(401);
         assertThat(
                 send(jsonRequest(verb, destination, "{", chunked).header("Authorization", bearer(admin))).statusCode())
-                        .as(destination).isEqualTo(400);
+                .as(destination).isEqualTo(400);
         assertThat(
                 send(jsonRequest(verb, destination, "{}", chunked).header("Authorization", bearer(admin))).statusCode())
-                        .as(destination).isEqualTo(422);
+                .as(destination).isEqualTo(422);
         assertThat(jdbc.queryForObject(events, Integer.class)).isEqualTo(before);
 
         var valid = send(jsonRequest(verb, destination, exact, chunked).header("Authorization", bearer(admin)));
@@ -952,7 +957,8 @@ class AttachmentServicePostgresIT {
 
     @Test
     void tomcatAcceptsTenMiBFileAndElevenMiBMultipartButNotOneByteMore() throws Exception {
-        // Segmentos de comentario JPEG que el saneamiento elimina antes del almacenamiento.
+        // Segmentos de comentario JPEG que el saneamiento elimina antes del
+        // almacenamiento.
         var out = new ByteArrayOutputStream();
         out.write(jpeg, 0, 2);
         int remaining = ImageSanitizer.MAX_BYTES - jpeg.length;

@@ -7,6 +7,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -16,8 +18,6 @@ import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.ratelimit.RateLimitProperties;
 import es.grupo18.urbanpulse.shared.web.JsonBodyLimits;
-
-import lombok.RequiredArgsConstructor;
 
 /**
  * Cuotas de verificación después de validar JWT y antes del controlador/HMAC/bloqueos. Se consume IP, luego usuario (en

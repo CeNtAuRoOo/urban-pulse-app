@@ -49,8 +49,8 @@ public class CategoryController {
     /**
      * Consulta el catálogo completo o su subconjunto según actividad.
      *
-     * @param active si se omite incluye activos e inactivos
-     * @param page número de página desde uno
+     * @param active   si se omite incluye activos e inactivos
+     * @param page     número de página desde uno
      * @param pageSize tamaño de 1 a 100
      * @return resultados ordenados por nombre e identidad y total del mismo filtro
      */
@@ -75,7 +75,7 @@ public class CategoryController {
     /**
      * Da de alta una categoría; la seguridad compartida exige ADMIN global verificado.
      *
-     * @param jwt identidad y versión de credencial del administrador
+     * @param jwt     identidad y versión de credencial del administrador
      * @param request datos normalizados y validados
      * @return HTTP 201 con proyección y URI absoluta en Location
      */
@@ -92,15 +92,14 @@ public class CategoryController {
     /**
      * Modifica los campos presentes; exige ADMIN global verificado y conserva el UUID.
      *
-     * @param jwt identidad y versión de credencial del administrador
+     * @param jwt        identidad y versión de credencial del administrador
      * @param categoryId identidad del recurso
      * @param request    campos validados; omisión conserva y null JSON se rechaza
      * @return proyección pública actualizada
      */
-    @PatchMapping(value = "/{categoryId}", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
-    public CategoryResponse patch(@AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID categoryId, @Valid @RequestBody PatchCategoryRequest request) {
+    @PatchMapping(value = "/{categoryId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
+    public CategoryResponse patch(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID categoryId,
+            @Valid @RequestBody PatchCategoryRequest request) {
         return categoryService.patch(DatabaseJwtAuthenticationConverter.subject(jwt),
                 DatabaseJwtAuthenticationConverter.version(jwt), categoryId, request);
     }

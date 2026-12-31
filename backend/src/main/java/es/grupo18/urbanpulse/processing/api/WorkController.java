@@ -1,8 +1,5 @@
 package es.grupo18.urbanpulse.processing.api;
 
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
-
 import java.net.URI;
 import java.util.Set;
 import java.util.UUID;
@@ -21,7 +18,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.databind.JsonNode;
 
 import es.grupo18.urbanpulse.incidents.dto.IncidentDTO;
 import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
@@ -36,6 +32,11 @@ import es.grupo18.urbanpulse.processing.service.WorkService.Scope;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.CursorPage;
 import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
+
+import tools.jackson.databind.JsonNode;
+
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
 
 /** Operaciones de trabajo con autorización contextual en el servicio. */
 @RestController
@@ -92,8 +93,7 @@ public class WorkController {
      * @param body       objeto JSON de la petición
      * @return alta inicial o reemplazo
      */
-    @PostMapping(value = "/{incidentId}/assignments", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/{incidentId}/assignments", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<Assignment> assign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @RequestBody JsonNode body) {
         var result = work.assign(scope(jwt, incidentId), WorkRequest.assign(body));
@@ -109,8 +109,7 @@ public class WorkController {
      * @param body         objeto JSON de la petición
      * @return aceptación efectiva
      */
-    @PostMapping(value = "/{incidentId}/assignments/{assignmentId}/acceptance", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/{incidentId}/assignments/{assignmentId}/acceptance", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<Assignment> accept(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @PathVariable UUID assignmentId, @RequestBody JsonNode body) {
         return ok(work.accept(scope(jwt, incidentId), assignmentId, WorkRequest.action(body, false)));
@@ -125,8 +124,7 @@ public class WorkController {
      * @param body         objeto JSON de la petición
      * @return trabajo retirado
      */
-    @PostMapping(value = "/{incidentId}/assignments/{assignmentId}/termination", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/{incidentId}/assignments/{assignmentId}/termination", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<Assignment> withdraw(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @PathVariable UUID assignmentId, @RequestBody JsonNode body) {
         return ok(work.withdraw(scope(jwt, incidentId), assignmentId, WorkRequest.action(body, true)));
@@ -140,8 +138,7 @@ public class WorkController {
      * @param body       objeto JSON de la petición
      * @return hecho creado incluso si la resolución extingue el permiso posterior
      */
-    @PostMapping(value = "/{incidentId}/status-changes", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/{incidentId}/status-changes", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<IncidentStatusChange> change(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @RequestBody JsonNode body) {
         var result = work.change(scope(jwt, incidentId), WorkRequest.change(body));
@@ -152,7 +149,7 @@ public class WorkController {
      * Consulta la historia de distribución del expediente.
      *
      * @param jwt        credencial autenticada
-     * @param cursor continuación opaca de la colección
+     * @param cursor     continuación opaca de la colección
      * @param pageSize   máximo de hechos por página
      * @param incidentId expediente consultado
      * @return trabajos visibles
@@ -182,7 +179,7 @@ public class WorkController {
      * Consulta los cambios de estado del expediente.
      *
      * @param jwt        credencial autenticada
-     * @param cursor continuación opaca de la colección
+     * @param cursor     continuación opaca de la colección
      * @param pageSize   máximo de hechos por página
      * @param incidentId expediente consultado
      * @return transiciones visibles
@@ -202,8 +199,7 @@ public class WorkController {
      * @param statusChangeId transición solicitada
      * @return transición de este expediente
      */
-    @GetMapping(value = "/{incidentId}/status-changes/{statusChangeId}",
-            produces = "application/json;charset=UTF-8")
+    @GetMapping(value = "/{incidentId}/status-changes/{statusChangeId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<IncidentStatusChange> change(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @PathVariable UUID statusChangeId) {
         return ok(queries.change(scope(jwt, incidentId), statusChangeId));

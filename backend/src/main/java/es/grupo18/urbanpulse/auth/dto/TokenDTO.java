@@ -18,10 +18,11 @@ import es.grupo18.urbanpulse.identity.model.RoleCode;
 public record TokenDTO(String accessToken, String tokenType, long expiresIn, SessionUser user) {
     /**
      * Identidad de sesión acotada. Los permisos se reevalúan en cada operación.
-     * @param id identificación del sujeto
-     * @param displayName nombre público
+     *
+     * @param id            identificación del sujeto
+     * @param displayName   nombre público
      * @param emailVerified si se permite acceder a las operaciones que requieren verificación
-     * @param roles roles globales de la cuenta en el momento de autenticarse
+     * @param roles         roles globales de la cuenta en el momento de autenticarse
      */
     public record SessionUser(UUID id, String displayName, boolean emailVerified, Set<RoleCode> roles) {
         /**

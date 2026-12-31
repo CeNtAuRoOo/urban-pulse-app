@@ -2,6 +2,7 @@ package es.grupo18.urbanpulse.auth.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 
@@ -14,7 +15,6 @@ import org.springframework.stereotype.Service;
 
 import es.grupo18.urbanpulse.auth.dto.TokenDTO;
 import es.grupo18.urbanpulse.identity.model.RoleCode;
-import java.util.Set;
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.shared.security.JwtProperties;
 
@@ -34,7 +34,7 @@ public class JwtTokenService {
      * Genera un JWT firmado con la identidad del usuario, las fechas de emisión y expiración, y la versión del token
      * utilizada para su invalidación.
      *
-     * @param user entidad del usuario autenticado
+     * @param user  entidad del usuario autenticado
      * @param roles roles globales comprobados antes de emitir la sesión
      * @return respuesta con el JWT, su duración y los datos del usuario
      */

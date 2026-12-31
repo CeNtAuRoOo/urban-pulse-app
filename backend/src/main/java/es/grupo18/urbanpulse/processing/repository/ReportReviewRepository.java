@@ -21,9 +21,9 @@ public interface ReportReviewRepository extends JpaRepository<ReportReview, UUID
      * Recupera las revisiones del reporte a partir de la última revisión entregada.
      *
      * @param parent identificador del recurso ya autorizado
-     * @param at última fecha entregada o null al inicio
-     * @param id identificador de desempate
-     * @param limit tamaño solicitado más uno
+     * @param at     última fecha entregada o null al inicio
+     * @param id     identificador de desempate
+     * @param limit  tamaño solicitado más uno
      * @return hechos en orden descendente con sus relaciones de lectura
      */
     @EntityGraph(attributePaths = { "reviewedBy" })

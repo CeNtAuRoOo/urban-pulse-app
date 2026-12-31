@@ -34,6 +34,7 @@ public final class JsonBodyLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException, ServletException {
         var body = JsonBodyLimits.GENERAL.read(request, response, problems);
-        if (body != null) chain.doFilter(new CachedBodyRequest(request, body), response);
+        if (body != null)
+            chain.doFilter(new CachedBodyRequest(request, body), response);
     }
 }

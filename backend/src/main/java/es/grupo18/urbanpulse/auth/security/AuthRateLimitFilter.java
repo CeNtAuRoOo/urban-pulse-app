@@ -7,12 +7,12 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
@@ -22,7 +22,8 @@ import es.grupo18.urbanpulse.shared.security.CachedBodyRequest;
 import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import es.grupo18.urbanpulse.shared.web.JsonBodyLimits;
 
-import lombok.RequiredArgsConstructor;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Filtro de seguridad que limita las peticiones de registro e inicio de sesión. Aplica políticas independientes por
@@ -81,10 +82,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         }
 
         var body = JsonBodyLimits.IDENTITY.read(request, response, problems);
-        if (body == null) return;
+        if (body == null)
+            return;
 
-        if ((path.endsWith("/email-verifications/resend")
-                || path.endsWith("/revocations")) && body.length != 0) {
+        if ((path.endsWith("/email-verifications/resend") || path.endsWith("/revocations")) && body.length != 0) {
             problems.write(request, response, HttpStatus.BAD_REQUEST, "INVALID_JSON", "La petición no admite cuerpo.");
             return;
         }
@@ -117,7 +118,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     // Para otros tipos MVC debe responder 415 y conservar Accept sin intentar interpretar un correo.
     private static boolean isJson(String type) {
-        if (type == null) return false;
+        if (type == null)
+            return false;
         try {
             return MediaType.APPLICATION_JSON.includes(MediaType.parseMediaType(type));
         } catch (InvalidMediaTypeException ex) {

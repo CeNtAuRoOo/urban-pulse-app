@@ -1,10 +1,9 @@
 package es.grupo18.urbanpulse.duplicates.api;
 
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
-
 import java.util.List;
 import java.util.UUID;
+
+import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -24,7 +23,8 @@ import es.grupo18.urbanpulse.duplicates.dto.ReassociationRequest;
 import es.grupo18.urbanpulse.duplicates.service.DuplicateService;
 import es.grupo18.urbanpulse.reports.dto.ReportDTO;
 
-import lombok.RequiredArgsConstructor;
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
 
 /** Operaciones municipales sobre duplicados con control de seguridad en el servicio. */
 @RestController
@@ -56,8 +56,7 @@ public class DuplicateController {
      * @param request  decisión con las versiones observadas
      * @return reporte actualizado. El validador fuerte se obtiene en el GET del reporte
      */
-    @PutMapping(value = "/incident", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PutMapping(value = "/incident", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<ReportDTO> associate(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @RequestBody ReassociationRequest request) {
         ReportDTO report = service.associate(subject(jwt), version(jwt), reportId, request);

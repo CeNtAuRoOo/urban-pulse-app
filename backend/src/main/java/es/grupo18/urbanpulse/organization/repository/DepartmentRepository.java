@@ -31,7 +31,7 @@ public interface DepartmentRepository extends JpaRepository<Department, UUID> {
      * Aplica el predicado de actividad antes de ordenar y paginar las unidades.
      *
      * @param active actividad solicitada, o null para incluir todo el catálogo
-     * @param page posición y tamaño en base de datos
+     * @param page   posición y tamaño en base de datos
      * @return página ordenada y total bajo el mismo filtro
      */
     @Query("select x from Department x where (:active is null or x.active = :active) order by x.name, x.id")

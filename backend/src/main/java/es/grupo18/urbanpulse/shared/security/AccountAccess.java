@@ -38,12 +38,11 @@ public final class AccountAccess {
         return user;
     }
 
-
     /**
      * Comprueba los permisos administrativos en la instantánea de lectura o bajo bloqueo de la cuenta.
      *
-     * @param users acceso a la cuenta, después del bloqueo global cuando proceda
-     * @param id sujeto autenticado
+     * @param users   acceso a la cuenta, después del bloqueo global cuando proceda
+     * @param id      sujeto autenticado
      * @param version versión de credencial del JWT
      * @param writing solicita el bloqueo al iniciar una escritura que aún no tiene la cuenta bloqueada
      * @return administrador verificado

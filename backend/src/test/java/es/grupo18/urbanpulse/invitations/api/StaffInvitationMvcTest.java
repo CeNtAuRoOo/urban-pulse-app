@@ -174,8 +174,8 @@ class StaffInvitationMvcTest {
         mvc.perform(get(CREATE).header("Authorization", bearer())).andExpect(status().isOk());
         verify(service).list(any(), eq(0L), argThat(q -> q.page() == 1 && q.pageSize() == 20));
         for (String query : List.of("?page=0", "?pageSize=101", "?pageSize=0", "?email=bad", "?status=UNKNOWN")) {
-            mvc.perform(get(CREATE + query).header("Authorization", bearer()))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+            mvc.perform(get(CREATE + query).header("Authorization", bearer())).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
         }
         when(service.get(any(), anyLong(), any())).thenThrow(new DataAccessResourceFailureException("PRIVATE_DB"));
         mvc.perform(get(CREATE + "/not-a-uuid").header("Authorization", bearer())).andExpect(status().isBadRequest())

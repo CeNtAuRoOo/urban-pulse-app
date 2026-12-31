@@ -1,15 +1,5 @@
 package es.grupo18.urbanpulse.categories.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
-
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.List;
@@ -17,15 +7,16 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 
 import es.grupo18.urbanpulse.categories.dto.CreateCategoryRequest;
 import es.grupo18.urbanpulse.categories.dto.PatchCategoryRequest;
@@ -36,6 +27,16 @@ import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
 @ExtendWith(MockitoExtension.class)
 class CategoryServiceTest {
     @Mock
@@ -43,7 +44,8 @@ class CategoryServiceTest {
     @Mock
     private es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder;
 
-    @Mock UserRepository users;
+    @Mock
+    UserRepository users;
     CategoryService service;
 
     @Test
@@ -65,8 +67,9 @@ class CategoryServiceTest {
         for (String name : List.of("", " ", "x", "x".repeat(101), "\u2003\u2003", "🚦")) {
             assertThatThrownBy(() -> service.create(actor, 0, new CreateCategoryRequest(name, null, null)))
                     .isInstanceOf(ApiException.class);
-            assertThatThrownBy(() -> service.patch(actor, 0, UUID.randomUUID(), new PatchCategoryRequest(name, null, null)))
-                    .isInstanceOf(ApiException.class);
+            assertThatThrownBy(
+                    () -> service.patch(actor, 0, UUID.randomUUID(), new PatchCategoryRequest(name, null, null)))
+                            .isInstanceOf(ApiException.class);
         }
         assertThatThrownBy(() -> service.create(actor, 0, new CreateCategoryRequest(null, null, null)))
                 .isInstanceOf(ApiException.class);
@@ -136,7 +139,8 @@ class CategoryServiceTest {
         UUID id = UUID.randomUUID();
         when(repository.search(null, PageRequest.of(0, 20))).thenReturn(new PageImpl<>(List.of(inactive)));
         when(repository.findById(id)).thenReturn(Optional.of(inactive));
-        assertThat(service.findAll(null, 1, 20).data()).extracting(category -> category.active()).containsExactly(false);
+        assertThat(service.findAll(null, 1, 20).data()).extracting(category -> category.active())
+                .containsExactly(false);
         assertThat(service.findById(id).active()).isFalse();
         UUID missing = UUID.randomUUID();
         assertThatThrownBy(() -> service.findById(missing)).isInstanceOf(CategoryNotFoundException.class);

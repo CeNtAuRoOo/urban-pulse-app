@@ -5,11 +5,12 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
-import tools.jackson.databind.JsonNode;
 
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.web.HttpRequestPolicy;
+
+import tools.jackson.databind.JsonNode;
 
 /**
  * Decodifica las variantes sin convertir cadenas en números ni confundir null con omisión.

@@ -3,6 +3,8 @@ package es.grupo18.urbanpulse.processing.api;
 import java.net.URI;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -32,8 +34,6 @@ import es.grupo18.urbanpulse.processing.service.ProcessingService;
 import es.grupo18.urbanpulse.shared.pagination.CursorPage;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
 
-import lombok.RequiredArgsConstructor;
-
 /**
  * Revisión de reportes, prioridades, derivaciones e historiales. El servicio revalida la competencia en cada operación.
  */
@@ -54,8 +54,7 @@ public class ProcessingController {
      * @param request    destino, motivo y versión operativa
      * @return expediente tras la decisión o su representación vigente en la misma asignación
      */
-    @PutMapping(value = "/incidents/{incidentId}/department", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PutMapping(value = "/incidents/{incidentId}/department", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<IncidentDTO> refer(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @RequestBody ReferralRequest request) {
         return ok(service.refer(subject(jwt), version(jwt), incidentId, request));
@@ -70,8 +69,7 @@ public class ProcessingController {
      * @param pageSize   número máximo de decisiones
      * @return historial y metadatos del mismo expediente
      */
-    @GetMapping(value = "/incidents/{incidentId}/department-referrals",
-            produces = "application/json;charset=UTF-8")
+    @GetMapping(value = "/incidents/{incidentId}/department-referrals", produces = "application/json;charset=UTF-8")
     public ResponseEntity<CursorPage<DepartmentReferralDTO>> referrals(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID incidentId, @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") int pageSize) {
@@ -86,8 +84,7 @@ public class ProcessingController {
      * @param referralId UUID de la decisión
      * @return decisión interna en el expediente autorizado
      */
-    @GetMapping(value = "/incidents/{incidentId}/department-referrals/{referralId}",
-            produces = "application/json;charset=UTF-8")
+    @GetMapping(value = "/incidents/{incidentId}/department-referrals/{referralId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<DepartmentReferralDTO> referral(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID incidentId, @PathVariable UUID referralId) {
         return ok(service.referral(subject(jwt), version(jwt), incidentId, referralId));
@@ -101,8 +98,7 @@ public class ProcessingController {
      * @param request  datos estrictos
      * @return 201 tras confirmar la transacción
      */
-    @PostMapping(value = "/reports/{reportId}/reviews", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/reports/{reportId}/reviews", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<ReviewDTO> createReviewDTO(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID reportId,
             @RequestBody ReviewRequest request) {
         var result = service.review(subject(jwt), version(jwt), reportId, request);
@@ -113,10 +109,10 @@ public class ProcessingController {
     /**
      * Consulta una colección autorizada en SQL.
      *
-     * @param jwt        identidad
-     * @param reportId   padre
-     * @param cursor     continuación de la colección o null al inicio
-     * @param pageSize   máximo cien
+     * @param jwt      identidad
+     * @param reportId padre
+     * @param cursor   continuación de la colección o null al inicio
+     * @param pageSize máximo cien
      * @return página privada con totales filtrados
      */
     @GetMapping(value = "/reports/{reportId}/reviews", produces = "application/json;charset=UTF-8")
@@ -147,8 +143,7 @@ public class ProcessingController {
      * @param request    datos estrictos
      * @return 201 tras confirmar la transacción
      */
-    @PostMapping(value = "/incidents/{incidentId}/priority-decisions", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/incidents/{incidentId}/priority-decisions", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<PriorityDecisionDTO> createPriorityDecisionDTO(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID incidentId, @RequestBody PriorityRequest request) {
         var result = service.prioritize(subject(jwt), version(jwt), incidentId, request);
@@ -166,8 +161,7 @@ public class ProcessingController {
      * @param pageSize   máximo cien
      * @return página privada con totales filtrados
      */
-    @GetMapping(value = "/incidents/{incidentId}/priority-decisions",
-            produces = "application/json;charset=UTF-8")
+    @GetMapping(value = "/incidents/{incidentId}/priority-decisions", produces = "application/json;charset=UTF-8")
     public ResponseEntity<CursorPage<PriorityDecisionDTO>> priorities(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID incidentId, @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") int pageSize) {
@@ -182,8 +176,7 @@ public class ProcessingController {
      * @param resourceId recurso anidado
      * @return detalle autorizado
      */
-    @GetMapping(value = "/incidents/{incidentId}/priority-decisions/{resourceId}",
-            produces = "application/json;charset=UTF-8")
+    @GetMapping(value = "/incidents/{incidentId}/priority-decisions/{resourceId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<PriorityDecisionDTO> priority(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID incidentId,
             @PathVariable UUID resourceId) {
         return ok(service.priority(subject(jwt), version(jwt), incidentId, resourceId));
@@ -197,8 +190,7 @@ public class ProcessingController {
      * @param request  datos estrictos
      * @return 201 tras confirmar la transacción
      */
-    @PostMapping(value = "/reports/{reportId}/information-responses", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/reports/{reportId}/information-responses", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<InformationResponseDTO> createInformationResponseDTO(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID reportId, @RequestBody InformationResponseRequest request) {
         var result = service.respond(subject(jwt), version(jwt), reportId, request);
@@ -210,14 +202,13 @@ public class ProcessingController {
     /**
      * Consulta una colección autorizada en SQL.
      *
-     * @param jwt        identidad
-     * @param reportId   padre
-     * @param cursor     continuación de la colección o null al inicio
-     * @param pageSize   máximo cien
+     * @param jwt      identidad
+     * @param reportId padre
+     * @param cursor   continuación de la colección o null al inicio
+     * @param pageSize máximo cien
      * @return página privada con totales filtrados
      */
-    @GetMapping(value = "/reports/{reportId}/information-responses",
-            produces = "application/json;charset=UTF-8")
+    @GetMapping(value = "/reports/{reportId}/information-responses", produces = "application/json;charset=UTF-8")
     public ResponseEntity<CursorPage<InformationResponseDTO>> responses(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID reportId, @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") int pageSize) {
@@ -232,8 +223,7 @@ public class ProcessingController {
      * @param resourceId recurso anidado
      * @return detalle autorizado
      */
-    @GetMapping(value = "/reports/{reportId}/information-responses/{resourceId}",
-            produces = "application/json;charset=UTF-8")
+    @GetMapping(value = "/reports/{reportId}/information-responses/{resourceId}", produces = "application/json;charset=UTF-8")
     public ResponseEntity<InformationResponseDTO> response(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID reportId, @PathVariable UUID resourceId) {
         return ok(service.response(subject(jwt), version(jwt), reportId, resourceId));

@@ -1,7 +1,5 @@
 package es.grupo18.urbanpulse.maps.repository;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,13 +13,17 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.maps.service.MapQuery;
 import es.grupo18.urbanpulse.maps.service.MapQueryService;
 import es.grupo18.urbanpulse.maps.service.MapVisibilityPolicy.Access;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /** Experimento optativo sobre la misma distribución del Testcontainer, sin umbrales de CI. */
 public record MapExperiment(JdbcTemplate jdbc, PlatformTransactionManager transactions, JsonMapper json,
@@ -34,16 +36,17 @@ public record MapExperiment(JdbcTemplate jdbc, PlatformTransactionManager transa
     private static final String DROP = "drop index if exists maps_public_location_idx";
 
     /** Guarda tiempos individuales, planes de las consultas reales y coste de modificar cien ubicaciones. */
-    public void compare(PostgreSQLContainer container, String name, MapQuery query, UUID reader, UUID operator, int samples)
-            throws IOException {
+    public void compare(PostgreSQLContainer container, String name, MapQuery query, UUID reader, UUID operator,
+            int samples) throws IOException {
         assertThat(samples).isGreaterThanOrEqualTo(100);
         try (var connection = jdbc.getDataSource().getConnection()) {
-            assertThat(connection.getMetaData().getURL().split("[?]")[0]).isEqualTo(container.getJdbcUrl().split("[?]")[0]);
+            assertThat(connection.getMetaData().getURL().split("[?]")[0])
+                    .isEqualTo(container.getJdbcUrl().split("[?]")[0]);
         } catch (java.sql.SQLException ex) {
             throw new IllegalStateException(ex);
         }
-        var ddl = new JdbcTemplate(new DriverManagerDataSource(container.getJdbcUrl(), container.getUsername(),
-                container.getPassword()));
+        var ddl = new JdbcTemplate(
+                new DriverManagerDataSource(container.getJdbcUrl(), container.getUsername(), container.getPassword()));
         var dir = Files.createDirectories(Path.of("target", "map-experiment"));
         var original = bytes() > 0;
         var results = new LinkedHashMap<String, byte[]>();
@@ -71,10 +74,11 @@ public record MapExperiment(JdbcTemplate jdbc, PlatformTransactionManager transa
                 run.put("publicScans", scans() - start);
                 new TransactionTemplate(transactions).executeWithoutResult(status -> {
                     status.setRollbackOnly();
-                    run.put("insert", writePlan("""
-                            insert into incidents(id,latitude,longitude,status,created_at,updated_at)
-                            select uuidv7(),latitude,longitude,'PENDING',now(),now() from map_cases order by id limit 100
-                            """));
+                    run.put("insert", writePlan(
+                            """
+                                    insert into incidents(id,latitude,longitude,status,created_at,updated_at)
+                                    select uuidv7(),latitude,longitude,'PENDING',now(),now() from map_cases order by id limit 100
+                                    """));
                     run.put("update", writePlan("""
                             update incidents set longitude=longitude+0.000001
                             where id in (select id from map_cases order by id limit 100)
@@ -110,7 +114,8 @@ public record MapExperiment(JdbcTemplate jdbc, PlatformTransactionManager transa
             var response = maps.find(access.actor(), 0, query);
             long micros = (System.nanoTime() - start) / 1_000;
             assertThat(json.writeValueAsBytes(response)).isEqualTo(reference);
-            if (i >= 0) times[i] = micros;
+            if (i >= 0)
+                times[i] = micros;
         }
         return Series.of(times);
     }

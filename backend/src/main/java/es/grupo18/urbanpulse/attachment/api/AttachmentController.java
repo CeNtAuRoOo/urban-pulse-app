@@ -1,12 +1,11 @@
 package es.grupo18.urbanpulse.attachment.api;
 
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
-import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
-
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+
+import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -31,7 +30,8 @@ import es.grupo18.urbanpulse.attachment.dto.AttachmentDTO;
 import es.grupo18.urbanpulse.attachment.service.AttachmentService;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 
-import lombok.RequiredArgsConstructor;
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.subject;
+import static es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter.version;
 
 /**
  * Cinco operaciones privadas anidadas; el servicio revalida la cuenta y visibilidad vigente.
@@ -47,7 +47,7 @@ public class AttachmentController {
     /**
      * Adjunta una fotografía validada al reporte y devuelve su ubicación.
      *
-     * @param multipart partes del cuerpo, incluidas las repetidas
+     * @param multipart   partes del cuerpo, incluidas las repetidas
      * @param jwt         principal JWT real
      * @param reportId    padre visible
      * @param file        imagen JPEG/PNG

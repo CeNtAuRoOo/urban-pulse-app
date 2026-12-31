@@ -25,13 +25,14 @@ public final class HttpInputs {
     /**
      * Comprueba los parámetros escalares antes de que Spring sustituya blancos por valores predeterminados.
      *
-     * @param request petición sin multipart
-     * @param method operación de destino
+     * @param request      petición sin multipart
+     * @param method       operación de destino
      * @param blankAllowed parámetros para los que un blanco tiene significado explícito
      * @return true si cada parámetro se declara una sola vez y tiene un valor admisible
      */
     public static boolean validQuery(HttpServletRequest request, HandlerMethod method, Set<String> blankAllowed) {
-        if (request.getParameterMap().isEmpty()) return true;
+        if (request.getParameterMap().isEmpty())
+            return true;
         var allowed = new HashSet<String>();
         for (var parameter : method.getMethodParameters()) {
             var param = parameter.getParameterAnnotation(RequestParam.class);
@@ -40,7 +41,8 @@ public final class HttpInputs {
             }
 
             if (parameter.hasParameterAnnotation(ModelAttribute.class) && parameter.getParameterType().isRecord()) {
-                for (var field : parameter.getParameterType().getRecordComponents()) allowed.add(field.getName());
+                for (var field : parameter.getParameterType().getRecordComponents())
+                    allowed.add(field.getName());
             }
         }
         for (var entry : request.getParameterMap().entrySet()) {
@@ -62,8 +64,9 @@ public final class HttpInputs {
      */
     public static void checkJsonQuality(HttpServletRequest request) throws HttpMediaTypeNotAcceptableException {
         Object produced = request.getAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE);
-        if (!(produced instanceof Set<?> types) || types.stream().noneMatch(value ->
-                value instanceof MediaType type && type.isCompatibleWith(MediaType.APPLICATION_JSON))) return;
+        if (!(produced instanceof Set<?> types) || types.stream().noneMatch(
+                value -> value instanceof MediaType type && type.isCompatibleWith(MediaType.APPLICATION_JSON)))
+            return;
         int specificity = -1;
         double quality = -1;
         for (var range : MediaType.parseMediaTypes(Collections.list(request.getHeaders(HttpHeaders.ACCEPT)))) {
@@ -71,13 +74,16 @@ public final class HttpInputs {
                     || range.getCharset() != null && !StandardCharsets.UTF_8.equals(range.getCharset()))
                 continue;
             int rank = range.isWildcardType() ? 0 : range.isWildcardSubtype() ? 2 : 4;
-            if (range.getCharset() != null) rank += 1;
-            if (rank > specificity) quality = -1;
+            if (range.getCharset() != null)
+                rank += 1;
+            if (rank > specificity)
+                quality = -1;
             if (rank >= specificity) {
                 specificity = rank;
                 quality = Math.max(quality, range.getQualityValue());
             }
         }
-        if (quality == 0) throw new HttpMediaTypeNotAcceptableException(List.of(MediaType.APPLICATION_JSON));
+        if (quality == 0)
+            throw new HttpMediaTypeNotAcceptableException(List.of(MediaType.APPLICATION_JSON));
     }
 }

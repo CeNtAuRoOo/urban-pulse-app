@@ -38,6 +38,7 @@ public class ReviewRequest {
 
     /**
      * Recoge la precondición de la primera validación.
+     *
      * @param value versión observada al confirmar la categoría común
      */
     @JsonSetter
@@ -48,6 +49,7 @@ public class ReviewRequest {
 
     /**
      * Expone la precondición del expediente para su comprobación bajo bloqueo.
+     *
      * @return versión operativa del formulario de primera validación
      */
     public Long expectedIncidentVersion() {

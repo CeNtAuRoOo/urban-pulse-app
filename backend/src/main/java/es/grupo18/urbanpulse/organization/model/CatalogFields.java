@@ -1,8 +1,9 @@
 package es.grupo18.urbanpulse.organization.model;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.util.Locale;
 import java.util.regex.Pattern;
+
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Datos normalizados comunes a departamentos y equipos.
@@ -28,10 +29,9 @@ public record CatalogFields(String name, String code, String description) {
         }
         String normalizedName = name == null ? null : name.trim();
         int nameLength = normalizedName == null ? 0 : normalizedName.codePointCount(0, normalizedName.length());
-        if (normalizedName == null || nameLength < 2 || nameLength > 120 || normalizedName.isBlank()
-                || code == null || !CODE.matcher(code.trim()).matches()
-                || (description != null
-                        && description.codePointCount(0, description.length()) > 500)) {
+        if (normalizedName == null || nameLength < 2 || nameLength > 120 || normalizedName.isBlank() || code == null
+                || !CODE.matcher(code.trim()).matches()
+                || (description != null && description.codePointCount(0, description.length()) > 500)) {
             throw new IllegalArgumentException("Nombre, código o descripción de catálogo no válidos.");
         }
         name = normalizedName;

@@ -24,7 +24,7 @@ public class WorkHistoryRepository {
     /**
      * Comparte la transacción en la que se actualiza el expediente.
      *
-     * @param sql acceso a la transacción del expediente
+     * @param sql      acceso a la transacción del expediente
      * @param recorder registro obligatorio del efecto en la misma transacción de dominio
      */
     public WorkHistoryRepository(JdbcClient sql, es.grupo18.urbanpulse.audit.outbox.AuditRecorder recorder) {
@@ -42,7 +42,7 @@ public class WorkHistoryRepository {
      * @param at       instante compartido con la derivación
      */
     public void referred(UUID incident, UUID actor, Instant at) {
-        record(incident,null,actor,"PENDING","ASSIGNED_TO_DEPARTMENT",at,null,null);
+        record(incident, null, actor, "PENDING", "ASSIGNED_TO_DEPARTMENT", at, null, null);
     }
 
     /**
@@ -70,16 +70,16 @@ public class WorkHistoryRepository {
     }
 
     /**
-     * Toma la clave transaccional de organización en modo compartido antes de las cuentas y del expediente.
-     * Las alteraciones de la organización usan la misma clave en exclusiva hasta completar la transacción.
+     * Toma la clave transaccional de organización en modo compartido antes de las cuentas y del expediente. Las
+     * alteraciones de la organización usan la misma clave en exclusiva hasta completar la transacción.
      */
     public void shareOrganization() {
         sql.sql("select true from pg_advisory_xact_lock_shared(182011,1)").query(Boolean.class).single();
     }
 
     /**
-     * Bloquea las cuentas de la decisión en orden UUID de PostgreSQL entre la reserva compartida y
-     * el bloqueo del expediente. Sin destinatario nuevo solo bloquea al actor.
+     * Bloquea las cuentas de la decisión en orden UUID de PostgreSQL entre la reserva compartida y el bloqueo del
+     * expediente. Sin destinatario nuevo solo bloquea al actor.
      *
      * @param actor      cuenta autenticada
      * @param technician cuenta técnica individual o null
@@ -96,7 +96,7 @@ public class WorkHistoryRepository {
     /**
      * Destinatario elegible y fecha de las condiciones que habilitan la asignación.
      *
-     * @param id episodio individual o equipo
+     * @param id    episodio individual o equipo
      * @param since límite temporal del destinatario
      */
     public record Target(UUID id, Instant since) {
@@ -110,7 +110,8 @@ public class WorkHistoryRepository {
      * @return episodio técnico vigente en el departamento
      */
     public Optional<Target> episode(UUID department, UUID technician) {
-        return sql.sql("select id, eligibility_floor as since from municipal_technicians where department_id=? and user_id=? and eligible")
+        return sql.sql(
+                "select id, eligibility_floor as since from municipal_technicians where department_id=? and user_id=? and eligible")
                 .params(department, technician).query(Target.class).optional();
     }
 
@@ -174,11 +175,13 @@ public class WorkHistoryRepository {
                         """)
                 .params(incident, department, team, episode, actor, reason, Timestamp.from(at)).query(Assignment.class)
                 .single();
-        var details = new java.util.HashMap<String,String>();
-        details.put("departmentId",department.toString());
-        if (team != null) details.put("teamId",team.toString());
-        if (episode != null) details.put("technicianMembershipId",episode.toString());
-        recorder.record("WORK_ASSIGNED","ASSIGNMENT",assignment.id(),actor,null,incident,at,details);
+        var details = new java.util.HashMap<String, String>();
+        details.put("departmentId", department.toString());
+        if (team != null)
+            details.put("teamId", team.toString());
+        if (episode != null)
+            details.put("technicianMembershipId", episode.toString());
+        recorder.record("WORK_ASSIGNED", "ASSIGNMENT", assignment.id(), actor, null, incident, at, details);
         return assignment;
     }
 
@@ -197,7 +200,8 @@ public class WorkHistoryRepository {
                 update assignments set accepted_by=?,accepted_at=?
                 where id=? and ended_at is null and accepted_at is null returning *
                 """).params(actor, Timestamp.from(at), id).query(Assignment.class).single();
-        recorder.record("WORK_ACCEPTED","ASSIGNMENT",id,actor,null,assignment.incidentId(),at,java.util.Map.of());
+        recorder.record("WORK_ACCEPTED", "ASSIGNMENT", id, actor, null, assignment.incidentId(), at,
+                java.util.Map.of());
         return assignment;
     }
 
@@ -259,7 +263,8 @@ public class WorkHistoryRepository {
         details.put("changeId", change.toString());
         details.put("fromStatus", from);
         details.put("toStatus", to);
-        if (assignment != null) details.put("assignmentId", assignment.toString());
+        if (assignment != null)
+            details.put("assignmentId", assignment.toString());
         return new Fact("INCIDENT_STATUS_CHANGED", "INCIDENT", incident, null, incident, details);
     }
 

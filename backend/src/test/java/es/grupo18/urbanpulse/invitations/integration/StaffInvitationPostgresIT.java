@@ -1,18 +1,5 @@
 package es.grupo18.urbanpulse.invitations.integration;
 
-import static es.grupo18.urbanpulse.support.PostgresAssertions.*;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -29,11 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -53,6 +36,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -83,6 +72,20 @@ import es.grupo18.urbanpulse.shared.mail.EmailSender;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.support.BeforePageCount;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
+
+import static es.grupo18.urbanpulse.support.PostgresAssertions.awaitBlocked;
+import static es.grupo18.urbanpulse.support.PostgresAssertions.pid;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -135,10 +138,13 @@ class StaffInvitationPostgresIT {
     Clock clock;
     @MockitoBean
     InMemoryRateLimiter limiter;
+
     private int invitationEvents() {
-        return jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'resourceType'='StaffInvitation'",
+        return jdbc.queryForObject(
+                "select count(*) from audit_outbox where payload::jsonb->>'resourceType'='StaffInvitation'",
                 Integer.class);
     }
+
     private final List<EmailMessage> messages = new CopyOnWriteArrayList<>();
     private UUID admin;
     private UUID citizen;
@@ -175,7 +181,8 @@ class StaffInvitationPostgresIT {
         admin = fixture("admin@example.org", true, true);
         citizen = fixture("person@example.org", true, false);
         department = departmentService
-                .create(admin, 0, new CreateDepartmentRequest("Movilidad <urbana>", "MOV", "Fixture aislado", true)).id();
+                .create(admin, 0, new CreateDepartmentRequest("Movilidad <urbana>", "MOV", "Fixture aislado", true))
+                .id();
         messages.clear();
         doAnswer(invocation -> {
             EmailMessage message = invocation.getArgument(0);
@@ -233,7 +240,8 @@ class StaffInvitationPostgresIT {
     }
 
     @ParameterizedTest
-    @EnumSource(value = RoleCode.class, names = { "ADMIN", "AUDITOR", "OPERATOR", "TECHNICIAN", "DEPARTMENT_COORDINATOR" })
+    @EnumSource(value = RoleCode.class, names = { "ADMIN", "AUDITOR", "OPERATOR", "TECHNICIAN",
+            "DEPARTMENT_COORDINATOR" })
     void issuesAndRedeemsExactlyOnePermissionWithTransactionalAudit(RoleCode role) {
         var dto = issue(role);
         String secret = code();
@@ -274,7 +282,8 @@ class StaffInvitationPostgresIT {
         service.redeem(citizen, 0, code());
         issue(RoleCode.TECHNICIAN);
         service.redeem(citizen, 0, code());
-        department = departmentService.create(admin, 0, new CreateDepartmentRequest("Otra unidad", "OTRA", null, true)).id();
+        department = departmentService.create(admin, 0, new CreateDepartmentRequest("Otra unidad", "OTRA", null, true))
+                .id();
         issue(RoleCode.TECHNICIAN);
         service.redeem(citizen, 0, code());
         assertThat(memberships.count()).isEqualTo(2);
@@ -304,7 +313,8 @@ class StaffInvitationPostgresIT {
         service.redeem(citizen, 0, code());
         var pending = issue(RoleCode.DEPARTMENT_COORDINATOR);
         String secret = code();
-        departmentService.patch(admin, 0, department, new PatchDepartmentRequest("Movilidad municipal", "MUNIC", null, false));
+        departmentService.patch(admin, 0, department,
+                new PatchDepartmentRequest("Movilidad municipal", "MUNIC", null, false));
         assertThat(memberships.count()).isEqualTo(1);
         assertThat(memberships.findAll().getFirst().getLeftAt()).isNull();
         assertThat(service.get(admin, 0, redeemed.id()).status()).isEqualTo(InvitationStatus.REDEEMED);
@@ -477,7 +487,8 @@ class StaffInvitationPostgresIT {
         assertThat(jdbc.queryForObject(
                 "select count(*) from staff_invitations where email='second@example.org' " + "and redeemed_at is null",
                 Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select count(*) from audit_outbox where payload::jsonb->>'action'='STAFF_INVITATION_REDEEMED'",
+        assertThat(jdbc.queryForObject(
+                "select count(*) from audit_outbox where payload::jsonb->>'action'='STAFF_INVITATION_REDEEMED'",
                 Integer.class)).isEqualTo(2);
     }
 
@@ -637,10 +648,8 @@ class StaffInvitationPostgresIT {
         now = a.expiresAt();
         assertThat(service.list(admin, 0, new InvitationQuery(InvitationStatus.EXPIRED, null, null, null, 1, 20))
                 .pagination().totalItems()).isEqualTo(2);
-        for (var invalid : List.of(
-                new InvitationQuery(null, null, null, null, Integer.MAX_VALUE, 100),
-                new InvitationQuery(null, null, null, null, 0, 20),
-                new InvitationQuery(null, null, null, null, 1, 101),
+        for (var invalid : List.of(new InvitationQuery(null, null, null, null, Integer.MAX_VALUE, 100),
+                new InvitationQuery(null, null, null, null, 0, 20), new InvitationQuery(null, null, null, null, 1, 101),
                 new InvitationQuery(null, "email-invalido", null, null, 1, 10))) {
             fails(400, "INVALID_PARAMETER", () -> service.list(admin, 0, invalid));
         }
@@ -784,7 +793,8 @@ class StaffInvitationPostgresIT {
     private void assertNoGrant() {
         assertThat(invitationEvents()).isOne();
         assertThat(memberships.count()).isZero();
-        assertThat(users.findByEmail("person@example.org").orElseThrow().globalRoles()).containsExactly(RoleCode.CITIZEN);
+        assertThat(users.findByEmail("person@example.org").orElseThrow().globalRoles())
+                .containsExactly(RoleCode.CITIZEN);
         assertThat(jdbc.queryForObject("""
                 select count(*) from audit_outbox where payload::jsonb->>'action'
                     in ('USER_ROLE_GRANTED','DEPARTMENT_MEMBERSHIP_STARTED')

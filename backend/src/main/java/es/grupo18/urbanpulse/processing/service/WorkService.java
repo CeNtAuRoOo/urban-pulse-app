@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.processing.service;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
@@ -23,6 +22,7 @@ import es.grupo18.urbanpulse.reports.model.ReportStatus;
 import es.grupo18.urbanpulse.reports.repository.ReportRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 import static es.grupo18.urbanpulse.incidents.model.IncidentStatus.ASSIGNED_TO_DEPARTMENT;
 import static es.grupo18.urbanpulse.incidents.model.IncidentStatus.CLOSED;
@@ -218,13 +218,12 @@ public class WorkService {
     }
 
     /** Omite autotransiciones, conservando el avance de versión en toda sustitución. */
-    private IncidentStatusChange transition(Incident parent, Instant at, UUID actor, IncidentStatus next, UUID assignment,
-            String reason, String notes) {
+    private IncidentStatusChange transition(Incident parent, Instant at, UUID actor, IncidentStatus next,
+            UUID assignment, String reason, String notes) {
         IncidentStatus from = parent.getStatus();
         parent.work(next, at);
         return from == next ? null
-                : history.record(parent.getId(), assignment, actor, from.name(), next.name(), at,
-                        reason, notes);
+                : history.record(parent.getId(), assignment, actor, from.name(), next.name(), at, reason, notes);
     }
 
     /** Conflicto sobre un expediente autorizado. */

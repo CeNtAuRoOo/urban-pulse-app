@@ -21,7 +21,8 @@ public record CategoryResponse(UUID id, String name, String description, boolean
      * @return null si el recurso aún carece de categoría, o sus cuatro atributos públicos
      */
     public static CategoryResponse from(Category category) {
-        return category == null ? null : new CategoryResponse(category.getId(), category.getName(),
-                category.getDescription(), category.isActive());
+        return category == null ? null
+                : new CategoryResponse(category.getId(), category.getName(), category.getDescription(),
+                        category.isActive());
     }
 }

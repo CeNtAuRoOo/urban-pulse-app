@@ -1,9 +1,9 @@
 package es.grupo18.urbanpulse.identity.model;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import org.springframework.http.HttpStatus;
 
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Normalización y límites del nombre público compartidos por registro, perfil y entidad.

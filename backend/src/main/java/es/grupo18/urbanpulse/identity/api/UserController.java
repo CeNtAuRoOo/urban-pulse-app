@@ -4,6 +4,8 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -29,8 +31,6 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.CursorPage;
 import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
-
-import lombok.RequiredArgsConstructor;
 
 /**
  * Controlador REST encargado de gestionar los endpoints relacionados con los usuarios de UrbanPulse. Permite consultar
@@ -67,8 +67,7 @@ public class UserController {
      * @param request datos necesarios para actualizar el perfil
      * @return DTO con los datos actualizados del usuario
      */
-    @PatchMapping(value = "/me", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PatchMapping(value = "/me", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasAuthority('EMAIL_VERIFIED')")
     @ResponseStatus(HttpStatus.OK)
     public UserDTO updateMe(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody UpdateMyProfileRequest request) {
@@ -98,8 +97,7 @@ public class UserController {
      * @param request datos necesarios para actualizar su estado
      * @return DTO con los datos actualizados del usuario
      */
-    @PatchMapping(value = "/{userId}", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PatchMapping(value = "/{userId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     @PreAuthorize("hasRole('ADMIN') and hasAuthority('EMAIL_VERIFIED')")
     public UserDTO updateUser(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID userId,
             @Valid @RequestBody AdminUpdateUserRequest request) {
@@ -131,9 +129,9 @@ public class UserController {
     /**
      * Consulta los episodios departamentales de la cuenta autenticada.
      *
-     * @param jwt credencial del titular
-     * @param active vigentes, finalizados o todos si se omite
-     * @param cursor continuación opaca de la colección personal
+     * @param jwt      credencial del titular
+     * @param active   vigentes, finalizados o todos si se omite
+     * @param cursor   continuación opaca de la colección personal
      * @param pageSize máximo de episodios que se entregan
      * @return episodios del titular, con su identificador de gestión
      */
@@ -149,10 +147,10 @@ public class UserController {
     /**
      * Consulta el historial departamental de una cuenta bajo autorización administrativa.
      *
-     * @param jwt credencial de administración
-     * @param userId cuenta consultada
-     * @param active vigentes, finalizados o todos si se omite
-     * @param cursor continuación opaca para la misma cuenta y filtro
+     * @param jwt      credencial de administración
+     * @param userId   cuenta consultada
+     * @param active   vigentes, finalizados o todos si se omite
+     * @param cursor   continuación opaca para la misma cuenta y filtro
      * @param pageSize máximo de episodios que se entregan
      * @return episodios del usuario, aunque la cuenta esté inactiva
      */

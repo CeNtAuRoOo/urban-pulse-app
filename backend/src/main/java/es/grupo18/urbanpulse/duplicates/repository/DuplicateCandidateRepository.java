@@ -5,15 +5,16 @@ import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import es.grupo18.urbanpulse.duplicates.dto.DuplicateCandidateDTO;
 
 /**
- * Puntúa y ordena en PostgreSQL antes de limitar a veinte. El prefiltro geográfico de 251 m
- * absorbe diferencias entre los radios esféricos. Solo es elegible la distancia Haversine
- * de hasta 250 m calculada con el radio contractual de 6.371.000 m.
+ * Puntúa y ordena en PostgreSQL antes de limitar a veinte. El prefiltro geográfico de 251 m absorbe diferencias entre
+ * los radios esféricos. Solo es elegible la distancia Haversine de hasta 250 m calculada con el radio contractual de
+ * 6.371.000 m.
  */
 @Repository
 public class DuplicateCandidateRepository {

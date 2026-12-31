@@ -1,17 +1,9 @@
 package es.grupo18.urbanpulse.maps.integration;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,10 +17,15 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import tools.jackson.databind.json.JsonMapper;
 
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.maps.dto.MapFeatureDTO;
@@ -40,6 +37,11 @@ import es.grupo18.urbanpulse.maps.service.MapVisibilityPolicy.Access;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.mail.EmailSender;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;
+
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Comprueba la visibilidad, los límites y la reutilización de celdas en PostgreSQL desechable.
@@ -268,20 +270,24 @@ class MapPerformancePostgresIT {
                 values(?,?,?,now(),?)
                 """, team, unit, secondEpisode, operator);
         var expected = new java.util.HashSet<TechnicalMarker>();
-        var incidents = jdbc.queryForList("select id from incidents where status='WORK_ASSIGNED' order by id", UUID.class);
+        var incidents = jdbc.queryForList("select id from incidents where status='WORK_ASSIGNED' order by id",
+                UUID.class);
         assertThat(incidents).hasSize(1_000);
         for (int i = 0; i < incidents.size(); i++) {
             expected.add(new TechnicalMarker(reader, incidents.get(i)));
             // La numeración SQL empieza por uno. Los trabajos impares se han asignado al equipo.
-            if (i % 2 == 0) expected.add(new TechnicalMarker(second, incidents.get(i)));
+            if (i % 2 == 0)
+                expected.add(new TechnicalMarker(second, incidents.get(i)));
         }
         var actual = jdbc.query("select user_id,incident_id from active_work_technicians",
                 (r, n) -> new TechnicalMarker(r.getObject(1, UUID.class), r.getObject(2, UUID.class)));
         assertThat(actual).hasSize(1_500).doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(expected);
         for (var user : List.of(reader, second)) {
-            var plan = jdbc.queryForObject("""
-                    explain (analyze, buffers, format json) select incident_id from active_work_technicians where user_id=?
-                    """, String.class, user);
+            var plan = jdbc.queryForObject(
+                    """
+                            explain (analyze, buffers, format json) select incident_id from active_work_technicians where user_id=?
+                            """,
+                    String.class, user);
             var root = json.readTree(plan).get(0).get("Plan");
             assertThat(root.get("Actual Rows").asInt()).isEqualTo(user.equals(reader) ? 1_000 : 500);
             System.out.printf("MAP_ELIGIBLE rows=%d blocks=%d%n", root.get("Actual Rows").asInt(),
@@ -326,8 +332,8 @@ class MapPerformancePostgresIT {
     private void experiment(String name) throws Exception {
         int samples = Integer.getInteger("urbanpulse.map.samples", 0);
         if (samples > 0) {
-            new MapExperiment(jdbc, transactions, json, maps).compare(POSTGRES, name,
-                    PROVINCE, reader, operator, samples);
+            new MapExperiment(jdbc, transactions, json, maps).compare(POSTGRES, name, PROVINCE, reader, operator,
+                    samples);
         }
     }
 
@@ -356,8 +362,8 @@ class MapPerformancePostgresIT {
 
     private void persistCases(String validated) {
         // La importación masiva usa la conexión de preparación, separada del pool HTTP.
-        var fixture = new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
-                POSTGRES.getPassword()));
+        var fixture = new JdbcTemplate(
+                new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
         fixture.update("insert into incidents(id,latitude,longitude,status,category_id,created_at,updated_at) "
                 + "select id,latitude,longitude,'PENDING',category_id,created_at,updated_at from map_cases");
         fixture.update(

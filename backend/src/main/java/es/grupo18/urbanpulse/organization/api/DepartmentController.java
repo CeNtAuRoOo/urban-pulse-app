@@ -47,8 +47,8 @@ public class DepartmentController {
     /**
      * Consulta las unidades municipales en orden de nombre e identificador.
      *
-     * @param active si se omite incluye activos e inactivos
-     * @param page número de página desde uno
+     * @param active   si se omite incluye activos e inactivos
+     * @param page     número de página desde uno
      * @param pageSize tamaño de 1 a 100
      * @return resultados ordenados por nombre e identidad y total del mismo filtro
      */
@@ -73,7 +73,7 @@ public class DepartmentController {
     /**
      * Da de alta una unidad; la cadena de seguridad exige correo verificado y ADMIN.
      *
-     * @param jwt identidad y versión de credencial del administrador
+     * @param jwt     identidad y versión de credencial del administrador
      * @param request datos validados de alta
      * @return HTTP 201 con la proyección creada y cabecera Location
      */
@@ -90,15 +90,13 @@ public class DepartmentController {
     /**
      * Modifica los campos presentes sin eliminar la unidad; exige ADMIN verificado.
      *
-     * @param jwt identidad y versión de credencial del administrador
+     * @param jwt          identidad y versión de credencial del administrador
      * @param departmentId UUID de la unidad
      * @param request      campos validados; omitir conserva, null explícito no se admite
      * @return proyección resultante de la actualización
      */
-    @PatchMapping(value = "/{departmentId}", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
-    public DepartmentResponse patch(@AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID departmentId,
+    @PatchMapping(value = "/{departmentId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
+    public DepartmentResponse patch(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
             @Valid @RequestBody PatchDepartmentRequest request) {
         return departmentService.patch(DatabaseJwtAuthenticationConverter.subject(jwt),
                 DatabaseJwtAuthenticationConverter.version(jwt), departmentId, request);

@@ -25,8 +25,8 @@ public enum DatabaseFailure {
     OTHER;
 
     /**
-     * Clasifica por tipo y SQLSTATE a través de los envoltorios de JDBC, Hibernate y Spring.
-     * El resultado no informa de si se confirmó una transacción interrumpida.
+     * Clasifica por tipo y SQLSTATE a través de los envoltorios de JDBC, Hibernate y Spring. El resultado no informa de
+     * si se confirmó una transacción interrumpida.
      *
      * @param failure error de persistencia o de la transacción
      * @return categoría utilizable para decidir la respuesta HTTP
@@ -36,18 +36,22 @@ public enum DatabaseFailure {
         var result = OTHER;
         for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
             if (cause instanceof QueryTimeoutException || cause instanceof SQLTimeoutException
-                    || cause instanceof TransactionTimedOutException || cause instanceof jakarta.persistence.QueryTimeoutException) {
+                    || cause instanceof TransactionTimedOutException
+                    || cause instanceof jakarta.persistence.QueryTimeoutException) {
                 return TIMEOUT;
             }
             if (cause instanceof DataAccessResourceFailureException
                     || cause instanceof TransientDataAccessResourceException
-                    || cause instanceof RecoverableDataAccessException || cause instanceof SQLTransientConnectionException
-                    || cause instanceof SQLNonTransientConnectionException || cause instanceof SQLRecoverableException) {
+                    || cause instanceof RecoverableDataAccessException
+                    || cause instanceof SQLTransientConnectionException
+                    || cause instanceof SQLNonTransientConnectionException
+                    || cause instanceof SQLRecoverableException) {
                 result = UNAVAILABLE;
             }
             if (cause instanceof SQLException sql && sql.getSQLState() != null) {
                 String state = sql.getSQLState();
-                if (Set.of("55P03", "57014", "25P04").contains(state)) return TIMEOUT;
+                if (Set.of("55P03", "57014", "25P04").contains(state))
+                    return TIMEOUT;
                 if (state.startsWith("08") || Set.of("53300", "57P01", "57P02", "57P03").contains(state)) {
                     result = UNAVAILABLE;
                 }

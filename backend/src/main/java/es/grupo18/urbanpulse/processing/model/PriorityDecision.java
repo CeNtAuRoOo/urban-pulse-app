@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.processing.model;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -27,6 +26,7 @@ import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
 import es.grupo18.urbanpulse.organization.model.Department;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Decisión histórica. ProcessingService actualiza la prioridad del agregado en la misma transacción.

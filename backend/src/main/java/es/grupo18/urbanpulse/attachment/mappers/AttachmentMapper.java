@@ -20,8 +20,8 @@ public class AttachmentMapper {
      */
     public AttachmentDTO toDTO(Attachment attachment, UUID reporterId) {
         String name = reporterId == null ? switch (attachment.getContentType()) {
-            case IMAGE_JPEG -> "evidencia.jpg";
-            case IMAGE_PNG -> "evidencia.png";
+        case IMAGE_JPEG -> "evidencia.jpg";
+        case IMAGE_PNG -> "evidencia.png";
         } : attachment.getOriginalFilename();
         return new AttachmentDTO(attachment.getId(), attachment.getReportId(), name,
                 attachment.getContentType().getMimeType(), attachment.getSizeBytes(),

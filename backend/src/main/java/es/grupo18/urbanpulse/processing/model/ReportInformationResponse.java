@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.processing.model;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -22,6 +21,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 import es.grupo18.urbanpulse.identity.model.User;
 import es.grupo18.urbanpulse.reports.model.Report;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Respuesta inmutable a una solicitud exacta; las fotos siguen perteneciendo a Report.

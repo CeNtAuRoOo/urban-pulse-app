@@ -1,15 +1,17 @@
 package es.grupo18.urbanpulse.shared.security;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 import java.util.List;
 
-import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.PropertiesPropertySource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
+
+import org.junit.jupiter.api.Test;
+
 import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class HttpOriginsTest {
     @Test
@@ -18,10 +20,10 @@ class HttpOriginsTest {
         assertThat(HttpOrigins.checked(allowed)).isEqualTo(allowed);
         assertThatThrownBy(() -> HttpOrigins.checked(List.of())).isInstanceOf(IllegalArgumentException.class);
         for (String invalid : List.of("", "*", "https://*.example.org", "https://host/path", "//host",
-                "https://name@host", "http://host:0", "http://host:65536", "http://host:", "file:///tmp",
-                "http://", "http://host?key=value", "http://host#fragment", "http://host,https://other")) {
-            assertThatThrownBy(() -> HttpOrigins.checked(List.of("https://example.org", invalid)))
-                    .as(invalid).isInstanceOf(IllegalArgumentException.class);
+                "https://name@host", "http://host:0", "http://host:65536", "http://host:", "file:///tmp", "http://",
+                "http://host?key=value", "http://host#fragment", "http://host,https://other")) {
+            assertThatThrownBy(() -> HttpOrigins.checked(List.of("https://example.org", invalid))).as(invalid)
+                    .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
@@ -29,8 +31,8 @@ class HttpOriginsTest {
     void rejectsMisconfiguredOriginsDuringStartup() throws Exception {
         context("http://localhost:8888,https://example.org,http://[::1]:8080/").run(c -> assertThat(c).hasNotFailed());
         for (String invalid : List.of("", "*", "https://*.example.org", "https://host/path", "//host",
-                "https://name@host", "http://host:0", "http://host:65536", "http://host:", "file:///tmp",
-                "http://", "http://host?key=value", "http://host#fragment")) {
+                "https://name@host", "http://host:0", "http://host:65536", "http://host:", "file:///tmp", "http://",
+                "http://host?key=value", "http://host#fragment")) {
             context(invalid.isEmpty() ? invalid : "https://example.org," + invalid)
                     .run(c -> assertThat(c).as(invalid).hasFailed());
         }
@@ -41,8 +43,7 @@ class HttpOriginsTest {
         properties.putAll(PropertiesLoaderUtils.loadAllProperties("application-test.properties"));
         properties.setProperty("security.jwt.allowed-origins", origins);
         return new ApplicationContextRunner().withUserConfiguration(SecurityConfig.class)
-                .withBean(JsonMapper.class, () -> JsonMapper.builder().build())
-                .withInitializer(c -> c.getEnvironment().getPropertySources()
-                        .addFirst(new PropertiesPropertySource("isolated-auth", properties)));
+                .withBean(JsonMapper.class, () -> JsonMapper.builder().build()).withInitializer(c -> c.getEnvironment()
+                        .getPropertySources().addFirst(new PropertiesPropertySource("isolated-auth", properties)));
     }
 }

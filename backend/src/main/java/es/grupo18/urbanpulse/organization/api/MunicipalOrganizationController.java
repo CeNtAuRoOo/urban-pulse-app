@@ -66,19 +66,18 @@ public class MunicipalOrganizationController {
     /**
      * Consulta los equipos del departamento.
      *
-     * @param page página solicitada desde uno
-     * @param pageSize tamaño de la página
-     * @param active filtro de actividad
-     * @param eligible filtro de elegibilidad
+     * @param page         página solicitada desde uno
+     * @param pageSize     tamaño de la página
+     * @param active       filtro de actividad
+     * @param eligible     filtro de elegibilidad
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
      * @return respuesta privada
      */
     @GetMapping(value = "/teams", produces = "application/json;charset=UTF-8")
     public ResponseEntity<OffsetPage<Team>> teams(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int pageSize, @RequestParam(required = false) Boolean active,
-            @RequestParam(required = false) Boolean eligible) {
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize,
+            @RequestParam(required = false) Boolean active, @RequestParam(required = false) Boolean eligible) {
         var result = service.teams(scope(jwt, departmentId), page, pageSize, active, eligible);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
@@ -91,9 +90,9 @@ public class MunicipalOrganizationController {
      * @param request      datos de la operación
      * @return respuesta privada
      */
-    @PostMapping(value = "/teams", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
-    public ResponseEntity<Team> create(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId, @RequestBody CreateDepartmentRequest request) {
+    @PostMapping(value = "/teams", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
+    public ResponseEntity<Team> create(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
+            @RequestBody CreateDepartmentRequest request) {
         var result = service.create(scope(jwt, departmentId), request);
         return ResponseEntity.created(URI.create("/api/v1/departments/" + departmentId + "/teams/" + result.id()))
                 .cacheControl(CacheControl.noStore()).body(result);
@@ -123,11 +122,9 @@ public class MunicipalOrganizationController {
      * @param request      datos de la operación
      * @return respuesta privada
      */
-    @PatchMapping(value = "/teams/{teamId}", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PatchMapping(value = "/teams/{teamId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<Team> edit(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @PathVariable UUID teamId,
-            @RequestBody EditTeamRequest request) {
+            @PathVariable UUID teamId, @RequestBody EditTeamRequest request) {
         var result = service.edit(scope(jwt, departmentId), teamId, request);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
@@ -135,10 +132,10 @@ public class MunicipalOrganizationController {
     /**
      * Lista las adscripciones del equipo.
      *
-     * @param page página solicitada desde uno
-     * @param pageSize tamaño de la página
-     * @param active filtro de actividad
-     * @param eligible filtro de elegibilidad
+     * @param page         página solicitada desde uno
+     * @param pageSize     tamaño de la página
+     * @param active       filtro de actividad
+     * @param eligible     filtro de elegibilidad
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
      * @param teamId       identidad del recurso anidado
@@ -146,8 +143,7 @@ public class MunicipalOrganizationController {
      */
     @GetMapping(value = "/teams/{teamId}/members", produces = "application/json;charset=UTF-8")
     public ResponseEntity<OffsetPage<TeamMembership>> members(@AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID departmentId, @PathVariable UUID teamId,
-            @RequestParam(defaultValue = "1") int page,
+            @PathVariable UUID departmentId, @PathVariable UUID teamId, @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize, @RequestParam(required = false) Boolean active,
             @RequestParam(required = false) Boolean eligible) {
         var result = service.members(scope(jwt, departmentId), teamId, page, pageSize, active, eligible);
@@ -163,11 +159,9 @@ public class MunicipalOrganizationController {
      * @param request      datos de la operación
      * @return respuesta privada
      */
-    @PostMapping(value = "/teams/{teamId}/members", consumes = MediaType.APPLICATION_JSON_VALUE,
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/teams/{teamId}/members", consumes = MediaType.APPLICATION_JSON_VALUE, produces = "application/json;charset=UTF-8")
     public ResponseEntity<TeamMembership> join(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @PathVariable UUID teamId,
-            @RequestBody JoinRequest request) {
+            @PathVariable UUID teamId, @RequestBody JoinRequest request) {
         var result = service.join(scope(jwt, departmentId), teamId, episode(request));
         return ResponseEntity
                 .created(URI
@@ -201,8 +195,7 @@ public class MunicipalOrganizationController {
      * @param body         cuerpo ausente en la terminación
      * @return respuesta privada
      */
-    @PostMapping(value = "/teams/{teamId}/members/{membershipId}/termination",
-            produces = "application/json;charset=UTF-8")
+    @PostMapping(value = "/teams/{teamId}/members/{membershipId}/termination", produces = "application/json;charset=UTF-8")
     public ResponseEntity<TeamMembership> leave(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
             @PathVariable UUID teamId, @PathVariable UUID membershipId, @RequestBody(required = false) byte[] body) {
         if (body != null) {
@@ -223,8 +216,7 @@ public class MunicipalOrganizationController {
      */
     @PostMapping(value = "/memberships/{membershipId}/termination", produces = "application/json;charset=UTF-8")
     public ResponseEntity<EndedMembershipDTO> end(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID departmentId,
-            @PathVariable UUID membershipId,
-            @RequestBody(required = false) byte[] body) {
+            @PathVariable UUID membershipId, @RequestBody(required = false) byte[] body) {
         if (body != null) {
             throw badRequest();
         }
@@ -235,10 +227,10 @@ public class MunicipalOrganizationController {
     /**
      * Lista episodios técnicos sin datos de contacto.
      *
-     * @param page página solicitada desde uno
-     * @param pageSize tamaño de la página
-     * @param active filtro de actividad
-     * @param eligible filtro de elegibilidad
+     * @param page         página solicitada desde uno
+     * @param pageSize     tamaño de la página
+     * @param active       filtro de actividad
+     * @param eligible     filtro de elegibilidad
      * @param jwt          sesión autenticada
      * @param departmentId departamento de la ruta
      * @return respuesta privada
@@ -256,7 +248,7 @@ public class MunicipalOrganizationController {
      * Los cuerpos de organización se validan de forma estricta, incluidos los campos desconocidos.
      *
      * @param request petición rechazada
-     * @param ex error de deserialización o de validación del texto original
+     * @param ex      error de deserialización o de validación del texto original
      * @return error de estructura sin contenido del cuerpo
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -264,9 +256,8 @@ public class MunicipalOrganizationController {
         if (ex.getMostSpecificCause() instanceof ApiException validation
                 && validation.status() == HttpStatus.UNPROCESSABLE_CONTENT) {
             return ResponseEntity.status(validation.status()).cacheControl(CacheControl.noStore())
-                    .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                    .body(problems.create(validation.status(), validation.code(), validation.getMessage(),
-                            request.getRequestURI()));
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problems.create(validation.status(),
+                            validation.code(), validation.getMessage(), request.getRequestURI()));
         }
         return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problems.create(HttpStatus.BAD_REQUEST,

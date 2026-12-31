@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.identity.model;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.HashSet;
@@ -15,8 +14,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
-import jakarta.persistence.PreUpdate;
 import jakarta.persistence.PostUpdate;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 import lombok.AccessLevel;
@@ -27,6 +26,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Representa una cuenta de usuario de UrbanPulse. Almacena sus datos de identidad, credenciales, estado de la cuenta,
@@ -122,7 +122,7 @@ public class User {
      * @param displayName  nombre público del usuario
      * @param email        correo electrónico del usuario
      * @param passwordHash hash de la contraseña del usuario
-     * @param at lectura del reloj de negocio en el alta
+     * @param at           lectura del reloj de negocio en el alta
      * @throws ApiException si el nombre normalizado no es válido
      */
     public User(String displayName, String email, String passwordHash, Instant at) {

@@ -1,6 +1,5 @@
 package es.grupo18.urbanpulse.categories.dto;
 
-import es.grupo18.urbanpulse.shared.validation.BusinessText;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
 
@@ -10,6 +9,8 @@ import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+
+import es.grupo18.urbanpulse.shared.validation.BusinessText;
 
 /**
  * Actualización parcial: omitir conserva el valor y null explícito se rechaza al deserializar.

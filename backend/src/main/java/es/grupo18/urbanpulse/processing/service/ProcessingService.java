@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -55,8 +57,6 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.CursorPage;
 import es.grupo18.urbanpulse.shared.time.BusinessTime;
 import es.grupo18.urbanpulse.shared.validation.BusinessText;
-
-import lombok.RequiredArgsConstructor;
 
 /**
  * Casos de uso transaccionales: cuenta → expediente → reporte → categoría, según el comando; nunca llamadas externas.
@@ -236,8 +236,8 @@ public class ProcessingService {
         if (!reports.existsByIncident_IdAndStatus(id, ReportStatus.VALIDATED)) {
             throw conflict("VALIDATED_REPORT_REQUIRED");
         }
-        Instant floor = incident.getAssignedDepartment() == null
-                ? incidents.latestWorkActivity(List.of(id)) : incidents.latestActorActivity(id, actor);
+        Instant floor = incident.getAssignedDepartment() == null ? incidents.latestWorkActivity(List.of(id))
+                : incidents.latestActorActivity(id, actor);
         Instant at = BusinessTime.after(clock.instant(), floor);
         var decision = new PriorityDecision(incident, user, request.priority(), PrioritySource.MANUAL,
                 request.justification(), at);
@@ -245,13 +245,15 @@ public class ProcessingService {
         incident.prioritize(request.priority(), at);
         priorities.save(decision);
         flush();
-        var priorityDetails = new HashMap<String,String>();
-        priorityDetails.put("decisionId",decision.getId().toString());
-        priorityDetails.put("priority",decision.getPriority().name());
-        priorityDetails.put("version",Long.toString(incident.getVersion()));
-        if (previousPriority != null) priorityDetails.put("previousPriority",previousPriority.name());
-        if (incident.getAssignedDepartment()!=null) priorityDetails.put("departmentId",incident.getAssignedDepartment().getId().toString());
-        recorder.record("INCIDENT_PRIORITY_CHANGED","INCIDENT",id,actor,null,id,at,priorityDetails);
+        var priorityDetails = new HashMap<String, String>();
+        priorityDetails.put("decisionId", decision.getId().toString());
+        priorityDetails.put("priority", decision.getPriority().name());
+        priorityDetails.put("version", Long.toString(incident.getVersion()));
+        if (previousPriority != null)
+            priorityDetails.put("previousPriority", previousPriority.name());
+        if (incident.getAssignedDepartment() != null)
+            priorityDetails.put("departmentId", incident.getAssignedDepartment().getId().toString());
+        recorder.record("INCIDENT_PRIORITY_CHANGED", "INCIDENT", id, actor, null, id, at, priorityDetails);
         return ProcessingQueries.dto(decision);
     }
 
@@ -311,13 +313,16 @@ public class ProcessingService {
             var referral = referrals.save(new DepartmentReferral(incident, target, category, user, reason, at));
             incident.refer(target, category, at);
             flush();
-            var referralDetails = new HashMap<String,String>();
-            referralDetails.put("referralId",referral.getId().toString());
-            referralDetails.put("toDepartmentId",target.getId().toString());
-            if (!initial) referralDetails.put("fromDepartmentId",previousDepartment.getId().toString());
-            recorder.record(initial ? "DEPARTMENT_REFERRED" : "DEPARTMENT_TRANSFERRED","INCIDENT",id,actor,null,id,at,referralDetails);
+            var referralDetails = new HashMap<String, String>();
+            referralDetails.put("referralId", referral.getId().toString());
+            referralDetails.put("toDepartmentId", target.getId().toString());
+            if (!initial)
+                referralDetails.put("fromDepartmentId", previousDepartment.getId().toString());
+            recorder.record(initial ? "DEPARTMENT_REFERRED" : "DEPARTMENT_TRANSFERRED", "INCIDENT", id, actor, null, id,
+                    at, referralDetails);
             CatalogChanges.classification(recorder, id, incident.getVersion(),
-                    previousClassification == null ? null : previousClassification.getId(), category.getId(), actor, at);
+                    previousClassification == null ? null : previousClassification.getId(), category.getId(), actor,
+                    at);
             if (initial) {
                 workHistory.referred(id, actor, at);
             }
@@ -331,7 +336,7 @@ public class ProcessingService {
      * @param actor   cuenta autenticada
      * @param version versión de seguridad del JWT
      * @param id      expediente operativo
-     * @param cursor continuación opaca de la colección
+     * @param cursor  continuación opaca de la colección
      * @param size    número máximo de decisiones
      * @return historial y metadatos del mismo expediente
      */
@@ -358,7 +363,7 @@ public class ProcessingService {
      * @param actor        sujeto
      * @param tokenVersion JWT
      * @param id           padre
-     * @param cursor continuación opaca de la colección
+     * @param cursor       continuación opaca de la colección
      * @param size         tamaño
      * @return revisiones internas ordenadas y paginadas en SQL
      */
@@ -386,7 +391,7 @@ public class ProcessingService {
      * @param actor        sujeto
      * @param tokenVersion JWT
      * @param id           padre
-     * @param cursor continuación opaca de la colección
+     * @param cursor       continuación opaca de la colección
      * @param size         tamaño
      * @return decisiones internas paginadas en SQL
      */
@@ -409,18 +414,19 @@ public class ProcessingService {
     }
 
     /**
-     * Consulta las respuestas de un reporte visible en orden cronológico inverso.
-     * El titular y el personal global pueden identificar al autor. El ámbito de coordinación
-     * o ejecución sobre un reporte ajeno validado solo habilita la lectura sin identidad.
+     * Consulta las respuestas de un reporte visible en orden cronológico inverso. El titular y el personal global
+     * pueden identificar al autor. El ámbito de coordinación o ejecución sobre un reporte ajeno validado solo habilita
+     * la lectura sin identidad.
      *
      * @param actor        sujeto
      * @param tokenVersion JWT
      * @param id           padre
-     * @param cursor continuación opaca de la colección
+     * @param cursor       continuación opaca de la colección
      * @param size         tamaño
      * @return respuestas autorizadas paginadas en SQL
      */
-    public CursorPage<InformationResponseDTO> responses(UUID actor, long tokenVersion, UUID id, String cursor, int size) {
+    public CursorPage<InformationResponseDTO> responses(UUID actor, long tokenVersion, UUID id, String cursor,
+            int size) {
         return queries.responses(actor, tokenVersion, id, cursor, size);
     }
 
@@ -482,7 +488,7 @@ public class ProcessingService {
     /**
      * Comprueba la precondición de la operación después de bloquear y autorizar el agregado.
      *
-     * @param version versión efectiva de la fila bloqueada
+     * @param version  versión efectiva de la fila bloqueada
      * @param expected versión presentada para esa misma fila
      * @throws ApiException con 422 si falta la versión o es negativa, y con 409 si difiere de la vigente
      */
@@ -504,7 +510,8 @@ public class ProcessingService {
         var values = new HashMap<>(details);
         values.put("version", Long.toString(report.getVersion()));
         values.put("status", report.getStatus().name());
-        recorder.record(action,"REPORT",report.getId(),user.getId(),report.getId(),report.getIncident().getId(),at,values);
+        recorder.record(action, "REPORT", report.getId(), user.getId(), report.getId(), report.getIncident().getId(),
+                at, values);
     }
 
     /**
