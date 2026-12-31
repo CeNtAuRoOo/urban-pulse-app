@@ -41,6 +41,7 @@ import es.grupo18.urbanpulse.support.PostgisDePruebas;
 @Testcontainers
 @DirtiesContext
 @TestPropertySource(locations = "classpath:application-test.properties", properties = {
+        "logging.level.es.grupo18.urbanpulse.SchedulingConfig=DEBUG",
         "audit.publisher.enabled=true", "audit.publisher.poll-delay=60", "audit.publisher.metrics-delay=100",
         "audit.publisher.batch-size=2", "audit.publisher.confirm-timeout=8s",
         "security.email-verification.cleanup-cron=* * * * * *" })
@@ -106,7 +107,10 @@ class OutboxSchedulingPostgresIT {
         var appender = new AppenderBase<ILoggingEvent>() {
             @Override
             protected void append(ILoggingEvent event) {
-                if (event.getFormattedMessage().startsWith("event=AUDIT_OUTBOX enabled=true pending=5 ")) {
+                if (event.getKeyValuePairs() != null
+                        && event.getKeyValuePairs().stream().anyMatch(k -> k.key.equals("event") && k.value.equals("AUDIT_OUTBOX"))
+                        && event.getKeyValuePairs().stream().anyMatch(k -> k.key.equals("enabled") && k.value.equals(true))
+                        && event.getKeyValuePairs().stream().anyMatch(k -> k.key.equals("pending") && k.value.equals(5L))) {
                     observer.set(event.getThreadName());
                     samples.countDown();
                 }
