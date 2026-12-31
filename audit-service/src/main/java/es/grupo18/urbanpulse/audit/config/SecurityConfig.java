@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.List;
 
+import io.micrometer.core.instrument.binder.MeterBinder;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -31,6 +32,14 @@ import es.grupo18.urbanpulse.shared.security.HttpOrigins;
  */
 @Configuration
 public class SecurityConfig {
+    @Bean
+    MeterBinder authorizationMetrics() {
+        return registry -> {
+            registry.counter("urbanpulse.audit.context.changes", "outcome", "retry");
+            registry.counter("urbanpulse.audit.context.changes", "outcome", "rejected");
+        };
+    }
+
     /**
      * Configura cursores exclusivos de las consultas de auditoría.
      *

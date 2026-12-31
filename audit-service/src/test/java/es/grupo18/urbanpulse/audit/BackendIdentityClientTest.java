@@ -10,14 +10,18 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.*;
 
 import es.grupo18.urbanpulse.audit.security.*;
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 
 @ExtendWith(OutputCaptureExtension.class)
 class BackendIdentityClientTest {
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private final OperationMetrics metrics = new OperationMetrics(registry);
     HttpServer server;
     private final java.util.concurrent.ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     BackendIdentityClient client;
@@ -35,7 +39,8 @@ class BackendIdentityClientTest {
                 exchange.sendResponseHeaders(status, bytes.length); exchange.getResponseBody().write(bytes);
             }
         }); server.start();
-        client = new BackendIdentityClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), BackendFixture.KEY, Duration.ofMillis(100), Duration.ofMillis(200));
+        client = new BackendIdentityClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                BackendFixture.KEY, Duration.ofMillis(100), Duration.ofMillis(200), metrics);
     }
     @AfterEach void stop() { if (server != null) server.stop(0); executor.close(); }
     @Test void rejectsAmbiguousIncompleteUnexpectedOrOversizedResponses(CapturedOutput output) {
@@ -46,6 +51,8 @@ class BackendIdentityClientTest {
             body = invalid; assertThatThrownBy(() -> client.authorize("opaque-secret-do-not-log", null)).isInstanceOf(BackendUnavailableException.class);
         }
         assertThat(output.getAll()).doesNotContain("opaque-secret-do-not-log", BackendFixture.KEY);
+        assertThat(registry.get("urbanpulse.operation").tag("operation", "authorize_audit")
+                .tag("outcome", "unavailable").timer().count()).isPositive();
     }
     @Test void refusesRedirectAndTechnicalDenialAndWrongContentType() {
         body = valid; status = 302;
@@ -61,8 +68,10 @@ class BackendIdentityClientTest {
     }
     @Test void constructionDoesNotConnectAndRejectsInfiniteTimeouts() {
         var uri = URI.create("http://127.0.0.1:1");
-        assertThatCode(() -> new BackendIdentityClient(uri, BackendFixture.KEY, Duration.ofMillis(100), Duration.ofMillis(100))).doesNotThrowAnyException();
-        assertThatThrownBy(() -> new BackendIdentityClient(uri, BackendFixture.KEY, Duration.ZERO, Duration.ofMillis(100))).isInstanceOf(IllegalArgumentException.class);
+        assertThatCode(() -> new BackendIdentityClient(uri, BackendFixture.KEY, Duration.ofMillis(100),
+                Duration.ofMillis(100), metrics)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> new BackendIdentityClient(uri, BackendFixture.KEY, Duration.ZERO,
+                Duration.ofMillis(100), metrics)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private final UUID report = UUID.fromString("019b0000-0000-7000-8000-000000000003");
@@ -87,7 +96,7 @@ class BackendIdentityClientTest {
                         .containsEntry(report, "Málaga 🚦 \"");
             } else {
                 assertThatThrownBy(() -> client.authorize("opaque", report)).isInstanceOf(BackendUnavailableException.class);
-                assertThat(output.getAll()).contains("event=CONTEXT_BYTE_LIMIT").doesNotContain("Málaga", BackendFixture.KEY);
+                assertThat(output.getAll()).contains("CONTEXT_BYTE_LIMIT").doesNotContain("Málaga", BackendFixture.KEY);
             }
         }
     }

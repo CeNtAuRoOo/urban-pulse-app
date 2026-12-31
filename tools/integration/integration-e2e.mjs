@@ -10,6 +10,12 @@ const uuid = value => {
 };
 const correlation = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const fakeId = randomUUID();
+
+function logEvents(lab, service, code) {
+  return lab.logs(service).split(/\r?\n/).filter(line => line.startsWith("{"))
+    .map(line => JSON.parse(line)).filter(entry => entry.service === service && entry.event === code);
+}
+
 async function request(url, token, body, expected = 200, headers = {}) {
   const res = await fetch(url, {
     method: body ? "POST" : "GET",
@@ -87,8 +93,9 @@ async function delegation(lab, key, report, owner) {
       const problem = await request(history, owner, null, 503);
       assert.equal(problem.code, "BACKEND_UNAVAILABLE");
       for (const service of ["backend", "audit-service"]) {
-        await until(() => lab.logs(service).includes("status=503 requestId=" + problem.requestId),
-          "la misma petición en ambos registros", 10);
+        await until(() => logEvents(lab, service, "HTTP_ERROR")
+          .some(event => event.status === 503 && event.requestId === problem.requestId),
+          "la misma petición en ambos registros JSON", 10);
       }
     }
   }
@@ -174,8 +181,8 @@ async function verify(lab, env) {
   // El consumidor debe ver las dos reentregas sin insertar otras filas.
   sql("update audit_outbox set state='PENDING',published_at=null,next_attempt_at=now()" + origin.predicate);
   await until(() => {
-    const log = lab.logs("audit-service");
-    return origin.events.every(e => log.includes("AUDIT_CONSUMED id=" + e.id + " inserted=false"));
+    const received = logEvents(lab, "audit-service", "AUDIT_CONSUMED");
+    return origin.events.every(e => received.some(entry => entry.eventId === e.id && entry.inserted === false));
   }, "deduplicación de los dos mensajes");
   await drain(lab);
   await delegation(lab, env.AUDIT_SERVICE_KEY, report, citizen.accessToken);

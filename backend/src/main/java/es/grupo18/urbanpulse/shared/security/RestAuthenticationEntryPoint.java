@@ -49,13 +49,15 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
                     : exception.getClass().getName();
 
             if (unavailable) {
-                log.warn("event=AUTH_BACKEND_UNAVAILABLE exceptionType={}", failureType);
+                log.atWarn().addKeyValue("event", "AUTH_BACKEND_UNAVAILABLE").addKeyValue("exceptionType", failureType)
+                        .log("Identidad no disponible");
                 problems.write(request, response, HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
                         "Servicio temporalmente no disponible.");
             }
 
             else {
-                log.error("event=AUTH_BACKEND_ERROR exceptionType={}", failureType);
+                log.atError().addKeyValue("event", "AUTH_BACKEND_ERROR").addKeyValue("exceptionType", failureType)
+                        .log("Error interno de autenticación");
                 problems.write(request, response, HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Error interno.");
             }
 

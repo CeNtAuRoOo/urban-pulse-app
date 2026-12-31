@@ -144,8 +144,9 @@ public class ProblemHandler {
                     .body(problem(status, status == 400 ? "INVALID_QUERY" : "HTTP_ERROR",
                             "Petición no admitida.", request.getRequestURI()));
         }
-        org.slf4j.LoggerFactory.getLogger(ProblemHandler.class).error("event=AUDIT_QUERY_FAILED requestId={} exceptionType={}",
-                RequestCorrelation.id(), error.getClass().getSimpleName());
+        org.slf4j.LoggerFactory.getLogger(ProblemHandler.class).atError().addKeyValue("event", "AUDIT_QUERY_FAILED")
+                .addKeyValue("exceptionType", error.getClass().getSimpleName())
+                .log("Fallo interno de lectura");
         return api(new ApiException(500, "INTERNAL_ERROR", "No se pudo completar la consulta."), request);
     }
 }

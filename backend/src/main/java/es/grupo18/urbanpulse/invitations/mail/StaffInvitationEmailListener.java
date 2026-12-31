@@ -46,11 +46,13 @@ public class StaffInvitationEmailListener {
         }
 
         catch (MailException ex) {
-            log.warn("event=STAFF_INVITATION_EMAIL_FAILED exceptionType={}", ex.getClass().getName());
+            log.atWarn().addKeyValue("event", "STAFF_INVITATION_EMAIL_FAILED")
+                    .addKeyValue("exceptionType", ex.getClass().getName()).log("No se pudo enviar la invitación");
         }
 
         catch (RuntimeException ex) {
-            log.error("event=STAFF_INVITATION_EMAIL_INTERNAL_ERROR exceptionType={}", ex.getClass().getName());
+            log.atError().addKeyValue("event", "STAFF_INVITATION_EMAIL_INTERNAL_ERROR")
+                    .addKeyValue("exceptionType", ex.getClass().getName()).log("Error al preparar la invitación");
         }
     }
 }

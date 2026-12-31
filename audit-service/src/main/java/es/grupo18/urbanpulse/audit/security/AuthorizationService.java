@@ -5,17 +5,23 @@ import java.util.function.Function;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import es.grupo18.urbanpulse.audit.exception.ApiException;
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 
 /** Revalidación REST sin caché, reutilizando la primera decisión de la cadena. */
 @Service
 public class AuthorizationService {
     private final BackendIdentityClient backend;
+    private final OperationMetrics metrics;
     /**
      * Usa el mismo canal interno para revalidar cada lectura protegida.
      *
      * @param backend cliente del servicio responsable de la identidad
+     * @param metrics coste de la consulta local y repeticiones por cambio de ámbito
      */
-    public AuthorizationService(BackendIdentityClient backend) { this.backend = backend; }
+    public AuthorizationService(BackendIdentityClient backend, OperationMetrics metrics) {
+        this.backend = backend;
+        this.metrics = metrics;
+    }
     /**
      * Compara la autorización obtenida al entrar con otra lectura tras la operación. Si el
      * mismo sujeto conserva permiso con un contexto distinto, descarta el resultado y repite
@@ -36,11 +42,13 @@ public class AuthorizationService {
         before.validate(report);
         for (int attempt = 0; attempt < 2; attempt++) {
             if (report == null && !before.auditRead()) throw new ApiException(403, "FORBIDDEN", "Permisos insuficientes.");
-            T result = operation.apply(before);
+            var context = before;
+            T result = metrics.measure(report == null ? "audit_query" : "history_query", () -> operation.apply(context));
             AuthorizedContext after = backend.authorize(delegated.bearer(), report);
             if (!before.userId().equals(after.userId())) throw new BackendUnavailableException();
             if (report == null && !after.auditRead()) throw new ApiException(403, "FORBIDDEN", "Permisos insuficientes.");
             if (before.equals(after)) return result;
+            metrics.increment("urbanpulse.audit.context.changes", "outcome", attempt == 0 ? "retry" : "rejected");
             before = after;
         }
         throw new ApiException(503, "AUTHORIZATION_CHANGED", "El contexto ha cambiado. Reintente la consulta.");

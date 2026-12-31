@@ -8,7 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -18,6 +22,8 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.BadSqlGrammarException;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -30,6 +36,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.HandlerMapping;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +53,7 @@ import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.error.ProblemDetailFactory;
 import es.grupo18.urbanpulse.shared.ratelimit.InMemoryRateLimiter;
 import es.grupo18.urbanpulse.shared.security.DatabaseJwtAuthenticationConverter;
+import es.grupo18.urbanpulse.shared.security.RequestCorrelation;
 import es.grupo18.urbanpulse.shared.security.RestAccessDeniedHandler;
 import es.grupo18.urbanpulse.shared.security.RestAuthenticationEntryPoint;
 import es.grupo18.urbanpulse.shared.security.SecurityConfig;
@@ -259,6 +268,70 @@ class AuthMvcTest {
     }
 
     @Test
+    void structuredConsoleIsSafeAcrossConcurrentRequests(CapturedOutput output) throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(RequestCorrelation.class);
+        var previous = logger.getLevel();
+        var external = UUID.randomUUID().toString();
+        var thirdParty = LoggerFactory.getLogger("test.provider");
+        var gate = new CyclicBarrier(2);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            assertThat(logger.isDebugEnabled()).isFalse();
+            logger.atDebug().addKeyValue("event", "IGNORED").log("No debe aparecer");
+            logger.atInfo().addKeyValue("event", "SAFE_TEST").addKeyValue("outcome", "success")
+                    .addKeyValue("unsafe", "PRIVATE_FIELD").log("Solo campos revisados");
+            logger.setLevel(ch.qos.logback.classic.Level.DEBUG);
+            var results = java.util.stream.IntStream.range(0, 2).mapToObj(index -> pool.submit(() -> {
+                var request = new MockHttpServletRequest("GET", "/api/v1/reports/PRIVATE_PATH");
+                request.addHeader(RequestCorrelation.HEADER, external);
+                request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/v1/reports/{id}");
+                var response = new MockHttpServletResponse();
+                response.setStatus(200 + index);
+                MDC.put("provider", "PRIVATE_CONTEXT");
+                try {
+                    var identifiers = new java.util.ArrayList<String>();
+                    new RequestCorrelation().doFilter(request, response, (req, res) -> {
+                        identifiers.add(RequestCorrelation.id());
+                        try {
+                            gate.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                        } catch (Exception ex) {
+                            throw new IllegalStateException(ex);
+                        }
+                        thirdParty.atWarn().addKeyValue("private", "PRIVATE_FIELD")
+                                .setCause(new RuntimeException("PRIVATE_TRACE")).log("PRIVATE_BODY");
+                        assertThat(RequestCorrelation.id()).isEqualTo(identifiers.getFirst());
+                    });
+                    assertThat(MDC.get("requestId")).isNull();
+                    return identifiers.getFirst();
+                } finally {
+                    MDC.clear();
+                }
+            })).toList();
+            assertThat(results.getFirst().get()).isNotEqualTo(results.getLast().get());
+            var mapper = JsonMapper.builder().build();
+            var messages = output.getOut().lines().filter(line -> line.contains("HTTP_REQUEST"))
+                    .map(mapper::readTree).toList();
+            assertThat(messages).hasSize(2);
+            for (var message : messages) {
+                assertThat(message.path("service").asString()).isEqualTo("backend");
+                assertThat(message.path("level").asString()).isEqualTo("DEBUG");
+                assertThat(message.path("logger_name").asString()).isEqualTo(RequestCorrelation.class.getName());
+                assertThat(message.path("@timestamp").asString()).endsWith("Z");
+                assertThat(message.path("message").asString()).isNotBlank();
+                assertThat(message.path("route").asString()).isEqualTo("/api/v1/reports/{id}");
+                assertThat(message.path("durationMs").isNumber()).isTrue();
+                assertThat(message.path("status").isNumber()).isTrue();
+                int index = message.path("status").asInt() - 200;
+                assertThat(message.path("requestId").asString()).isEqualTo(results.get(index).get());
+            }
+            assertThat(output.getAll()).containsOnlyOnce("SAFE_TEST")
+                    .contains("test.provider", "java.lang.RuntimeException")
+                    .doesNotContain("PRIVATE_", external, "IGNORED");
+        } finally {
+            logger.setLevel(previous);
+        }
+    }
+
+    @Test
     void databaseOutageDuringBearerAuthenticationIs503AndFailsClosed(CapturedOutput output) throws Exception {
         String sensitive = "jdbc:postgresql://private-db/users?password=PRIVATE_CREDENTIAL";
         when(users.findSecurityState(id)).thenThrow(new DataAccessResourceFailureException(sensitive));
@@ -274,7 +347,7 @@ class AuthMvcTest {
                 .andExpect(result -> assertThat(result.getResponse().getContentAsString()).doesNotContain(sensitive));
         verifyNoInteractions(auth, limiter);
         verify(users).findSecurityState(id);
-        assertThat(output.getAll()).containsOnlyOnce("event=AUTH_BACKEND_UNAVAILABLE")
+        assertThat(output.getAll()).containsOnlyOnce("AUTH_BACKEND_UNAVAILABLE")
                 .contains("DataAccessResourceFailureException").doesNotContain(sensitive, token, "password-123");
     }
 
@@ -292,7 +365,7 @@ class AuthMvcTest {
                     .andExpect(jsonPath("$.detail").value("Error interno."));
         }
         verifyNoInteractions(auth);
-        assertThat(output.getAll()).contains("event=AUTH_BACKEND_ERROR").doesNotContain("PRIVATE_TASK", "PRIVATE_SQL",
+        assertThat(output.getAll()).contains("AUTH_BACKEND_ERROR").doesNotContain("PRIVATE_TASK", "PRIVATE_SQL",
                 "PRIVATE_CAUSE");
     }
 
@@ -322,7 +395,7 @@ class AuthMvcTest {
                     .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
                     .andExpect(jsonPath("$.detail").value("Error interno."));
         }
-        assertThat(output.getAll()).contains("event=API_DATABASE_UNAVAILABLE", "event=API_INTERNAL_ERROR")
+        assertThat(output.getAll()).contains("API_DATABASE_UNAVAILABLE", "API_INTERNAL_ERROR")
                 .doesNotContain("PRIVATE_CONNECTION", "PRIVATE_TRANSACTION", "PRIVATE_TASK", "PRIVATE_SQL",
                         "PRIVATE_CAUSE");
     }
