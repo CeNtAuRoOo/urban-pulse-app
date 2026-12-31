@@ -64,6 +64,8 @@ Un cambio operativo causado por una derivación puede referenciar `causeEventId`
 
 ## Entrega, reintentos y cuarentena
 
+Para investigar una entrega, cruza el `id` del hecho con `eventId` en los [registros JSON](../observability.md#seguir-una-petición-y-su-evento). Las reservas y confirmaciones de transporte pueden repetirse con el mismo UUID. La correlación HTTP y la agrupación de hechos persistida obedecen a ciclos distintos. Los [indicadores](../observability.md#entrega-de-eventos) no añaden campos a los mensajes ni sustituyen la comprobación del registro de destino.
+
 El exchange directo `urbanpulse.audit` entrega a las colas quorum `urbanpulse.audit.v1` y `urbanpulse.audit.v2` por su clave de versión. Cada cola tiene dos consumidores y `prefetch` de uno. El lector compara el UUID y el contenido antes de confirmar una entrega repetida. Confirma la recepción después del commit local.
 
 Los fallos de persistencia permiten cuatro intentos en total con esperas de 1, 2 y 4 segundos. Un cuerpo inválido, una versión incompatible con la cola o un UUID reutilizado con otro contenido van directamente a cuarentena. El exchange `urbanpulse.audit.dlx` enruta `audit.failed` a `urbanpulse.audit.dlq`. Las colas de entrada limitan las reentregas a 20. La cuarentena carece de TTL y de purga automática. Consulta la [recuperación controlada](../operations.md#cuarentena-y-reenvío-controlado) antes de intervenir.

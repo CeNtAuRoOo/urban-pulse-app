@@ -6,12 +6,12 @@ Las [instrucciones de ejecución](../scripts/README.md) y los [requisitos del en
 | --- | --- | --- |
 | Unitarias, MVC y API | `test.ps1 -Target all -Unit` | Reglas de negocio, permisos, validación y errores. Surefire en Java y pytest sin PostGIS en contexto |
 | Persistencia e integración | `test.ps1 -Target all -Integration` | PostgreSQL, PostGIS y RabbitMQ en Testcontainers para Java con Failsafe. PostGIS desechable y pytest en contexto |
-| Contratos | `openapi.ps1 -Validate` y `events.ps1 -Check` | Tres API públicas, contrato interno, ejemplos, dos versiones AMQP y sincronización de clases |
-| Utilidades | `test.ps1 -Target tools` | Selección de laboratorio, conciliación y cuarentena |
+| Contratos | `openapi.ps1 -Context -Validate` y `events.ps1 -Check` | Tres API públicas, contrato interno, ejemplos, dos versiones AMQP y sincronización de clases |
+| Utilidades | `test.ps1 -Target tools` | Selección de laboratorio, conciliación, cuarentena, destinos de recogida, paneles y copias de la licencia |
 | Cliente | `npm test` desde `frontend/` | Cliente HTTP, permisos y formularios con datos simulados |
 | Rendimiento | [Baterías k6](../k6/README.md) | Checks, muestras y latencias por operación en un proyecto aislado |
 
-Las [pruebas del cliente](#cliente-expo) distinguen los dobles aislados de los recorridos que escriben en el laboratorio integrado.
+La [comparación de rendimiento](#observabilidad-y-rendimiento) separa las mediciones del cliente de la actividad de los servicios. Las [pruebas del cliente](#cliente-expo) distinguen los dobles aislados de los recorridos que escriben en el laboratorio integrado.
 
 En local puedes añadir `-Docker` a cualquiera de los dos comandos de pruebas Java para ejecutar Maven y el JDK en Docker. Los informes quedan en `target/surefire-reports` y `target/failsafe-reports` del módulo correspondiente. Para reproducir la secuencia completa sigue la [guía del backend](../backend/README.md).
 
@@ -59,11 +59,164 @@ Las dos primeras baterías **escriben datos**. [El control de entorno](../fronte
 - `./scripts/test.ps1 -Target independent` comprueba permisos, ingesta y recuperación con el doble HTTP. Usa puertos de loopback libres y un identificador nuevo por envío.
 - `./scripts/test.ps1 -Target e2e` comprueba las dos imágenes optimizadas, JWT, permisos, Outbox, entrega, reintentos y disponibilidad. Añade `-Seed` para cargar dos veces la población sintética y contrastar el marcador de idempotencia.
 
-El [lanzador](../tools/integration/lab.mjs) usa el perfil `lab` de [Compose](../compose.yaml). Comprueba contexto Docker, variables resueltas y ausencia de recursos previos. Construye los dos artefactos, valida sus etiquetas de catálogo, inicia un proyecto de uso único y confirma imágenes, red, volúmenes, puertos y conexiones SQL efectivas. Expone solo dos puertos aleatorios en loopback. El lector escucha en 8181 dentro del laboratorio para comprobar que la sonda respeta `PORT`. El SMTP termina en Mailpit y el endpoint S3 queda inactivo.
+El [lanzador](../tools/integration/lab.mjs) usa el perfil `lab` de [Compose](../compose.yaml). Comprueba contexto Docker, variables resueltas y ausencia de recursos previos. Construye los dos artefactos, valida sus etiquetas de catálogo, inicia un proyecto de uso único y confirma imágenes, red, volúmenes, puertos y conexiones SQL efectivas. Expone dos puertos aleatorios de API en loopback. La [variante de k6 con observabilidad](../k6/README.md#monitorización-en-directo) reserva dos más para los visores. El lector escucha en 8181 dentro del laboratorio para comprobar que la sonda respeta `PORT`. El SMTP termina en Mailpit y el endpoint S3 queda inactivo.
 
 El [E2E](../tools/integration/integration-e2e.mjs) carga identidades mínimas en una base vacía. Con `-Seed` sustituye esa preparación por dos ejecuciones del seed completo y comprueba su idempotencia. Interrumpe el broker, reinicia el dominio, detiene el consumidor y prueba ingesta sin autorización disponible. Simula una reentrega cambiando el estado de publicación de hechos sintéticos ya confirmados. Comprueba la respuesta de las sondas ante la pérdida y recuperación del PostgreSQL municipal. Estas operaciones mutativas se limitan al proyecto efímero.
 
 La [conciliación](../tools/integration/reconcile.mjs) compara la cantidad y el SHA-256 de los cuerpos ordenados por UUID. Normaliza instantes y nulos opcionales y excluye metadatos de transporte y recepción. El ensayo contrasta también cada pareja de hechos de alta, reentrega sin segunda inserción, permisos, CORS, contexto y correlación HTTP. Al salir, el lanzador comprueba la pertenencia de recursos antes de retirarlos. Una interrupción externa puede dejar recursos que requieren identificación y revisión antes de su retirada.
+
+## Observabilidad y rendimiento
+
+### Diseño del ensayo
+
+La comparación se limita al cambio de observabilidad sobre `c583d942946c55135b34eb07ed71a69daf2e38b6`. La [referencia del 20 de diciembre](../k6/README.md#línea-base-local) se conserva por separado. Procede de otra revisión anterior a la extracción de contexto.
+
+El generador y el motor de contenedores compartieron un equipo Windows 11 con Intel Core i7-1260P y 8 GB de RAM. Docker Desktop usó el motor Linux 29.10.1 con 16 CPU lógicas y 3.961.159.680 bytes de memoria asignada, Compose 5.8.1, PowerShell 7.7.0, Node 24.22.3 y k6 2.4.0 para Windows. Cada proyecto nuevo parte de 10.000 reportes, 9.999 incidencias y 11.572 eventos conciliados tras dos ejecuciones del seed. El laboratorio solo levanta dominio, auditoría y sus dependencias. El nivel de aplicación de las mediciones es INFO.
+
+Para reproducir el ensayo usa la [misma batería](../k6/README.md#qué-se-exige) sobre la revisión de referencia y sobre el código instrumentado. Ejecuta las órdenes de una en una. Conserva `k6/results/<sesión>/index.csv`, los resúmenes y los informes fuera de Git.
+
+```powershell
+# En la base sin instrumentar
+./scripts/k6.ps1 -Suite acceptance
+
+# En la misma máquina con la instrumentación
+./scripts/k6.ps1 -Suite acceptance
+./scripts/k6.ps1 -Suite acceptance -Observability
+```
+
+La comparación usa las duraciones de `http_req_duration` del JSON, solo con `traffic=nominal`. El [cálculo](../k6/measure.mjs) interpola entre las muestras consecutivas de la posición `(n − 1) × p` en la serie ordenada desde cero. Para cada operación se publican p95 y p99 con al menos 100 muestras. En series pequeñas el p99 depende de muy pocos valores. El caudal incluye las pausas de las iteraciones y excluye la preparación del laboratorio.
+
+`base-1` y `base-2` repiten la misma mezcla ciudadana. `management` usa la de operador. Los tres ensayos reparten 200 iteraciones por cada uno de los 10 usuarios virtuales con pausas de 0,5 s. `arrival` programa cuatro llegadas por segundo durante 30 s. Las pruebas breves comprueban lecturas, permisos, mapa, tramitación, duplicados y escritura, sin estimar percentiles sobre sus escasas muestras.
+
+### Resultados locales de aceptación
+
+Los identificadores corresponden a los directorios locales en UTC. La referencia se tomó sin cambios locales. Las otras sesiones usaron los cambios de esta rama sin confirmar. Se repitió la aceptación monitorizada al detectar picos en la primera serie y se hizo una tercera pasada para comprobar la leyenda y los colores al filtrar los ensayos. Se conservan las cinco mediciones. Todas pasaron los 11 ensayos con los mismos umbrales.
+
+| Condición | Sesión en `k6/results/` | Peticiones nominales | Checks | Fallos | Descartes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Referencia | `2026-12-29T21-47-28.659Z` | 6.172 | 26.377 | 0 | 0 |
+| Instrumentado sin visores | `2026-12-30T16-43-24.299Z` | 6.173 | 26.381 | 0 | 0 |
+| Visores 1 | `2026-12-30T16-54-44.656Z` | 6.171 | 26.373 | 0 | 0 |
+| Visores 2 | `2026-12-30T17-09-00.918Z` | 6.171 | 26.373 | 0 | 0 |
+| Visores 3 | `2026-12-30T22-07-00.442Z` | 6.173 | 26.381 | 0 | 0 |
+
+No hubo respuestas inesperadas ni fallos semánticos. Los rechazos previstos forman parte de las comprobaciones de permisos. El alta y la corrección llevaron el conjunto a 10.001 reportes y 11.575 eventos conciliados por cantidad y SHA-256. En los dos `smoke` independientes, sin y con visores, se verificaron 52 peticiones y 197 checks en cada uno.
+
+Se excluyeron dos intentos incompletos. El primero se interrumpió durante `management` y se repitió la referencia completa antes de instrumentar. En el primer `smoke` con visores pasaron los 37 checks de `citizen`, pero el lanzador no pudo confirmar la ventana de recogida. Se corrigió el [uso de `timestamp`](../k6/observability.mjs) para comprobar la hora de la muestra original de `up` y se repitió el `smoke` completo. Los ficheros parciales se conservan fuera de Git.
+
+**Caudal en peticiones/s.** La serie abierta exige al menos 120 iteraciones sin descartes. Cuando difieren los tamaños de muestra se indican en el mismo orden que las columnas. Cada llegada adicional aporta una petición y cuatro checks. También varía el número de lecturas de historial necesarias tras la escritura. El alta y la corrección se ejecutaron una sola vez en cada sesión. Se conservan todas las muestras.
+
+| Ensayo | Peticiones | Referencia | Instrumentado | Visores 1 | Visores 2 | Visores 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base-1 | 2000 | 19,383 | 19,412 | 19,212 | 19,373 | 19,232 |
+| base-2 | 2000 | 19,497 | 19,518 | 19,443 | 19,474 | 19,437 |
+| management | 2000 | 19,481 | 19,482 | 19,427 | 19,461 | 19,463 |
+| arrival | 120 / 121 / 120 / 120 / 121 | 4,032 | 4,032 | 4,031 | 4,031 | 4,031 |
+
+**Latencia de cliente en ms.** Cada par indica p95 / p99. El historial incluye la autorización en el dominio y la lectura de auditoría.
+
+| Ensayo y operación | n | Referencia | Instrumentado | Visores 1 | Visores 2 | Visores 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base-1 · mine | 800 | 19,076 / 59,164 | 19,084 / 32,781 | 31,474 / 121,689 | 21,509 / 71,978 | 31,323 / 94,654 |
+| base-1 · detail | 600 | 19,617 / 29,043 | 19,233 / 34,892 | 28,569 / 100,312 | 20,088 / 44,336 | 31,638 / 74,403 |
+| base-1 · history | 300 | 42,782 / 47,667 | 42,377 / 53,347 | 72,267 / 147,346 | 51,595 / 81,112 | 62,121 / 101,609 |
+| base-1 · categories | 200 | 13,493 / 17,025 | 14,437 / 23,032 | 21,092 / 110,711 | 13,299 / 44,019 | 15,495 / 37,382 |
+| base-1 · departments | 100 | 14,967 / 21,633 | 11,660 / 13,527 | 16,362 / 25,462 | 14,098 / 19,188 | 15,483 / 21,543 |
+| base-2 · mine | 800 | 15,615 / 23,511 | 13,951 / 18,976 | 16,732 / 34,314 | 16,495 / 23,888 | 15,609 / 32,276 |
+| base-2 · detail | 600 | 15,931 / 24,444 | 13,685 / 17,226 | 16,762 / 23,710 | 15,598 / 24,869 | 17,303 / 35,834 |
+| base-2 · history | 300 | 31,289 / 41,391 | 28,240 / 34,027 | 35,834 / 60,105 | 31,519 / 44,336 | 32,941 / 44,785 |
+| base-2 · categories | 200 | 11,804 / 20,549 | 10,681 / 13,524 | 10,269 / 37,680 | 12,678 / 18,805 | 11,030 / 24,187 |
+| base-2 · departments | 100 | 11,737 / 19,351 | 9,473 / 11,708 | 13,037 / 14,966 | 13,096 / 16,528 | 11,760 / 17,455 |
+| management · mine | 500 | 13,153 / 18,299 | 11,729 / 17,655 | 14,562 / 29,707 | 12,905 / 27,575 | 12,108 / 19,288 |
+| management · detail | 500 | 13,000 / 17,691 | 11,869 / 14,698 | 14,121 / 21,400 | 14,369 / 28,452 | 13,330 / 21,186 |
+| management · history | 300 | 30,752 / 37,137 | 30,416 / 40,116 | 36,922 / 54,307 | 33,682 / 50,706 | 36,084 / 49,544 |
+| management · categories | 200 | 11,362 / 16,628 | 9,181 / 11,525 | 11,167 / 32,028 | 10,905 / 20,751 | 8,241 / 10,783 |
+| management · departments | 100 | 8,680 / 9,252 | 8,385 / 9,850 | 12,189 / 18,408 | 11,339 / 15,132 | 9,699 / 12,417 |
+| management · staff_list | 400 | 32,481 / 35,115 | 30,193 / 33,911 | 33,306 / 52,955 | 30,489 / 38,482 | 32,709 / 41,315 |
+| arrival · mine | ¹ | 12,853 / 14,173 | 13,135 / 32,564 | 13,025 / 13,957 | 13,345 / 14,324 | 13,126 / 14,296 |
+
+¹ En `arrival` el tamaño de muestra coincide con el número de peticiones indicado en la tabla de caudal.
+
+**Interpretación.** En las 17 comparaciones por operación, sin visores, el p95 cambió entre −3,307 y +0,944 ms respecto de la referencia. El caudal varió como máximo un 0,15 %. Con visores se observaron valores más altos de p99, especialmente al empezar. En `base-1` el p99 del historial fue de 47,667 ms en la referencia y 53,347 ms sin visores. Con los visores activos alcanzó 147,346 ms, 81,112 ms y 101,609 ms. En `base-2` las cinco medidas quedaron entre 34,027 y 60,105 ms.
+
+En `base-1` hubo 1, 0, 30, 1 y 14 peticiones de al menos 100 ms en el orden de la tabla. Ese corte describe los picos observados. Se contrastaron las marcas del JSON de k6 con `scrape_duration_seconds`, `jvm_gc_pause_seconds_sum` y `hikaricp_connections_pending` de los dos servicios.
+
+- En Visores 1 se agruparon varios picos alrededor de las 17:02 UTC. A las 17:02:09 se observaron recogidas de hasta 188 ms en auditoría y 120 ms en el dominio. En Visores 3, 11 de las 14 peticiones lentas terminaron entre las 22:14:23 y las 22:14:28 UTC. Las recogidas alcanzaron 134 ms en auditoría y 65 ms en el dominio en esa serie.
+- Se observaron pausas de JVM. Las muestras de HikariCP de `base-1` no mostraron espera. Durante `base-2` en Visores 2 sí se observaron tres hilos en espera en una muestra del dominio. El muestreo cada 5 s puede omitir esperas breves.
+
+El mayor descenso de caudal respecto de la referencia fue del 0,88 % en Visores 1, del 0,12 % en Visores 2 y del 0,78 % en Visores 3. La pausa pesa mucho en las series cerradas. Los datos son compatibles con un coste adicional al monitorizar y con variación de la máquina compartida. Los ensayos se hicieron en serie, en orden fijo, con comprobaciones del visor durante las sesiones monitorizadas. No permiten aislar causas, fijar un SLO ni inferir la capacidad del sistema. Queda repetir la comparación cuando se cierre la arquitectura, con recursos controlados y en el entorno de destino.
+
+### Contraste con el servidor
+
+En las tres sesiones con visores, Remote Write recibió el recuento nominal de cada uno de los 11 ensayos. Los dos destinos de Prometheus eran el dominio y el lector de auditoría del propio proyecto. Las mediciones por proceso proceden de las diferencias entre dos recogidas que encierran cada ensayo. Las medias corresponden a las rutas públicas resueltas del servicio. No incluyen las autorizaciones internas del dominio.
+
+| Ensayo · sesión | Públicas del dominio | Públicas de auditoría | Internas del dominio | Media del dominio (ms) | Media de auditoría (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base-1 · 1 | 1702 | 301 | 602 | 11,34 | 31,98 |
+| base-1 · 2 | 1702 | 301 | 602 | 8,71 | 24,87 |
+| base-1 · 3 | 1702 | 301 | 602 | 10,68 | 30,37 |
+| base-2 · 1 | 1702 | 301 | 602 | 6,85 | 19,87 |
+| base-2 · 2 | 1702 | 301 | 602 | 6,95 | 19,34 |
+| base-2 · 3 | 1702 | 301 | 602 | 6,85 | 19,68 |
+| management · 1 | 1702 | 301 | 602 | 8,54 | 19,84 |
+| management · 2 | 1702 | 301 | 602 | 8,61 | 19,91 |
+| management · 3 | 1702 | 301 | 602 | 8,25 | 19,10 |
+| arrival · 1 | 121 | 0 | 0 | 6,92 | Sin solicitudes |
+| arrival · 2 | 121 | 0 | 0 | 7,25 | Sin solicitudes |
+| arrival · 3 | 122 | 0 | 0 | 6,87 | Sin solicitudes |
+
+En cada serie cerrada hubo 1.700 lecturas de dominio y 300 de historial en la mezcla nominal. La [preparación de k6](../k6/lib/reads.js) añade perfil, detalle e historial, de ahí las 2.003 lecturas públicas. Las 301 consultas locales de historial coincidieron con 602 autorizaciones correctas, dos por consulta. En la serie abierta solo se añade el perfil. No se observaron 5xx en estas ventanas. Un tiempo de servidor es una media de rutas, mientras que los percentiles anteriores corresponden a operaciones individuales del cliente.
+
+En cada sesión monitorizada, los 34 valores finales de p95 y p99 de Remote Write coincidieron con los resúmenes tras convertir segundos en milisegundos, con diferencias inferiores a 0,001 ms. Se contrastaron intervalos de 5, 10 y 15 minutos y los filtros de ensayo y operación. Por ejemplo, `management` mostró 10 usuarios virtuales y 2.000 peticiones. Al filtrar `mine` quedaron 500 peticiones. En la preparación, las confirmaciones de RabbitMQ, las publicaciones anotadas y las inserciones alcanzaron 11.572 cada una antes de medir. Los contadores se recogen en instantes distintos.
+
+La última preparación ilustra la utilidad de consultar la hora de cada muestra con `timestamp(urbanpulse_outbox_transitions_total{outcome="published"})` y `timestamp(urbanpulse_operation_seconds_count{operation="audit_persist",outcome="inserted"})`. A las 22:10:10,624 UTC del 30 de diciembre, el dominio mostraba 7.379 confirmaciones y otras tantas publicaciones anotadas. La siguiente muestra de auditoría, 395 ms después, ya indicaba 7.400 inserciones. Restar esos valores habría dado un retraso negativo. Tras el vaciado, las muestras de las 22:11:30,624 y las 22:11:31,019 indicaban 11.572 en los tres contadores y cero pendientes. La conciliación por cantidad y contenido de ambas bases verificó la entrega.
+
+Para revisar la tercera ejecución con visores, sustituye la sesión por la tuya si repites el ensayo. Compara los rangos `from` y `through` con las [consultas de diagnóstico](observability.md#consultas-de-diagnóstico) mientras el laboratorio siga activo. Después de la limpieza quedan los informes y el resumen, sin las series de Prometheus.
+
+```powershell
+$session = 'k6/results/2026-12-30T22-07-00.442Z'
+Import-Csv "$session/index.csv" | Format-Table name,requests,checks,failedChecks,dropped,requestsPerSecond
+$run = Get-Content -Raw "$session/management.summary.json" | ConvertFrom-Json
+$run.operations | Format-Table name,requests,p95ms,p99ms,httpErrors,invalid
+$run.observation.remoteWriteRequests
+$run.observation.server.backend
+$run.observation.server.'audit-service'
+```
+
+### Diagnóstico en integración
+
+Se usó otro proyecto sintético con las [cuatro instancias y la ingesta puntual](observability.md#arranque-reproducible). Se contrastaron el estado en Prometheus, los registros JSON y los datos de las bases. Los ensayos de fallo se hicieron en este proyecto desechable y fuera de la batería de rendimiento.
+
+- **Entrega eventual.** Con el broker detenido, el alta devolvió 201. Quedaron dos hechos pendientes con fallo previo. Una muestra de `urbanpulse_outbox_oldest_seconds` marcó 1,135 s. Tras ocho aplazamientos en total y el retorno del broker, se observaron dos confirmaciones, dos transiciones `recovered` y dos inserciones. Los pendientes y su antigüedad volvieron a cero. La conciliación por cantidad y huella pasó de 11.572 a 11.574 hechos y el historial permitió leer el alta. Al repetir la interrupción tras reconstruir las imágenes, el siguiente par de eventos volvió a entregarse y se conciliaron 11.576 hechos. El ACK por sí solo no habría demostrado la inserción.
+- **Base del dominio.** Con PostgreSQL detenido, `liveness` se mantuvo en UP, `readiness` respondió 503 y Prometheus siguió recogiendo el proceso. Los pendientes pasaron a `NaN`. Se registró una sola transición `AUDIT_PUBLISHER_UNAVAILABLE` y otra `AUDIT_PUBLISHER_RECOVERED`. Al recuperarse la base, la sonda volvió a UP y la muestra de filas pendientes volvió a cero.
+- **Coste de las muestras.** En esta base sintética, `EXPLAIN (ANALYZE, BUFFERS)` de la consulta periódica usó `audit_outbox_pending_idx` con 11.574 filas ya publicadas. El último turno de `demo` se leyó mediante `runs_latest` y un límite de una fila. La aplicación ejecuta estas consultas periódicamente, con independencia del tráfico HTTP y de la frecuencia de recogida de Prometheus.
+- **Autorización.** Al detener el dominio, las consultas protegidas de auditoría y contexto devolvieron 503. Las fases `authorize_audit` y `authorize_context` registraron `unavailable`. Ambas volvieron a 200 al recuperar el dominio. Las peticiones concurrentes rechazadas conservaron identificadores diferentes y compartieron el identificador de servidor con la delegación cuando llegó al canal interno autenticado.
+- **Contexto.** El conjunto sintético `demo` publicó 25 elementos. Se comprobaron catálogo, proximidad, directorio y estaciones. Repetir `once` conservó la versión y la fecha de publicación y actualizó la comprobación. Con la API de contexto detenida, el programador siguió accesible y expuso el último resultado persistido sin que `once` abriera un puerto. En este proyecto se redujo temporalmente el intervalo a 60 s para observar un turno automático. Comprobó los 25 elementos sin cambios ni bajas en 57,5 ms. La configuración de integración conserva el intervalo diario. Sin clave ni histórico de AEMET se obtuvo 503. Las recuperaciones con histórico, pausas, circuito y errores del proveedor se ejercitan con [dobles](../urban-context-service/tests/test_weather.py).
+- **Aislamiento.** Sin credencial operativa o con Bearer no se obtuvieron métricas. La clave operativa tampoco dio acceso a rutas de negocio. La parada de ambos visores permitió seguir consultando los servicios y el arranque posterior recuperó el histórico. El arranque ordinario rechazó la clave anterior.
+
+Para repetir la lectura de los indicadores usa los [ejemplos de PromQL](observability.md) y el filtro de `requestId` de esa guía. Para comprobar fallos de transporte e identidad utiliza en local `./scripts/test.ps1 -Target e2e -Seed` y `./scripts/test.ps1 -Target independent`. Ambos gestionan sus propios proyectos sin visores. Las consultas de contexto son una comprobación funcional separada de la carga de lectura de k6.
+
+### Regresión del cambio de observabilidad
+
+Comprobaciones locales del 29 y 30 de diciembre de 2026, sobre la base y los cambios sin confirmar indicados en el [diseño del ensayo](#diseño-del-ensayo). No se usaron proveedores reales. Los recuentos se refieren a los informes de la última ejecución correcta de cada módulo.
+
+| Comprobación | Resultado |
+| --- | --- |
+| `./scripts/test.ps1 -Docker` y repetición con `-Target backend -Docker` | Dominio, 214 pruebas rápidas y 312 de integración. Auditoría, 36 y 44. Sin fallos ni omisiones en esos XML. Los perfiles de proveedores quedan fuera. Javadoc generado con avisos por constructores implícitos |
+| Contexto en el mismo comando | 113 pruebas, incluidas 13 de PostGIS. Ruff, migraciones y empaquetado correctos. Se comprobó la licencia en el wheel, la distribución de fuentes y los dos JAR de aplicación |
+| `./scripts/test.ps1 -Target tools` y `./scripts/k6.ps1 -Suite offline` | 33 pruebas de Node, 6 de Python y 94 de k6 sin red. La [batería binaria](../k6/README.md) pasó sus dos casos |
+| `./scripts/openapi.ps1 -Context -Validate` y `./scripts/events.ps1 -Check` | Cuatro contratos y el agregado del dominio válidos, 9 pruebas de contrato y comprobación de eventos correctas. Se conservan los avisos de licencia de las descripciones OpenAPI |
+| `./scripts/test.ps1 -Target independent` | El lector delegó los permisos, recibió eventos con la identidad no disponible y recuperó las consultas tras el reinicio. El proyecto temporal se retiró al terminar |
+| `./scripts/test.ps1 -Target e2e` sin seed y con `-Seed` | Tras dos altas y la reentrega, 4 y 11.576 hechos conciliados por cantidad y SHA-256, respectivamente. Se verificaron permisos, correlación y recuperación tras interrumpir el broker, el lector, el dominio y su base |
+| `./scripts/diagrams.ps1` | 24 vistas generadas en una copia temporal de las fuentes y verificación de los SVG |
+
+Como comprobación local adicional se usó `promtool test rules` de la imagen de Prometheus. Se evaluaron 157 casos en una configuración temporal. Las 60 expresiones de panel se evaluaron sin series tanto con el filtro general como con un valor de ejemplo. Otros cinco casos cubrieron el porcentaje de 5xx, incluida una primera muestra sin tasa. Los 32 restantes comprobaron los ocho paneles de k6 con dos ensayos, dos operaciones y tráfico de preparación excluido, al combinar los dos filtros. Estas comprobaciones complementan las [pruebas de configuración](../tools/integration/monitoring.test.mjs).
+
+En Grafana se probaron las cinco vistas de integración y la vista de k6 con datos de cada entorno. Las 52 consultas de las primeras y las 8 del generador devolvieron series. Se verificaron los filtros de proceso, fase, conjunto, ensayo y operación. Antes de la escritura final, los diez ensayos de lectura conservaron su color al comparar las gráficas de k6. Se recorrió la vista de Servicios en Chrome a 390, 820 y 1.280 píxeles de ancho. La leyenda del 503 fue legible en las tres anchuras. En la ventana de la interrupción, Contexto indicaba `Error` e Ingesta, `OK`. En una ventana anterior al primer arranque, los siete paneles indicaron `No data`.
+
+El perfil `audit` mostró solo el lector y tres vistas. Se probó el perfil `backend` en una copia sintética con un nombre de proyecto exclusivo y puertos de consulta alternativos. En los dos arranques se recogieron cuatro procesos y se recibieron los 11.572 hechos de la carga de desarrollo. Se verificaron niveles por proceso, rotación de la clave de recogida y conservación del histórico y del catálogo al renovar los datos de demostración. En `dev` y la variante `-Web` se comprobó la configuración de Compose.
+
+La [licencia MIT](../LICENSE) del código propio se verificó por separado. Se mantuvieron intactos los contratos públicos de las API.
 
 ## Verificación local de diciembre de 2026
 

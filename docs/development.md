@@ -53,6 +53,14 @@ El modo predeterminado `dev` incluye Expo. Para trabajar solo con los servicios,
 
 **Cada arranque renueva los datos de dominio, auditoría y RabbitMQ.** El volumen con nombre `context-data` de cada proyecto conserva el catálogo independiente. El lanzador elimina los contenedores y volúmenes anónimos del modo elegido y crea un volumen para PostGIS, otro para auditoría y otro para RabbitMQ. Se conservan las cachés de Maven. Docker reutiliza la capa de instalación de Node mientras no cambien los archivos de dependencias. Al modificar `package.json` o su lockfile, reconstruye la imagen con `-Build`. La imagen aporta `/app/node_modules` para evitar que un volumen anterior oculte el SDK instalado. Los objetos de un bucket externo quedan fuera de este ciclo.
 
+### Diagnóstico durante el desarrollo
+
+Los registros JSON están disponibles en INFO aun sin visores. Añade `-Observability` al arranque del modo elegido para habilitar [Grafana y Prometheus](observability.md#arranque-reproducible). Los puertos de consulta predeterminados son `127.0.0.1:3000` y `127.0.0.1:9090`. El script genera la clave de recogida sin exigir cambios en archivos privados. Los nuevos parámetros de nivel de Java y el ajuste específico de ingesta son opcionales.
+
+Para investigar datos sintéticos sin renovar el entorno de desarrollo, libera antes los puertos compartidos y usa `./scripts/run.ps1 -Mode integration -Build -Seed -Observability -LogLevel DEBUG`. Consulta `./scripts/run.ps1 -Mode integration -Action logs -Service urban-context-service -NoFollow`. Vuelve a INFO en el siguiente arranque o detén el proyecto con `./scripts/run.ps1 -Mode integration -Action stop`. [Selección de niveles por proceso y filtros](observability.md#registros-json).
+
+Los volúmenes de los visores son independientes del catálogo y de los datos de demostración. La [carga monitorizada](../k6/README.md#monitorización-en-directo) crea su propio proyecto y sus propios puertos. No copies credenciales, URL de recogida ni parámetros de servidor al cliente Expo.
+
 ## Comprobar el arranque
 
 Espera a que `context-migrate`, `rabbit-init-dev` y `db-seed-dev` terminen con código 0. La [carga SQL](../backend/dev/database/seed.sql) exige un backend saludable y el esquema V1. Expo espera a que termine la carga. La entrega de eventos a auditoría continúa en segundo plano, por lo que el historial puede tardar varios minutos en completarse.

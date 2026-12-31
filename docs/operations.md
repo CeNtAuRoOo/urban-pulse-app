@@ -16,9 +16,23 @@ En `dev` espera la salida correcta de `db-seed-dev` y `rabbit-init-dev`. La prim
 | `8083/health/live` | Proceso de contexto urbano | Arranque de Uvicorn y configuración |
 | `8083/health/ready` | Acceso a PostGIS y a la tabla de estaciones | Rol de API, base propia y revisión de Alembic |
 
-Los puertos son locales. Actuator solo expone el estado de salud. La sonda interna `GET /internal/v1/audit-access/health` permanece protegida por la clave de servicio y verifica la disponibilidad del dominio para auditoría. El backend puede aceptar escrituras con RabbitMQ caído. El envío se controla con `AUDIT_PUBLISHER_ENABLED`. Si lo deshabilitas, los hechos siguen acumulándose en la Outbox. El consumidor puede recibir mientras la autorización no esté disponible. Consulta el [mapa de dependencias](diagrams/sistema-disponibilidad.mmd).
+Los puertos son locales. Actuator expone salud y la exportación Prometheus protegida por una credencial propia. La sonda interna `GET /internal/v1/audit-access/health` permanece protegida por la clave de servicio y verifica la disponibilidad del dominio para auditoría. El backend puede aceptar escrituras con RabbitMQ caído. El envío se controla con `AUDIT_PUBLISHER_ENABLED`. Si lo deshabilitas, los hechos siguen acumulándose en la Outbox. El consumidor puede recibir mientras la autorización no esté disponible. Consulta el [mapa de dependencias](diagrams/sistema-disponibilidad.mmd).
 
 Para fallos de correo revisa Mailpit en `http://localhost:9999`. Si falta una evidencia, comprueba los permisos del recurso padre y la configuración del bucket. Un fallo de confirmación de la base requiere conciliar metadatos y objetos antes de borrar archivos. Véase [almacenamiento](design-docs/DD-008-almacenamiento-imagenes.md).
+
+## Telemetría y degradación
+
+Con `./scripts/run.ps1 -Mode integration -Build -Seed -Observability` se añaden [Grafana](http://127.0.0.1:3000/d/up-overview) y [Prometheus](http://127.0.0.1:9090/targets) locales. `-Action status` y `-Action stop` incluyen ambos contenedores. El modo habitual funciona sin ellos. Consulta la [guía de observabilidad](observability.md) para acceso, puertos, objetivos por modo, conservación de datos y retirada selectiva.
+
+| Síntoma | Comprobación |
+| --- | --- |
+| Servicio sano con `up=0` | Verifica objetivo, red, clave de recogida y plazo de respuesta. Una caída de los visores deja huecos en la serie sin detener las API |
+| No aparece una lectura tras el alta | Separa pendientes de Outbox, confirmación AMQP, consulta SQL de auditoría y autorización del lector. Correlaciona por UUID con los [registros JSON](observability.md#seguir-una-petición-y-su-evento) |
+| Peticiones lentas | Contrasta el [p95 por ruta y fase](observability.md#consultas-de-diagnóstico) con esperas del pool, pausas de JVM y tiempos del cliente |
+| `queries` devuelve 503 y `ingestion` sigue activa | Comprueba `authorize_audit` y `authorize_history`. Si contexto también responde 503, revisa `authorize_context` y la disponibilidad del dominio |
+| Datos municipales sin cambios | Contrasta la última comprobación con la última publicación y el resultado del [turno de ingesta](observability.md#contexto-y-publicación). No fuerces descargas externas para diagnosticar el laboratorio |
+
+Para ampliar el detalle en integración usa `./scripts/run.ps1 -Mode integration -Observability -LogLevel DEBUG` y vuelve a `-LogLevel INFO` al terminar. Mantén el nombre del proyecto y las opciones de servicios que deban seguir activos. En desarrollo cada arranque renueva los tres almacenes de demostración.
 
 ## Configuración y diagnóstico
 
@@ -36,9 +50,9 @@ foreach ($group in 'liveness','ingestion','queries') {
 }
 ~~~
 
-- Si aumenta la antigüedad de pendientes, revisar el log AUDIT_OUTBOX, la conectividad, las credenciales del productor y el enlace de audit.v2. Recuperar el broker y esperar la siguiente reserva. No liberar reservas vigentes ni editar el payload manualmente.
+- Si aumenta la antigüedad de pendientes, revisar los registros con `"event":"AUDIT_OUTBOX"`, la conectividad, las credenciales del productor y el enlace de audit.v2. Recuperar el broker y esperar la siguiente reserva. No liberar reservas vigentes ni editar el payload manualmente.
 - La salud de ingesta requiere los dos consumidores activos, conexión al broker, consulta SQL, permiso de inserción y modo de escritura. La sonda no inserta filas ni garantiza el próximo commit. Si falta uno, revisar cola, permisos y conexión a la BD. La liveness no depende del backend. Con queries en 503 revisar identidad, clave técnica y conectividad. Volver a consultar una vez recuperado.
-- Si `AUDIT_OUTBOX` indica `enabled=false`, comprobar el entorno efectivo antes de activar la entrega. `failed` cuenta problemas pendientes actuales. Una vez anotado el éxito, una entrega con varios intentos deja de sumar como fallo activo.
+- Si el evento `AUDIT_OUTBOX` contiene `"enabled":false`, comprobar el entorno efectivo antes de activar la entrega. `failed` cuenta problemas pendientes actuales. Una vez anotado el éxito, una entrega con varios intentos deja de sumar como fallo activo.
 
 ## Cuarentena y reenvío controlado
 

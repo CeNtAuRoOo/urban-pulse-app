@@ -184,6 +184,8 @@ Se auditarán las altas, cambios y retiradas de asociaciones, con actor, instant
 
 ### 7.7. Operación y despliegue
 
+En la implementación actual, [`duplicate_candidates`](../observability.md#fases-internas) mide la búsqueda territorial de candidatos entre incidencias. El escenario `duplicates` contrasta el resultado esperado. La asociación con activos de contexto sigue siendo una propuesta independiente de esa medida.
+
 La primera implementación podrá utilizar el catálogo local si DD-005 aún no está disponible; la arquitectura objetivo consume sus interfaces, sin acceder a tablas de otra base. Se medirán latencia de consultas espaciales, errores del catálogo y número de asociaciones. La procedencia, periodicidad y actualización de activos corresponden a DD-005. No se necesita un servicio adicional de duplicados ni una base propia para las asociaciones.
 
 ## 8. Decisiones y trade-offs

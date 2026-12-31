@@ -6,6 +6,7 @@ El backend publica la API 0.10.0. El aviso ciudadano se tramita como reporte y e
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | ¿Cómo se comunican los servicios? | [Contratos de eventos](events/README.md), [matriz de productores](events/producers.md) y [delegación HTTP](api/README.md#autorización-entre-servicios) |
 | ¿Qué se comprueba y cómo se diagnostican los fallos? | [Pruebas y evidencia histórica](testing.md), [operación](operations.md) y [cuarentena](operations.md#cuarentena-y-reenvío-controlado) |
+| ¿Dónde consulto los registros, métricas y resultados de k6? | [Guía de observabilidad](observability.md), [ADR-021](adr/ADR-021-observabilidad-local.md), [vista operativa](diagrams/sistema-observabilidad.mmd) y [comparación local](testing.md#observabilidad-y-rendimiento) |
 | ¿Cómo se prueba Auditoría? | [Servicio independiente](../audit-service/README.md), [integración real](testing.md#verificación-automática) y [contratos](api/README.md#elegir-el-servicio-y-el-permiso) |
 | ¿Qué se puede ejecutar?             | [Arquitectura](architecture.md), [modelo de dominio](domain-model.md) y [contrato HTTP](api/README.md) |
 | ¿Cómo arranco y pruebo el sistema?  | [Comandos](../scripts/README.md), [desarrollo](development.md), [CI local del backend](../backend/README.md), [pruebas de carga](../k6/README.md) y [despliegue](deployment.md)        |

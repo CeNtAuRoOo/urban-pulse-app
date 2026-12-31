@@ -193,6 +193,8 @@ Mantener JPEG/PNG, 10 MiB de entrada y resultado, multipart 11 MiB, máximo 16 m
 
 ### 7.6. Operación y despliegue
 
+El [diagnóstico local](../observability.md#fases-internas) ya separa tiempo de recodificación, PUT, descarga y compensación. Las incidencias de confirmación se investigan mediante `objectId` y la [conciliación de ambas clases de evidencia](DD-003-evidencias.md). La medición por operación no cuenta huérfanos ni determina la cuota del proveedor.
+
 Reutilizar [configuración](../../backend/.env.example) y [despliegue](../deployment.md): `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `STORAGE_BUCKET` y credenciales estándar AWS como secretos. Bucket privado `incident-evidence` según ADR-004; separar entornos. No se requiere nuevo servicio ni migración de proveedor. SLI propuestos: latencia de subida/descarga, tasa de 503, compensaciones fallidas, huérfanos, memoria y consumo de almacenamiento. SLO y costes numéricos pendientes de medición; verificar cuota y condiciones de Neon en entorno autorizado. Dimensionar memoria y concurrencia. Cualquier futuro cambio de proveedor necesitará ADR sustitutivo y plan de migración/reversión; no se presume necesario en esta entrega.
 
 ## 8. Decisiones y trade-offs

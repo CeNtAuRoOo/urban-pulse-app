@@ -268,7 +268,9 @@ El despliegue definitivo está pendiente de las indicaciones del profesor. AWS e
 
 Se crearán trabajos o workflows de GitHub Actions independientes por componente y se podrá añadir una comprobación conjunta del contrato y de la comunicación mediante Docker Compose. El contrato REST interno se versiona y verifica junto al backend. El Compose independiente usa un doble HTTP Node con tokens opacos fixture-\*, sin base de identidad de prueba; no es un proveedor real de identidad. BACKEND_BASE_URL, AUDIT_SERVICE_KEY, BACKEND_CONNECT_TIMEOUT y BACKEND_READ_TIMEOUT son configuración externa. Liveness comprueba proceso; queries requiere base propia y REST; ingestion requiere base propia, broker y consumidor.
 
-La primera entrega incorporará mecanismos básicos para detectar fallos: logs de publicación y consumo, número y antigüedad de eventos pendientes y mensajes en DLQ. Se aplaza la instrumentación detallada con Micrometer, Prometheus y Grafana, las trazas distribuidas y el establecimiento de SLO cuantitativos. El dashboard funcional de auditoría no sustituye al futuro entorno de observabilidad técnica.
+El plan inicial limitaba la primera entrega a los registros de publicación y consumo, el número y la antigüedad de pendientes y la comprobación de la DLQ. Aplazaba la instrumentación detallada, las trazas distribuidas y los SLO cuantitativos.
+
+[ADR-021](../adr/ADR-021-observabilidad-local.md) incorpora posteriormente Micrometer, Prometheus y Grafana en local. Los [indicadores de entrega](../observability.md#entrega-de-eventos) separan intento, ACK, confirmación SQL, reintento, deduplicación, rechazo sin reencolar y consulta delegada. El [ensayo de recuperación](../testing.md#observabilidad-y-rendimiento) contrasta las series con el estado real de ambas bases. Los registros de consola y la vista técnica no modifican el contrato de eventos ni los permisos del panel funcional. Las trazas distribuidas y los SLO siguen fuera de esta decisión.
 
 ## 8. Decisiones y trade-offs
 

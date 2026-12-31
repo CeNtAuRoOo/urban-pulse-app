@@ -58,6 +58,14 @@ Configurar emisor JWT, secretos Base64 independientes para JWT y los dos HMAC, u
 
 CI utiliza dobles S3 y PostgreSQL efímero. La preparación productiva incluye comprobar imagen web, migraciones, permisos efectivos, entrega SMTP, controles de acceso al bucket y restauración. El estado de CD, observabilidad y pruebas externas figura en el [registro operativo](pending.md#operación).
 
+## Observabilidad en un entorno de destino
+
+[Prometheus y Grafana](observability.md) se han preparado para uso local. No traslades el fichero opcional de Compose, las credenciales de demostración ni el receptor de k6 a un despliegue. Conserva los flujos JSON de consola en INFO y acuerda acceso, rotación, retención y borrado con el operador. Los UUID de diagnóstico pueden permitir vincular actividad.
+
+Antes de habilitar una recogida externa, separa las redes de gestión, protege el transporte con TLS y limita la entrada a los recolectores designados. Bloquea `/actuator/prometheus` y `/metrics` en el ingreso público aunque tengan autorización propia. Mantén 9091 privado. Suministra y rota `URBANPULSE_METRICS_TOKEN` mediante secretos de operación, independiente de JWT, claves internas y acceso a datos. Verifica que una credencial de recogida no abre una ruta de negocio. La indisponibilidad de la monitorización no debe condicionar las sondas funcionales.
+
+El destino necesita una decisión sobre capacidad, persistencia, restauración de paneles, agregación por réplica, permisos, alertas y presupuesto de errores. Conserva la distinción entre pendientes de Outbox, ACK y persistencia en auditoría. Repite las [mediciones](testing.md#observabilidad-y-rendimiento) cuando estén definidos el entorno y la arquitectura final. La prueba local no constituye un despliegue AWS.
+
 ## Alcance del ensayo
 
 El [modo `integration`](../scripts/README.md) construye las tres imágenes con dependencias locales. El modo `audit` sustituye la autorización municipal por un doble. El [procedimiento](operations.md) describe sus diferencias y la recuperación de entregas. El proveedor de cómputo, TLS, rotación, copias, alta disponibilidad y retención en un entorno externo requieren validación propia.

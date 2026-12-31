@@ -153,6 +153,8 @@ La extracción retira las operaciones públicas de activos del contrato municipa
 
 Para comparar latencia habría que fijar hardware, conjuntos y geometrías, distribución de radios, concurrencia, estado de caché, red e identidad. Distinguir aciertos, refrescos y fallos, medir p50, p95, p99, peticiones por segundo y errores tras calentamiento, y repetir con las mismas cargas. [Pruebas reproducibles](../testing.md#contexto-urbano).
 
+La [observación de contexto](../observability.md#contexto-y-publicación) distingue el tiempo de autorización del de consulta y el refresco meteorológico de la lectura de histórico. La API y el programador mantienen registros de proceso independientes. El último turno, su duración y las marcas de comprobación y publicación se obtienen de PostgreSQL, también para `once`. Los ensayos de actualización, circuito y recuperación utilizan respuestas sintéticas. La [verificación integrada](../testing.md#observabilidad-y-rendimiento) no evalúa la capacidad de los proveedores reales.
+
 ## 11. Riesgos, hipótesis y cuestiones abiertas
 
 | ID  | Tipo      | Descripción                                                                               | Impacto                                                       | Acción                                                   |

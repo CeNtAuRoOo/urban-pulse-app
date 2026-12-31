@@ -36,7 +36,7 @@ Los identificadores permiten seguir una capacidad aunque cambie su ruta o su nom
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | <a id="o01"></a>O01 | Imagen Nginx y rutas profundas comprobadas en local. Pendientes el despliegue y CD, proveedor y dominio, HTTPS, CORS, cookies y CSRF, SMTP y secretos por entorno. [Despliegue](deployment.md)                                             |
 | <a id="o02"></a>O02 | La BD administrada requiere verificar PostGIS y privilegios, separación migrador/ejecución, cuotas, arranque tras inactividad, respaldos y restauración ensayada. [ADR de persistencia](adr/ADR-002-neon-postgresql.md)                    |
-| <a id="o03"></a>O03 | Hay mediciones locales por operación y comparación de índices. Quedan objetivos acordados, capacidad en el entorno de destino, alertas y cuotas multiinstancia. La batería local y sus umbrales no acreditan capacidad productiva. [k6](../k6/README.md) |
+| <a id="o03"></a>O03 | Hay comparación de índices, [observabilidad local](observability.md) y [mediciones antes y después](testing.md#observabilidad-y-rendimiento). Quedan objetivos y SLO acordados, capacidad en destino, monitorización de ese entorno, alertas, retención y cuotas multiinstancia. Repetir la batería tras completar la arquitectura. Revisar la salida Remote Write antes de migrar a k6 3. [k6](../k6/README.md) |
 | <a id="o04"></a>O04 | Se versiona una fuente Mermaid por vista. Los SVG se generan en local y se excluyen de Git. Queda revisar las etiquetas, los conectores y las cardinalidades tras la conversión. [Inventario y generación](diagrams/README.md) |
 
 ## Adaptaciones aprobadas
@@ -61,6 +61,8 @@ La [matriz del productor](events/producers.md) es la referencia de cobertura y d
 La [segunda entrega](testing.md#integración-del-15122026) recoge la verificación de los eventos municipales. Queda acordar la retención del registro e incorporar las acciones de funcionalidades futuras a medida que se implementen.
 
 ## Trazabilidad de requisitos
+
+La observabilidad es transversal. El [ADR-021](adr/ADR-021-observabilidad-local.md) y la [matriz de atributos de calidad](architecture.md#observabilidad-y-calidad) enlazan la instrumentación y sus límites. Los paneles técnicos de Grafana no cubren la analítica municipal, la caché del dashboard ni el despliegue. Véanse [F08](#f08), [O01](#o01) y [O03](#o03).
 
 La cobertura se refiere al backend. La última columna enlaza con el contrato o con las tareas de seguimiento.
 

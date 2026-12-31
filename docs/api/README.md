@@ -207,6 +207,8 @@ El dominio obtiene hasta 1.001 destinos para detectar si se supera el límite de
 
 La [revalidación](../architecture.md#autorización-delegada) se realiza antes de entregar los datos. Los errores se devuelven saneados y con `Cache-Control: no-store`. Las [sondas de Actuator](../operations.md#arranque-y-disponibilidad) tienen un propósito operativo y no otorgan permisos.
 
+Las exportaciones operativas `GET /actuator/prometheus` en Java y `GET /metrics` en contexto utilizan [autorización exclusiva de recogida](../observability.md#puertos-credenciales-y-retención). Quedan fuera de OpenAPI y del cliente. El flujo de identidad, las sondas y los permisos anteriores se conservan.
+
 ## Validar y regenerar
 
 Desde la raíz, ejecuta `./scripts/openapi.ps1 -Validate` para validar las fuentes, generar y validar `docs/api/openapi.yaml` y comprobar ejemplos y esquemas. Para generar también `docs/api/openapi.html` usa `./scripts/openapi.ps1`. Ambos archivos quedan fuera de Git. Consulta los [requisitos](../../tools/openapi/README.md) y las [pruebas HTTP con k6](../../k6/README.md).

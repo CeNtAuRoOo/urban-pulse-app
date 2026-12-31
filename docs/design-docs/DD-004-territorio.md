@@ -103,6 +103,8 @@ El viewport debe tener amplitud por eje <= `min(360,1440/2^zoom)` grados. Se per
 vistas amplias a zoom bajo, incluso el mundo, pero solo se consideran incidencias
 provinciales. La cuadrícula y los límites evitan una respuesta individual ilimitada.
 
+La fase [`map_query`](../observability.md#fases-internas) mide la consulta de candidatos visibles antes de construir la respuesta. El histograma HTTP cubre el tiempo completo del servidor. Compara ambos con el escenario `map` de k6 sin incorporar coordenadas, polígonos, títulos ni filtros del lector a las etiquetas.
+
 ## PostgreSQL nativo en Mapas (independiente de PostGIS)
 
 Los tipos nativos point, polygon, lseg y box permiten contención y proyección a la

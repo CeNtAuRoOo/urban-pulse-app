@@ -22,6 +22,12 @@ flowchart TB
         ingesta -->|Publicación atómica| espacial
         api -->|Consultas y caché| espacial
     end
+    subgraph local["Observabilidad opcional · red de Compose"]
+        grafana["Grafana · consulta local"] -->|PromQL| prom["Prometheus · series locales"]
+    end
+    prom -.->|GET protegido · Micrometer| backend & lector
+    prom -.->|GET protegido · Python| api
+    prom -.->|GET · solo programador| ingesta
     fotos["Almacén privado compatible con S3<br/>Fotografías saneadas"]
     correo["Correo SMTP<br/>Mailpit en desarrollo"]
 
