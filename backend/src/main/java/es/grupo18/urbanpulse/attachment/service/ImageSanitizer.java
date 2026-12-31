@@ -13,20 +13,26 @@ import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import es.grupo18.urbanpulse.attachment.model.ContentType;
 import es.grupo18.urbanpulse.shared.error.ApiException;
+import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 
 /**
  * Decodifica JPEG/PNG y recodifica solo píxeles, sin EXIF/GPS ni metadatos originales.
  */
 @Component
+@RequiredArgsConstructor
 public class ImageSanitizer {
 
     /** Límite independiente para entrada y resultado almacenado: 10 MiB. */
     public static final int MAX_BYTES = 10 * 1024 * 1024;
+
+    private final OperationMetrics metrics;
 
     /**
      * Dos rasters de hasta unos 64 MB cada uno; evita el antiguo techo de 40 MP.
@@ -67,6 +73,10 @@ public class ImageSanitizer {
      * @throws ApiException 422 por imagen inválida/dimensiones; 413 por entrada o salida excesiva
      */
     public byte[] sanitize(byte[] bytes, ContentType type) {
+        return metrics.measure("image_sanitize", () -> recode(bytes, type));
+    }
+
+    private byte[] recode(byte[] bytes, ContentType type) {
         if (detectContentType(bytes) != type)
             throw invalid();
         String format = type == ContentType.IMAGE_JPEG ? "jpeg" : "png";
