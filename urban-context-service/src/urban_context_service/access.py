@@ -11,6 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .errors import Failure, Unavailable
 from .external import SourceError, decode_json, limited
+from .telemetry import measure
 
 
 def accepts_json(accept: str) -> bool:
@@ -46,6 +47,28 @@ async def reader(
         or not re.fullmatch(r"[a-zA-Z0-9._~-]+", auth.credentials)
     ):
         raise Failure(401, "UNAUTHORIZED")
+    with measure("authorize_context"):
+        subject = await identity(request, headers[0])
+
+    params = request.query_params
+    if (
+        len(params) != len(params.multi_items())
+        or len(request.scope["query_string"]) > 4096
+        or re.search(rb"%(?![a-fA-F0-9]{2})", request.scope["query_string"])
+        or any(not v.strip() and name != "type" for name, v in params.items())
+        or any(name == "pageSize" and not re.fullmatch("[0-9]+", v) for name, v in params.items())
+        or (params and request.path_params)
+    ):
+        raise Failure
+    if not accepts_json(",".join(request.headers.getlist("accept")) or "*/*"):
+        raise Failure(406, "NOT_ACCEPTABLE")
+    async for chunk in request.stream():
+        if chunk:
+            raise Failure
+    return subject
+
+
+async def identity(request: Request, authorization: str) -> UUID:
     app = request.app.state
     try:
         async with (
@@ -54,7 +77,7 @@ async def reader(
                 "GET",
                 app.settings.backend_url + "/internal/v1/context-access/me",
                 headers={
-                    "Authorization": headers[0],
+                    "Authorization": authorization,
                     "X-UrbanPulse-Service-Key": app.settings.service_key.get_secret_value(),
                     "X-UrbanPulse-Request-Id": str(request.state.request_id),
                     "Accept": "application/json, application/problem+json",
@@ -83,19 +106,4 @@ async def reader(
     except (TimeoutError, httpx.HTTPError, ValueError, SourceError) as exc:
         raise Unavailable from exc
 
-    params = request.query_params
-    if (
-        len(params) != len(params.multi_items())
-        or len(request.scope["query_string"]) > 4096
-        or re.search(rb"%(?![a-fA-F0-9]{2})", request.scope["query_string"])
-        or any(not v.strip() and name != "type" for name, v in params.items())
-        or any(name == "pageSize" and not re.fullmatch("[0-9]+", v) for name, v in params.items())
-        or (params and request.path_params)
-    ):
-        raise Failure
-    if not accepts_json(",".join(request.headers.getlist("accept")) or "*/*"):
-        raise Failure(406, "NOT_ACCEPTABLE")
-    async for chunk in request.stream():
-        if chunk:
-            raise Failure
     return subject

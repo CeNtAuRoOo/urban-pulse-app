@@ -1,13 +1,16 @@
+import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
 from http import HTTPStatus
+from time import perf_counter
 from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Histogram, generate_latest
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
@@ -15,16 +18,24 @@ from starlette.middleware.cors import CORSMiddleware
 
 from .api import router
 from .config import ApiSettings
+from .console import configure_logs, request_id
 from .errors import Failure
 from .schemas import Problem
+from .telemetry import authorized, prepare_downloads, recording
 
 log = logging.getLogger(__name__)
+http_time = Histogram(
+    "urbanpulse_http_server_requests_seconds",
+    "Tiempo HTTP hasta producir la respuesta, sin sondas ni métricas",
+    ["method", "uri", "status"],
+    buckets=(0.002, 0.005, 0.01, 0.015, 0.02, 0.03, 0.05, 0.075, 0.1, 0.25, 0.5, 1, 3, 10, 30),
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = app.state.settings
-    settings.configure_logs()
+    prepare_downloads("aemet")
     db = app.state.db = settings.engine()
     try:
         async with (
@@ -37,8 +48,10 @@ async def lifespan(app: FastAPI):
         ):
             app.state.identity = identity
             app.state.provider = provider
+            log.info("Servicio iniciado", extra={"event": "SERVICE_READY"})
             yield
     finally:
+        log.info("Cierre del servicio", extra={"event": "SERVICE_STOPPING"})
         await db.dispose()
 
 
@@ -68,20 +81,30 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     @app.middleware("http")
     async def correlate(request: Request, call_next):
         request.state.request_id = uuid4()
+        token = request_id.set(str(request.state.request_id))
+        start = perf_counter()
         try:
-            response = await call_next(request)
-        except Exception as exc:  # noqa: BLE001 - frontera final de errores HTTP
-            # Última frontera. No emitir trazas, cabeceras, parámetros SQL ni URL del proveedor.
-            log.error(
-                "event=unexpected requestId=%s type=%s",
-                request.state.request_id,
-                type(exc).__name__,
-            )
-            response = problem(request, 500, "INTERNAL_ERROR")
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["X-UrbanPulse-Request-Id"] = str(request.state.request_id)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
+            try:
+                response = await call_next(request)
+            except Exception as exc:  # noqa: BLE001 - frontera final de errores HTTP
+                request.state.failure = ("unexpected", type(exc).__name__)
+                response = problem(request, 500, "INTERNAL_ERROR")
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-UrbanPulse-Request-Id"] = str(request.state.request_id)
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            if request.scope["path"] not in {"/health/live", "/health/ready", "/metrics"}:
+                observe_response(request, response.status_code, perf_counter() - start)
+            return response
+        finally:
+            request_id.reset(token)
+
+    @app.get("/metrics", include_in_schema=False)
+    async def metrics(request: Request):
+        if not authorized(request.headers.getlist("authorization")):
+            return Response(status_code=403)
+        return Response(
+            await asyncio.to_thread(generate_latest), headers={"Content-Type": CONTENT_TYPE_LATEST}
+        )
 
     @app.exception_handler(Failure)
     async def failure(request: Request, exc: Failure):
@@ -101,9 +124,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
 
     @app.exception_handler(SQLAlchemyError)
     async def database(request: Request, exc: SQLAlchemyError):
-        log.error(
-            "event=db_failure requestId=%s type=%s", request.state.request_id, type(exc).__name__
-        )
+        request.state.failure = ("db_failure", type(exc).__name__)
         return problem(request, 503, "SERVICE_UNAVAILABLE")
 
     @app.get("/health/live", include_in_schema=False)
@@ -192,8 +213,43 @@ def problem(request: Request, status: int, code: str):
     )
 
 
+def observe_response(request: Request, status: int, elapsed: float):
+    route = getattr(request.scope.get("route"), "path", "UNKNOWN")
+    method = (
+        request.method
+        if request.method in {"GET", "OPTIONS", "HEAD", "POST", "PUT", "DELETE", "PATCH"}
+        else "OTHER"
+    )
+    with recording():
+        http_time.labels(method, route, str(status)).observe(elapsed)
+    event, exception = getattr(
+        request.state, "failure", ("HTTP_ERROR" if status >= 400 else "HTTP_REQUEST", None)
+    )
+    if exception:
+        level = logging.ERROR
+    elif status >= 500:
+        level = logging.WARNING
+    else:
+        level = logging.INFO if status >= 400 else logging.DEBUG
+    log.log(
+        level,
+        "Respuesta HTTP",
+        extra={
+            "event": event,
+            "status": status,
+            "method": method,
+            "route": route,
+            "durationMs": elapsed * 1000,
+            "exceptionType": exception,
+        },
+    )
+
+
 def application() -> FastAPI:
-    return create_app(ApiSettings())
+    configure_logs("urban-context-service")
+    settings = ApiSettings()
+    logging.getLogger("urban_context_service").setLevel(settings.log_level)
+    return create_app(settings)
 
 
 if __name__ == "__main__":

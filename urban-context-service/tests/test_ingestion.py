@@ -4,11 +4,13 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from prometheus_client import REGISTRY
 from sqlalchemy import event, text
 from sqlalchemy.exc import DataError, IntegrityError
 
 from urban_context_service.config import IngestSettings
 from urban_context_service.external import SourceError
+from urban_context_service.ingestion import metrics
 from urban_context_service.ingestion.__main__ import execute
 from urban_context_service.ingestion.normalize import features
 from urban_context_service.ingestion.publish import claim, publish
@@ -202,6 +204,17 @@ async def test_scheduling_rollback_and_retirement(live, monkeypatch):
     client, app = live
     db = app.db
     config = IngestSettings()
+
+    def runs(outcome):
+        return (
+            REGISTRY.get_sample_value(
+                "urbanpulse_ingestion_run_seconds_count",
+                {"dataset": "hidrantes", "outcome": outcome},
+            )
+            or 0
+        )
+
+    before_runs = {k: runs(k) for k in ("published", "unchanged", "failed")}
     source = Source("hidrantes", "asset", {"r": 4326, "s": 4326})
     monkeypatch.setitem(SOURCES, "hidrantes", source)
     payloads = {"r": body(row(1), row(2)), "s": body(row(1))}
@@ -230,8 +243,52 @@ async def test_scheduling_rollback_and_retirement(live, monkeypatch):
             payloads["s"] = bad
             assert not await run()
             assert (await client.get("urban-assets")).json() == before
+        await metrics.snapshot(db, ["hidrantes"])
+        assert (
+            REGISTRY.get_sample_value(
+                "urbanpulse_ingestion_last_result", {"dataset": "hidrantes", "result": "failed"}
+            )
+            == 1
+        )
         payloads["s"] = body(row(1))
         assert await run()
+        assert {k: runs(k) - n for k, n in before_runs.items()} == {
+            "published": 2,
+            "unchanged": 1,
+            "failed": 3,
+        }
+        await metrics.snapshot(db, ["hidrantes"])
+        assert (
+            REGISTRY.get_sample_value(
+                "urbanpulse_ingestion_last_result", {"dataset": "hidrantes", "result": "ok"}
+            )
+            == 1
+        )
+        assert (
+            REGISTRY.get_sample_value(
+                "urbanpulse_ingestion_last_duration_seconds", {"dataset": "hidrantes"}
+            )
+            >= 0
+        )
+        for metric in ("started", "checked", "published"):
+            assert (
+                REGISTRY.get_sample_value(
+                    f"urbanpulse_ingestion_{metric}_timestamp_seconds", {"dataset": "hidrantes"}
+                )
+                > 0
+            )
+        assert (
+            REGISTRY.get_sample_value(
+                "urbanpulse_ingestion_dataset_items", {"dataset": "hidrantes"}
+            )
+            == 2
+        )
+        assert (
+            REGISTRY.get_sample_value(
+                "urbanpulse_ingestion_retired_total", {"dataset": "hidrantes"}
+            )
+            >= 1
+        )
         assert (await client.get("urban-assets/1")).status_code == 404
         assert [x["id"] for x in (await client.get("urban-assets")).json()["data"]] == [2, 3]
         assert (await client.get("urban-assets/2")).json()["geom"] != before["data"][1]["geom"]

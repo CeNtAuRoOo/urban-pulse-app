@@ -49,7 +49,9 @@ async def claim(
         )
 
 
-async def publish(conn: AsyncConnection, run: int, dataset: str, kind: str, batch: Snapshot) -> int:
+async def publish(
+    conn: AsyncConnection, run: int, dataset: str, kind: str, batch: Snapshot
+) -> tuple[bool, int]:
     args = {
         "id": dataset,
         "run": run,
@@ -118,4 +120,4 @@ async def publish(conn: AsyncConnection, run: int, dataset: str, kind: str, batc
     """),
         {**args, "retired": retired},
     )
-    return retired
+    return changed, retired

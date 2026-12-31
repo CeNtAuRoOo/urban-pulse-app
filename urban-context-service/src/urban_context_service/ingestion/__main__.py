@@ -12,11 +12,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..config import IngestSettings
+from ..console import configure_logs
 from ..external import SourceError
+from ..telemetry import prepare_downloads, recording
+from . import metrics
 from .publish import claim, publish
 from .sources import SOURCES, fetch
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("urban_context_service.ingestion")
 
 
 async def execute(
@@ -30,9 +33,12 @@ async def execute(
     run = await claim(db, dataset, settings, manual=manual)
     if run is None:
         if manual:
-            log.warning("event=busy dataset=%s", dataset)
+            log.warning("Conjunto ocupado", extra={"event": "busy", "dataset": dataset})
         return not manual
     start = time.monotonic()
+    fields = {"dataset": dataset, "runId": run}
+    outcome = "failed"
+    log.debug("Turno de ingesta obtenido", extra={**fields, "event": "INGEST_START"})
     try:
         if settings.fixtures:
             from .synthetic import sample
@@ -44,7 +50,8 @@ async def execute(
             batch = await fetch(client, source)
             kind = source.kind
         async with db.begin() as conn:
-            retired = await publish(conn, run, dataset, kind, batch)
+            changed, retired = await publish(conn, run, dataset, kind, batch)
+        outcome = "published" if changed else "unchanged"
     except (TimeoutError, SourceError, SQLAlchemyError) as exc:
         code = exc.code if isinstance(exc, SourceError) else type(exc).__name__
         async with db.begin() as conn:
@@ -56,27 +63,40 @@ async def execute(
                 {"id": run, "code": code},
             )
         log.error(
-            "event=failed dataset=%s run=%s reason=%s seconds=%.2f",
-            dataset,
-            run,
-            code,
-            time.monotonic() - start,
+            "No se pudo completar la ingesta",
+            extra={
+                **fields,
+                "event": "failed",
+                "reason": code,
+                "durationMs": (time.monotonic() - start) * 1000,
+            },
         )
         return False
+    finally:
+        # Cuenta el turno concedido incluso si la base no permite cerrar su fila de ejecución.
+        elapsed = time.monotonic() - start
+        with recording():
+            metrics.runs.labels(dataset, outcome).observe(elapsed)
+    with recording():
+        metrics.processed.labels(dataset).inc(len(batch.items))
+        metrics.retired.labels(dataset).inc(retired)
     log.info(
-        "event=published dataset=%s run=%s count=%d retired=%d seconds=%.2f",
-        dataset,
-        run,
-        len(batch.items),
-        retired,
-        time.monotonic() - start,
+        "Versión publicada" if changed else "Versión sin cambios",
+        extra={
+            **fields,
+            "event": outcome,
+            "count": len(batch.items),
+            "retired": retired,
+            "durationMs": elapsed * 1000,
+        },
     )
     return True
 
 
 async def main(manual: bool) -> int:
+    configure_logs("context-ingest")
     settings = IngestSettings()
-    settings.configure_logs()
+    logging.getLogger("urban_context_service").setLevel(settings.log_level)
     selected = [name.strip() for name in settings.sources.split(",") if name.strip()]
     allowed = {"demo"} if settings.fixtures else SOURCES.keys()
     if (
@@ -84,19 +104,26 @@ async def main(manual: bool) -> int:
         or len(set(selected)) != len(selected)
         or (manual and not selected)
     ):
-        log.error("event=invalid_sources")
+        log.error("Selección de orígenes no válida", extra={"event": "invalid_sources"})
         return 2
     if not selected:
-        log.info("event=ingest_disabled")
+        log.info("Sin conjuntos seleccionados", extra={"event": "ingest_disabled"})
+    if not settings.fixtures and selected:
+        prepare_downloads("catalog")
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     db = settings.engine()
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(15, connect=4), trust_env=False
-        ) as client:
+        async with (
+            metrics.exporter(manual=manual) as server,
+            httpx.AsyncClient(timeout=httpx.Timeout(15, connect=4), trust_env=False) as client,
+        ):
+            log.info(
+                "Ingesta iniciada",
+                extra={"event": "SERVICE_READY", "operation": "once" if manual else "schedule"},
+            )
             while not stop.is_set():
                 ok = True
                 for dataset in selected:
@@ -106,16 +133,26 @@ async def main(manual: bool) -> int:
                         if not await execute(db, client, settings, dataset, manual=manual):
                             ok = False
                     except SQLAlchemyError as exc:
-                        log.error("event=ingest_db_failure type=%s", type(exc).__name__)
+                        log.error(
+                            "Error de persistencia de ingesta",
+                            extra={
+                                "event": "ingest_db_failure",
+                                "dataset": dataset,
+                                "exceptionType": type(exc).__name__,
+                            },
+                        )
                         ok = False
                 if manual:
                     return 0 if ok else 1
+                if server:
+                    await metrics.snapshot(db, selected)
                 try:
                     await asyncio.wait_for(stop.wait(), min(30, settings.retry_seconds))
                 except TimeoutError:
                     pass
         return 0
     finally:
+        log.info("Cierre de la ingesta", extra={"event": "SERVICE_STOPPING"})
         await db.dispose()
 
 

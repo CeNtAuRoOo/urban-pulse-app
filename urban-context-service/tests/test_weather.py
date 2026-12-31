@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from prometheus_client import REGISTRY
 from sqlalchemy import text
 
 from urban_context_service.aemet import fetch, parse
@@ -186,11 +187,22 @@ async def test_single_refresh_and_cache(live):
         rows.append({"bad": True})
         fallback = (await client.get(URI)).json()
         assert fallback["fallback"] and len(fallback["data"]) == 2
+        assert (
+            REGISTRY.get_sample_value("urbanpulse_weather_reads_total", {"outcome": "fallback"})
+            >= 1
+        )
         assert (await client.get(URI)).json()["fallback"] and len(calls) == 8
 
 
 @pytest.mark.postgis
 async def test_breaker_and_recovery(live):
+    def count(outcome):
+        return (
+            REGISTRY.get_sample_value("urbanpulse_weather_decisions_total", {"outcome": outcome})
+            or 0
+        )
+
+    before = {k: count(k) for k in ("provider_failure", "circuit_open", "recovered", "fresh")}
     client, app = live
     calls = []
 
@@ -216,6 +228,19 @@ async def test_breaker_and_recovery(live):
             result = (await client.get(URI)).json()
             assert result["data"] == [] and not result["fallback"] and result["syncedAt"]
         assert len(calls) == 5
+        assert {k: count(k) - n for k, n in before.items()} == {
+            "provider_failure": 3,
+            "circuit_open": 1,
+            "recovered": 1,
+            "fresh": 1,
+        }
+        assert (
+            REGISTRY.get_sample_value(
+                "urbanpulse_operation_seconds_count",
+                {"operation": "aemet_fetch", "outcome": "failure"},
+            )
+            >= 3
+        )
         async with app.db.connect() as conn:
             assert await conn.scalar(text("SELECT failures FROM urban_context.stations")) == 0
 
@@ -256,3 +281,29 @@ async def test_disabled_provider_reads_history_without_external_requests(live):
         assert (await client.get(URI)).status_code == 503
         assert (await client.get(URI + "&from=2026-01-03T11:00:00Z")).json()["data"] == []
         assert (await client.get("weather/observations")).json()["data"] == []
+
+
+@pytest.mark.postgis
+async def test_failed_download_after_lease_change_does_not_claim_a_cooldown(live, caplog):
+    client, app = live
+    name = "urbanpulse_weather_decisions_total"
+    before = REGISTRY.get_sample_value(name, {"outcome": "lease_lost"})
+    failures = REGISTRY.get_sample_value(name, {"outcome": "provider_failure"})
+
+    async def lost_lease(_):
+        async with app.db.begin() as conn:
+            await conn.execute(
+                text("UPDATE urban_context.stations SET lease=gen_random_uuid() WHERE id=:id"),
+                {"id": STATION},
+            )
+        return httpx.Response(401, content=b"PRIVATE_PROVIDER")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lost_lease)) as mock:
+        app.provider = mock
+        assert (await client.get(URI)).status_code == 503
+    assert REGISTRY.get_sample_value(name, {"outcome": "lease_lost"}) == before + 1
+    assert REGISTRY.get_sample_value(name, {"outcome": "provider_failure"}) == failures
+    logged = [r for r in caplog.records if getattr(r, "event", None) == "weather_failure"]
+    assert len(logged) == 1
+    assert logged[0].outcome == "lease_lost" and logged[0].pauseSeconds is None
+    assert "PRIVATE_PROVIDER" not in caplog.text
