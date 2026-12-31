@@ -9,7 +9,7 @@ Invoke-UrbanPulse {
     if ($Context) {
         # Comparte la generación con la aplicación. La CI coteja el JSON versionado también en pytest.
         $path = 'docs/api/urban-context-service/openapi.json'
-        $lines = & uv run --directory urban-context-service --locked python -m urban_context_service.main
+        $lines = & uv run --directory urban-context-service --locked python -X utf8 -m urban_context_service.main
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar el contrato de contexto.' }
         $json = ($lines -join "`n") + "`n"
         if ($Validate) {

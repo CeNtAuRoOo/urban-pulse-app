@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+storage:
+  tsdb:
+    retention:
+      time: 7d
+      size: 512MB
+scrape_configs:
+  - job_name: urbanpulse
+    authorization:
+      type: Scrape
+      credentials_file: /tmp/scrape
+    follow_redirects: false
+    file_sd_configs:
+      - files: [/etc/prometheus/targets.json]

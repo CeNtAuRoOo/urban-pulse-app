@@ -1,0 +1,3 @@
+[
+  {"targets": ["audit-service-fixture:8081"], "labels": {"service": "audit-service", "__metrics_path__": "/actuator/prometheus"}}
+]

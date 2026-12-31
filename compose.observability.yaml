@@ -1,0 +1,76 @@
+# Solo para desarrollo y ensayos locales. Los emisores no dependen de estos contenedores.
+x-scrape: &scrape
+  URBANPULSE_METRICS_TOKEN: ${URBANPULSE_METRICS_TOKEN:-}
+
+services:
+  backend: &observed-backend
+    environment:
+      <<: *scrape
+      OUTBOX_METRICS_DELAY_MS: '5000'
+  backend-dev: *observed-backend
+  audit-service: &observed
+    environment: *scrape
+  audit-service-dev: *observed
+  audit-service-fixture: *observed
+  audit-service-lab: *observed
+  urban-context-service: *observed
+  context-ingest: *observed
+
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    ports: ['127.0.0.1:${PROMETHEUS_PORT:-9090}:9090']
+    volumes:
+      - prometheus-data:/prometheus
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/${URBANPULSE_TARGETS:-stack}.json:/etc/prometheus/targets.json:ro
+    environment:
+      <<: *scrape
+      REMOTE_WRITE: ${URBANPULSE_REMOTE_WRITE:-off}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        test -n "$$URBANPULSE_METRICS_TOKEN"
+        printf '%s' "$$URBANPULSE_METRICS_TOKEN" > /tmp/scrape
+        unset URBANPULSE_METRICS_TOKEN
+        set -- /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+        if [ "$$REMOTE_WRITE" = lab ]; then set -- "$$@" --web.enable-remote-write-receiver; fi
+        exec "$$@"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9090/-/ready]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+      start_period: 15s
+    stop_grace_period: 30s
+
+  grafana:
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    ports: ['127.0.0.1:${GRAFANA_PORT:-3000}:3000']
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/grafana/provisioning/dashboards/${URBANPULSE_PANELS:-urbanpulse}.yaml:/etc/grafana/provisioning/dashboards/urbanpulse.yaml:ro
+      - ./observability/grafana/dashboards:/etc/urbanpulse:ro
+    environment:
+      URBANPULSE_TARGETS: ${URBANPULSE_TARGETS:-stack}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-urbanpulse}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-solo-local}
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3000/api/health]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+      start_period: 15s
+
+volumes:
+  prometheus-data:
+  grafana-data:

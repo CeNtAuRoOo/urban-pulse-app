@@ -1,0 +1,507 @@
+{
+  "uid": "up-k6",
+  "title": "k6 · Carga del cliente",
+  "description": "Datos del generador en esta sesión. Usa los informes para los recuentos exactos y los percentiles con suficiente muestra.",
+  "tags": [
+    "UrbanPulse"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "time": {
+    "from": "now-10m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "10s",
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "UrbanPulse",
+      "tags": [
+        "UrbanPulse"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "run",
+        "label": "Ensayo",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "urbanpulse"
+        },
+        "definition": "label_values(k6_http_reqs_total{traffic=\"nominal\"}, run)",
+        "query": {
+          "query": "label_values(k6_http_reqs_total{traffic=\"nominal\"}, run)",
+          "refId": "variable"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "type": "query",
+        "name": "operation",
+        "label": "Operación",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "urbanpulse"
+        },
+        "definition": "label_values(k6_http_reqs_total{traffic=\"nominal\",run=~\"$run\"}, operation)",
+        "query": {
+          "query": "label_values(k6_http_reqs_total{traffic=\"nominal\",run=~\"$run\"}, operation)",
+          "refId": "variable"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Peticiones nominales por segundo",
+      "description": "Tasa estimada por ensayo para las operaciones seleccionadas. Los ensayos de una sola muestra aparecen en el acumulado.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (run) (rate(k6_http_reqs_total{run=~\"$run\",traffic=\"nominal\",operation=~\"$operation\"}[$__rate_interval]))",
+          "legendFormat": "k6 {{run}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 1
+    },
+    {
+      "type": "timeseries",
+      "title": "Usuarios virtuales",
+      "description": "Última muestra del generador en cada intervalo de la gráfica. No aplica el filtro de operación. Un ensayo breve puede terminar antes de la primera muestra.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "last_over_time(k6_vus{run=~\"$run\"}[$__interval])",
+          "legendFormat": "k6 {{run}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 2
+    },
+    {
+      "type": "timeseries",
+      "title": "Mayor p50 por ensayo",
+      "description": "Duración HTTP del cliente. Se muestra el mayor p50 acumulado entre las series elegidas en cada ensayo. Filtra por operación. Con pocas muestras, usa el recuento y el informe local.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 8,
+        "h": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (run) (k6_http_req_duration_p50{run=~\"$run\",traffic=\"nominal\",operation=~\"$operation\"})",
+          "legendFormat": "k6 {{run}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 3
+    },
+    {
+      "type": "timeseries",
+      "title": "Mayor p95 por ensayo",
+      "description": "Duración HTTP del cliente. Se muestra el mayor p95 acumulado entre las series elegidas en cada ensayo. Filtra por operación. Con pocas muestras, usa el recuento y el informe local.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 8,
+        "h": 12,
+        "x": 8,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (run) (k6_http_req_duration_p95{run=~\"$run\",traffic=\"nominal\",operation=~\"$operation\"})",
+          "legendFormat": "k6 {{run}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Mayor p99 por ensayo",
+      "description": "Duración HTTP del cliente. Se muestra el mayor p99 acumulado entre las series elegidas en cada ensayo. Filtra por operación. Con pocas muestras, usa el recuento y el informe local.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 8,
+        "h": 12,
+        "x": 16,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (run) (k6_http_req_duration_p99{run=~\"$run\",traffic=\"nominal\",operation=~\"$operation\"})",
+          "legendFormat": "k6 {{run}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 5
+    },
+    {
+      "type": "timeseries",
+      "title": "Fallos HTTP · peor serie",
+      "description": "Mayor fracción acumulada de respuestas inesperadas por ensayo. Se respetan los códigos negativos esperados.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (run) (k6_http_req_failed_rate{run=~\"$run\",traffic=\"nominal\",operation=~\"$operation\"})",
+          "legendFormat": "k6 {{run}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 6
+    },
+    {
+      "type": "timeseries",
+      "title": "Checks · menor fracción de acierto",
+      "description": "Peor check desde el inicio por ensayo, incluidos los checks conjuntos de auditoría. Sin filtro de operación.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min by (run) (k6_checks_rate{run=~\"$run\",traffic=\"nominal\"})",
+          "legendFormat": "k6 {{run}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Peticiones acumuladas",
+      "description": "Total por ensayo de las operaciones seleccionadas. No incluye preparación.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "urbanpulse"
+      },
+      "gridPos": {
+        "w": 24,
+        "h": 8,
+        "x": 0,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-categorical-next",
+            "assignment": "seriesName"
+          },
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (run) (k6_http_reqs_total{run=~\"$run\",traffic=\"nominal\",operation=~\"$operation\"})",
+          "legendFormat": "k6 {{run}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "id": 8
+    }
+  ]
+}

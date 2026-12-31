@@ -61,6 +61,7 @@ x-mailpit: &mailpit
     MP_MAX_MESSAGES: ${MP_MAX_MESSAGES:?required}
 
 x-audit-env: &audit-env
+  AUDIT_LOG_LEVEL: ${URBANPULSE_LOG_LEVEL:-${AUDIT_LOG_LEVEL:-INFO}}
   AUDIT_DB_URL: ${AUDIT_DB_URL:?required}
   AUDIT_DB_USER: ${AUDIT_DB_USER:?required}
   AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:?required}
@@ -109,7 +110,7 @@ x-context-db: &context-db
   CONTEXT_DB_HOST: context-db
   CONTEXT_DB_NAME: urban_context
   CONTEXT_DB_SSLMODE: disable
-  CONTEXT_LOG_LEVEL: ${CONTEXT_LOG_LEVEL:-INFO}
+  CONTEXT_LOG_LEVEL: ${URBANPULSE_LOG_LEVEL:-${CONTEXT_LOG_LEVEL:-INFO}}
 
 services:
   # Volumen propio, fuera de la renovación del seed de dominio.
@@ -181,6 +182,7 @@ services:
       context-migrate: {condition: service_completed_successfully}
     environment:
       <<: *context-db
+      CONTEXT_LOG_LEVEL: ${URBANPULSE_LOG_LEVEL:-${INGEST_LOG_LEVEL:-${CONTEXT_LOG_LEVEL:-INFO}}}
       CONTEXT_DB_USER: context_ingest
       CONTEXT_DB_PASSWORD: ${CONTEXT_INGEST_PASSWORD:-}
       CONTEXT_SOURCES: ${CONTEXT_SOURCES:-}
@@ -247,6 +249,8 @@ services:
     env_file: ./backend/.env.development
     environment:
       CONTEXT_SERVICE_KEY: ${CONTEXT_SERVICE_KEY:-}
+      BACKEND_LOG_LEVEL: ${URBANPULSE_LOG_LEVEL:-${BACKEND_LOG_LEVEL:-INFO}}
+      URBANPULSE_METRICS_TOKEN: ''
     ports: ['127.0.0.1:8080:8080']
     volumes:
       - ./backend/src:/app/src
@@ -258,6 +262,7 @@ services:
 
   audit-service-dev:
     <<: *audit-dev
+    networks: {default: {aliases: [audit-service]}}
     profiles: [dev, backend]
     depends_on:
       audit-postgres-dev: {condition: service_healthy}
@@ -345,6 +350,8 @@ services:
     env_file: ./scripts/env/backend.integration.env
     environment:
       CONTEXT_SERVICE_KEY: ${CONTEXT_SERVICE_KEY:-}
+      BACKEND_LOG_LEVEL: ${URBANPULSE_LOG_LEVEL:-${BACKEND_LOG_LEVEL:-INFO}}
+      URBANPULSE_METRICS_TOKEN: ''
 
   db-seed:
     <<: *seed
@@ -363,7 +370,7 @@ services:
     ports: ['127.0.0.1:8888:8888']
     volumes: *web-volumes
 
-  # Solo los dos puertos HTTP salen del laboratorio.
+  # Los dos puertos de API y, con el fichero opcional, los dos visores salen solo a loopback.
   mailpit-lab:
     <<: *mailpit
     profiles: [lab]
