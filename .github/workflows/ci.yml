@@ -108,6 +108,9 @@ jobs:
           ./scripts/run.ps1 -Mode dev -Action config
           ./scripts/run.ps1 -Mode backend -Action config
           ./scripts/run.ps1 -Mode integration -Action config -Seed -Web
+          foreach ($mode in 'dev', 'backend', 'integration', 'audit') {
+            ./scripts/run.ps1 -Mode $mode -Action config -Observability -LogLevel DEBUG
+          }
 
   k6:
     runs-on: ubuntu-24.04
