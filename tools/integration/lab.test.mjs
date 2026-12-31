@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { checkTargets } from "./monitoring.mjs";
 import { checkContainers, checkImageOwner, checkSeed, requireLocal, childEnvironment } from "./lab.mjs";
 
 const project = "up-audit-check-1234567890abcdef";
@@ -49,6 +51,26 @@ test("el ensayo solo admite sockets locales, proyecto exclusivo y carga completa
     assert.throws(() => checkSeed(invalid));
   }
   assert.ok(!Object.keys(childEnvironment()).some(key => /^(AWS|BACKEND|RABBITMQ|K6|JWT|SPRING|AUDIT)_/.test(key)));
+});
+
+test("ni k6 ni Compose heredan destinos remotos, credenciales o perfiles de monitorización", () => {
+  const keys = ["K6_OUT", "K6_PROMETHEUS_RW_SERVER_URL", "K6_PROMETHEUS_RW_BEARER_TOKEN", "K6_TAGS",
+    "K6_CLOUD_TOKEN", "GRAFANA_USER", "GRAFANA_PASSWORD", "PROMETHEUS_PORT", "GRAFANA_PORT",
+    "URBANPULSE_METRICS_TOKEN", "URBANPULSE_LOG_LEVEL", "URBANPULSE_TARGETS", "URBANPULSE_PANELS",
+    "URBANPULSE_REMOTE_WRITE", "COMPOSE_PROFILES", "COMPOSE_FILE", "HTTP_PROXY", "HTTPS_PROXY"];
+  const previous = { ...process.env };
+  try {
+    for (const key of keys) process.env[key] = "external-test-value";
+    const env = childEnvironment();
+    for (const key of keys) assert.ok(!(key in env), key);
+    assert.equal(env.NO_PROXY, "127.0.0.1,localhost");
+    assert.equal(env.COMPOSE_DISABLE_ENV_FILE, "1");
+  } finally {
+    for (const key of keys) {
+      if (key in previous) process.env[key] = previous[key];
+      else delete process.env[key];
+    }
+  }
 });
 
 for (const [label, change] of Object.entries({
@@ -102,3 +124,68 @@ for (const [label, owner, currentId, builtId] of [
     assert.throws(() => checkImageOwner(image, project, owner, currentId, builtId));
   });
 }
+
+test("la sesión exige sus dos targets exactos, con el puerto interno de auditoría", () => {
+  const targets = ["backend", "audit-service"].map(service => {
+    const instance = service === "backend" ? "backend:8080" : "audit-service-lab:8181";
+    return { labels: { job: "urbanpulse", service, instance }, health: "up",
+      scrapeUrl: "http://" + instance + "/actuator/prometheus" };
+  });
+  assert.equal(checkTargets(targets), true);
+  assert.equal(checkTargets([]), false);
+  assert.throws(() => checkTargets([...targets, targets[0]]));
+  targets[1].health = "down";
+  assert.equal(checkTargets(targets), false);
+  targets[1].scrapeUrl = "http://audit-service:8081/actuator/prometheus";
+  assert.throws(() => checkTargets(targets));
+});
+
+test("el laboratorio monitorizado exige puertos, credencial, imágenes y volúmenes propios", () => {
+  const monitored = { ...lab, observability: true, scrapeToken: "a".repeat(64), prometheusPort: 49154, grafanaPort: 49155,
+    monitorImages: { prometheus: "image-p", grafana: "image-g" } };
+  const make = () => {
+    const containers = fixture();
+    const key = "URBANPULSE_METRICS_TOKEN=" + "a".repeat(64);
+    for (const service of ["backend", "audit-service"]) containers[service].Config.Env.push(key);
+    for (const service of ["prometheus", "grafana"]) {
+      const collector = service === "prometheus";
+      const container = containers[service] = structuredClone(containers.backend);
+      container.Image = monitored.monitorImages[service];
+      container.HostConfig = { Privileged: false };
+      container.Config.Env = collector ? [key, "REMOTE_WRITE=lab"]
+        : ["URBANPULSE_TARGETS=lab", "GF_AUTH_ANONYMOUS_ENABLED=false"];
+      container.Config.Labels["com.docker.compose.service"] = service;
+      container.NetworkSettings.Ports = { [collector ? "9090/tcp" : "3000/tcp"]:
+        [{ HostIp: "127.0.0.1", HostPort: String(monitored[service + "Port"]) }] };
+      const paths = collector ? ["/etc/prometheus/prometheus.yml", "/etc/prometheus/targets.json"]
+        : ["/etc/grafana/provisioning/datasources", "/etc/grafana/provisioning/dashboards/urbanpulse.yaml",
+          "/etc/urbanpulse"];
+      container.Mounts = [{ Type: "volume", Name: project + "_" + service + "-data",
+        Destination: collector ? "/prometheus" : "/var/lib/grafana", RW: true },
+      ...paths.map(Destination => ({ Destination, Type: "bind", RW: false, Source: resolve("observability",
+        Destination.replace("/etc/prometheus/targets.json", "prometheus/lab.json")
+          .replace("/etc/urbanpulse", "grafana/dashboards").replace("/etc/", "")) }))];
+    }
+    return containers;
+  };
+  assert.doesNotThrow(() => checkContainers(monitored, Object.values(make()), true));
+  assert.throws(() => checkContainers(lab, Object.values(make()), true));
+  for (const mutate of [
+    c => c.prometheus.Image = "foreign",
+    c => c.prometheus.Mounts[1].Source = resolve("other"),
+    c => ["backend", "audit-service", "prometheus"].forEach(name => {
+      c[name].Config.Env.push("URBANPULSE_METRICS_TOKEN=" + "b".repeat(64));
+    }),
+    c => c.prometheus.Mounts[0].Name = "other",
+    c => c.grafana.Mounts[1].RW = true,
+    c => c.grafana.HostConfig.Privileged = true,
+    c => c.prometheus.NetworkSettings.Ports["9090/tcp"][0].HostIp = "0.0.0.0",
+    c => c.prometheus.Config.Env.push("REMOTE_WRITE=off"),
+    c => c.backend.Config.Env.push("URBANPULSE_METRICS_TOKEN="),
+    c => c.grafana.Config.Env.push("GF_AUTH_ANONYMOUS_ENABLED=true"),
+  ]) {
+    const state = make();
+    mutate(state);
+    assert.throws(() => checkContainers(monitored, Object.values(state), true));
+  }
+});

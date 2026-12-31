@@ -17,7 +17,7 @@ const backend = baseUrl + "/api/v1";
 const audit = auditBaseUrl + "/api/v1";
 
 function verify(label, valid) {
-  if (!check(valid, { [label]: value => !!value })) fail(label);
+  if (!check(valid, { [label]: value => !!value }, { traffic: "nominal" })) fail(label);
 }
 
 function read(url, token, name, status = 200, body = null) {
