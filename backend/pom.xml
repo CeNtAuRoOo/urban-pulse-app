@@ -47,6 +47,11 @@
     </dependencyManagement>
 
     <dependencies>
+        <!-- Versión gestionada por Spring Boot. Solo agregados operativos globales. -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
         <!-- API REST, validación y control de acceso. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
