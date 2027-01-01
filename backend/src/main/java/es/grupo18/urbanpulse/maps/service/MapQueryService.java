@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import es.grupo18.urbanpulse.incidents.service.IncidentVisibility;
 import es.grupo18.urbanpulse.maps.dto.MapFeatureDTO;
 import es.grupo18.urbanpulse.maps.dto.MapIncidentsDTO;
 import es.grupo18.urbanpulse.maps.repository.MapIncidentRepository;
@@ -22,7 +23,7 @@ import es.grupo18.urbanpulse.shared.observability.OperationMetrics;
 public class MapQueryService {
 
     private final OperationMetrics metrics;
-    private final MapVisibilityPolicy visibility;
+    private final IncidentVisibility visibility;
     private final MapIncidentRepository incidents;
     private final MapTitlePolicy titles;
 
@@ -38,7 +39,8 @@ public class MapQueryService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
     public MapIncidentsDTO find(UUID actor, long tokenVersion, MapQuery query) {
         try {
-            var access = visibility.authorize(actor, tokenVersion);
+            var access = query.operational() ? visibility.operational(actor, tokenVersion)
+                    : visibility.authorize(actor, tokenVersion);
             var rows = metrics.measure("map_query", () -> incidents.find(query, access));
             if (rows.size() > MapIncidentRepository.MAX_FEATURES) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "MAP_RESULT_LIMIT",

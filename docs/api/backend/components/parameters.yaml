@@ -188,3 +188,26 @@ DocumentId:
   schema:
     type: string
     minLength: 1
+
+OperationalStatus:
+  name: status
+  in: query
+  description: Estado actual del expediente.
+  schema:
+    $ref: ./schemas/incidencias.yaml#/IncidentStatus
+OperationalCategory:
+  name: categoryId
+  in: query
+  description: Categoría actual, incluidas las inactivas. UUID inexistente devuelve conjunto vacío.
+  schema: {type: string, format: uuid}
+OperationalPriority:
+  name: priority
+  in: query
+  description: Prioridad exacta del expediente.
+  schema:
+    $ref: ./schemas/incidencias.yaml#/IncidentPriority
+OperationalDepartment:
+  name: departmentId
+  in: query
+  description: Departamento responsable. Solo restringe los permisos vigentes.
+  schema: {type: string, format: uuid}

@@ -1,4 +1,4 @@
-package es.grupo18.urbanpulse.maps.service;
+package es.grupo18.urbanpulse.incidents.service;
 
 import java.util.List;
 import java.util.UUID;
@@ -15,9 +15,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-class MapVisibilityPolicyTest {
+class IncidentVisibilityTest {
     private final UserRepository users = mock(UserRepository.class);
-    private final MapVisibilityPolicy policy = new MapVisibilityPolicy(users);
+    private final IncidentVisibility policy = new IncidentVisibility(users);
     private final UUID id = UUID.randomUUID();
 
     @Test

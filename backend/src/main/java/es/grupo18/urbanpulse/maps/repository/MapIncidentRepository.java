@@ -13,8 +13,9 @@ import org.springframework.stereotype.Repository;
 
 import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
+import es.grupo18.urbanpulse.incidents.repository.OperationalSelection;
+import es.grupo18.urbanpulse.incidents.service.IncidentVisibility.Access;
 import es.grupo18.urbanpulse.maps.service.MapQuery;
-import es.grupo18.urbanpulse.maps.service.MapVisibilityPolicy.Access;
 
 /**
  * PostgreSQL autoriza la posición antes del filtro espacial y del agrupamiento. La titularidad de un reporte validado
@@ -29,11 +30,8 @@ public class MapIncidentRepository {
     private static final String EXACT_SCOPE = """
             (exists (select 1 from reports own where own.incident_id = i.id
                       and own.reporter_user_id = :actor and own.status = 'VALIDATED')
-             or i.id in (select incident_id from active_work_technicians where user_id=:actor)
-             or exists (select 1 from department_memberships m join departments d on d.id = m.department_id
-                        where m.department_id = i.assigned_department_id and d.active and m.left_at is null
-                          and m.user_id = :actor and m.role_code = 'DEPARTMENT_COORDINATOR'))
-            """;
+             or %s)
+            """.formatted(OperationalSelection.LOCAL);
 
     /** Máximo de elementos gráficos por respuesta, sin contar el centinela. */
     public static final int MAX_FEATURES = 1000;
@@ -78,19 +76,12 @@ public class MapIncidentRepository {
                 .addValue("minLat", query.minLat()).addValue("minLon", query.minLon())
                 .addValue("maxLat", query.maxLat()).addValue("maxLon", query.maxLon())
                 .addValue("cell", query.cellMeters()).addValue("zoom", query.zoom());
-        String filters = "";
-        if (query.status() != null) {
-            filters += " AND i.status = :status";
-            args.addValue("status", query.status().name());
-        }
-        if (query.categoryId() != null) {
-            filters += " AND i.category_id = :category";
-            args.addValue("category", query.categoryId());
-        }
-        String exactScope = access.global() ? "true" : EXACT_SCOPE;
+        String filters = OperationalSelection.filters(query.filters(), args);
+        boolean includePublic = !access.global() && !query.operational();
+        String exactScope = access.global() ? "true" : query.operational() ? OperationalSelection.LOCAL : EXACT_SCOPE;
         String exact = exactMarkers(exactScope, filters);
-        String publicCtes = access.global() ? "" : publicCells(filters);
-        String visible = access.global() ? exact : exact + """
+        String publicCtes = includePublic ? publicCells(filters) : "";
+        String visible = !includePublic ? exact : exact + """
                  UNION ALL
                 SELECT c.id, c.category_id, c.status, c.priority, c.created_at, false AS exact,
                     NULL::float8 AS latitude, NULL::float8 AS longitude, cells.p
@@ -111,10 +102,7 @@ public class MapIncidentRepository {
                 )
                 SELECT g.bucket, g.incident_count, v.id, v.category_id, c.name AS category_name,
                     v.status, v.priority, v.created_at, v.exact,
-                    (:global or v.id in (select incident_id from active_work_technicians where user_id=:actor)
-                       or exists(select from incidents i join department_memberships m on m.department_id=i.assigned_department_id
-                          join departments d on d.id=m.department_id where i.id=v.id and d.active and m.left_at is null
-                          and m.user_id=:actor and m.role_code='DEPARTMENT_COORDINATOR')) as can_read,
+                    (:global or exists(select from incidents i where i.id=v.id and %s)) as can_read,
                     CASE WHEN v.exact THEN v.latitude ELSE map_lat_v1(v.p) END AS latitude,
                     CASE WHEN v.exact THEN v.longitude ELSE map_lon_v1(v.p) END AS longitude
                 FROM groups g JOIN visible v ON v.id = g.representative
@@ -122,7 +110,7 @@ public class MapIncidentRepository {
                 ORDER BY g.bucket COLLATE "C"
                 LIMIT 1001
                 """
-                .formatted(publicCtes, visible);
+                .formatted(publicCtes, visible, OperationalSelection.LOCAL);
         return new Selection(sql, args);
     }
 
