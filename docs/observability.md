@@ -45,7 +45,7 @@ El arranque habitual no necesita visores. Para cambiar el nivel de un conjunto i
 | Entorno | Objetivos y vistas | Persistencia |
 | --- | --- | --- |
 | `dev` y `backend` | Los cuatro procesos mediante los alias de desarrollo. `backend` omite Expo | **Cada arranque renueva los datos del dominio, auditoría y RabbitMQ**, incluso al cambiar el nivel. Conserva contexto, Prometheus y Grafana |
-| `integration` | Dominio, auditoría, contexto y programador. Cinco vistas | Volúmenes propios de `urban-pulse-integration-context` o del proyecto elegido |
+| `integration` | Dominio, auditoría, contexto y programador. Seis vistas, incluida la de [caché del panel](#caché-del-panel-municipal) | Volúmenes propios de `urban-pulse-integration-context` o del proyecto elegido |
 | `audit` | Solo `audit-service-fixture:8081`. Servicios, Java y Auditoría. El doble de identidad queda fuera de las series | Proyecto `urban-pulse-audit` |
 | `test.ps1 -Target independent` | Prueba automatizada con doble, sin visores | Laboratorio efímero |
 | `k6.ps1 -Observability` | Solo `backend:8080` y `audit-service-lab:8181`. Sustituye la vista de Contexto por k6 | Puertos, red y volúmenes desechables por sesión. Conserva informes locales |
@@ -157,6 +157,7 @@ La plantilla y el estado HTTP distinguen registro, autenticación, verificación
 
 | Proceso | Operaciones | Alcance |
 | --- | --- | --- |
+| Dominio | `dashboard_query` | Cálculo completo de las estadísticas en PostgreSQL. Incluye la proyección a DTO. No se ejecuta en un acierto |
 | Dominio | `map_query`, `duplicate_candidates` | Consultas de mapa y candidatos espaciales. La decisión municipal y la respuesta final se ven en HTTP |
 | Dominio | `image_sanitize`, `storage_upload`, `storage_download`, `storage_compensation` | Recodificación y llamadas de almacenamiento en los flujos de fotografías. Un PUT o commit incierto exige [conciliación](design-docs/DD-008-almacenamiento-imagenes.md) |
 | Dominio | `smtp_send` | Envío mediante JavaMail. Las advertencias distinguen verificación e invitación. La confirmación del proveedor no acredita la lectura del correo |
@@ -279,3 +280,17 @@ k6_http_req_duration_p95{run=~"base-1|base-2",traffic="nominal",operation="histo
 ```
 
 La duración HTTP de k6 incluye el envío, la espera y la recepción del cliente. El recuento y los percentiles pueden conservar el último valor tras finalizar el ensayo durante la ventana de búsqueda de Prometheus. Comprueba los usuarios virtuales y la tasa para distinguir la actividad reciente. El servidor mide sus solicitudes, incluidas las de preparación dentro de la ventana, y contabiliza por separado las internas. No sumes ambos tráficos. Las [evidencias locales](testing.md#observabilidad-y-rendimiento) indican qué comparaciones son válidas.
+
+## Caché del panel municipal
+
+Con `-Observability`, abre [Panel municipal · Caché y consultas](http://127.0.0.1:3000/d/up-dashboard) en el entorno integrado o usa la dirección efímera que imprime [k6](../k6/README.md#caché-del-panel-municipal). En Grafana está en la carpeta **UrbanPulse**. Su [definición](../observability/grafana/dashboards/domain/dashboard.json) se provisiona con las vistas del dominio. Los visores son opcionales. Los mismos contadores se registran en Micrometer cuando el puerto de métricas está protegido y sin recolector.
+
+| Variable del backend | Valor inicial | Límites y efecto |
+| --- | --- | --- |
+| `DASHBOARD_CACHE_ENABLED` | `true` | `false` obliga a calcular cada consulta |
+| `DASHBOARD_CACHE_CAPACITY` | 128 | De 1 a 1.024 claves por proceso, incluidas las generaciones antiguas |
+| `DASHBOARD_CACHE_TTL_SECONDS` | 30 | De 1 a 120 segundos desde la carga. Los aciertos no prolongan la vida |
+
+Los límites se validan en el arranque. `urbanpulse_dashboard_cache_total{result}` cuenta `hit`, `miss` y `bypass` por lectura autorizada. Este último incluye caché desactivada y ámbitos no globales. `invalidation` cuenta los avances de generación tras confirmar una transacción con hechos municipales. `eviction` recoge retiradas automáticas por tamaño o caducidad. `urbanpulse_dashboard_cache_size` estima las entradas residentes, incluidas las obsoletas hasta su mantenimiento. Las series pueden no existir hasta el primer evento. Calcula la proporción de aciertos sobre `hit + miss`, sin contar omisiones, invalidaciones ni expulsiones.
+
+`urbanpulse_operation_seconds_count{operation="dashboard_query"}` contabiliza cargas por `outcome`, con valores `success` y `failure`. Varios fallos de búsqueda concurrentes sobre la misma clave pueden compartir un cálculo. El histograma de esta fase mide la carga y la serie HTTP de `/api/v1/analytics/statistics` incluye la autorización y serialización. El servidor evita etiquetar por cuenta, selección o coordenadas. Cada reinicio vacía la caché y reinicia sus contadores. Los resultados reproducibles se calculan sobre una ventana por proceso.

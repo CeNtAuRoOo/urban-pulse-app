@@ -59,5 +59,5 @@ test("Grafana usa la fuente local, consultas con filtros definidos e identificad
       }
     }
   }
-  assert.deepEqual(dashboards.sort(), ["up-audit", "up-context", "up-events", "up-java", "up-k6", "up-overview"]);
+  assert.deepEqual(dashboards.sort(), ["up-audit", "up-context", "up-dashboard", "up-events", "up-java", "up-k6", "up-overview"]);
 });

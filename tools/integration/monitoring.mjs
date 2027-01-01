@@ -118,5 +118,5 @@ export async function monitoringReady(lab, grafana) {
   const source = await api(grafanaPort, "/api/datasources/uid/urbanpulse", headers);
   assert.equal(source.url, "http://prometheus:9090");
   const panels = await api(grafanaPort, "/api/search?type=dash-db", headers);
-  return ["up-overview", "up-java", "up-audit", "up-events", "up-k6"].every(uid => panels.some(p => p.uid === uid));
+  return ["up-overview", "up-java", "up-audit", "up-events", "up-dashboard", "up-k6"].every(uid => panels.some(p => p.uid === uid));
 }
