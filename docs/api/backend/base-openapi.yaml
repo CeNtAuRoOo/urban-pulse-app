@@ -1,7 +1,10 @@
 openapi: 3.0.3
 info:
+  license:
+    name: MIT
+    url: https://github.com/CeNtAuRoOo/urban-pulse-app/blob/main/LICENSE
   title: UrbanPulse API REST
-  version: 0.10.0
+  version: 0.11.0
   description: |-
     Contrato de los tags Autenticación, Usuarios e Invitaciones implementados en el backend (registro, login,
     cambio de contraseña, verificación de correo, perfil, administración de usuarios y concesión de permisos por
@@ -13,7 +16,7 @@ info:
     Revisiones, solicitudes de información y evidencias se consultan por reporte. El historial de cada reporte se consulta en Audit Service.
     La confirmación de un duplicado cambia el expediente de un reporte. La derivación y la transferencia
     conservan un historial departamental de la incidencia. El mapa provincial
-    aplica precisión según el ámbito vigente.
+    aplica precisión según el ámbito vigente. El panel municipal comparte filtros de alta y permisos.
 
     Solo se admiten los parámetros declarados, una vez cada uno. Los valores predeterminados se
     aplican cuando se omite el parámetro. Los nombres desconocidos, repeticiones, valores en blanco
@@ -49,6 +52,8 @@ tags:
     description: Fotografías privadas asociadas a reportes.
   - name: Tramitación
     description: Revisión, respuestas, reasociación de reportes, prioridad y derivación de expedientes.
+  - name: Analítica
+    description: Carga operativa y evolución de las altas autorizadas.
   - name: Mapas
     description: Consulta provincial de Málaga con permisos vigentes, privacidad y agrupaciones por zoom.
 security:
@@ -126,6 +131,10 @@ paths:
     $ref: ./paths/tramitacion.yaml#/~1reports~1{reportId}~1reviews
   /incidents/{incidentId}/priority-decisions:
     $ref: ./paths/tramitacion.yaml#/~1incidents~1{incidentId}~1priority-decisions
+  /analytics/statistics:
+    $ref: ./paths/analitica.yaml#/~1analytics~1statistics
+  /analytics/incidents:
+    $ref: ./paths/analitica.yaml#/~1analytics~1incidents
   /map/incidents:
     $ref: ./paths/mapas.yaml#/~1map~1incidents
   /reports/{reportId}/reviews/{reviewId}:

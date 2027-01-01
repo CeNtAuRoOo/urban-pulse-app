@@ -71,7 +71,11 @@ public record IncidentDirectory(Filters filters, boolean departmental, Boolean u
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
                     "El intervalo de creación está invertido.");
         }
-        if (filters.sort() != null && !List.of("priority,asc", "priority,desc").contains(filters.sort())) {
+        validateSort(filters.sort());
+    }
+
+    static void validateSort(String sort) {
+        if (sort != null && !List.of("priority,asc", "priority,desc").contains(sort)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Orden no admitido.");
         }
     }

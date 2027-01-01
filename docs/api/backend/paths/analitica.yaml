@@ -1,43 +1,96 @@
 /analytics/statistics:
   get:
-    tags:
-    - Analítica
-    summary: 'Diseño futuro: Estadísticas territoriales'
-    description: Agregados por estado, categoría, distrito y tiempos de resolución.
+    tags: [Analítica]
+    summary: Consultar indicadores municipales
+    description: |
+      OPERATOR y ADMIN acceden al conjunto municipal. Las pertenencias vigentes de unidades
+      activas habilitan la unión de departamentos coordinados y asignaciones técnicas ejecutables
+      individuales o del equipo actual. Se excluyen absorbidas. Los filtros se combinan con AND.
+      from y to se omiten para todo el histórico o se indican juntos como fechas civiles de alta
+      inclusivas en Europe/Madrid (1 a 90 días). No se filtra por el área visible del mapa.
+      La caché local solo se utiliza en el ámbito global y conserva calculatedAt.
     operationId: getAnalyticsStatistics
-    x-implementation: future
-    x-roles:
-    - OPERATOR
-    - ADMIN
+    x-implementation: implemented
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
     parameters:
-    - $ref: "../components/parameters.yaml#/FromDate"
-    - $ref: "../components/parameters.yaml#/ToDate"
-    - name: districtId
-      in: query
-      required: false
-      schema:
-        type: string
-        format: uuid
-      description: Distrito opcional.
+    - $ref: ../components/parameters.yaml#/OperationalStatus
+    - $ref: ../components/parameters.yaml#/OperationalCategory
+    - $ref: ../components/parameters.yaml#/OperationalPriority
+    - $ref: ../components/parameters.yaml#/OperationalDepartment
+    - $ref: ../components/parameters.yaml#/FromDate
+    - $ref: ../components/parameters.yaml#/ToDate
     responses:
       "200":
-        description: Operación correcta.
+        description: Consultar indicadores municipales
+        headers:
+          Cache-Control:
+            $ref: ../components/headers.yaml#/PrivateCache
         content:
           application/json:
             schema:
-              $ref: "../components/schemas/analitica.yaml#/StatisticsDTO"
+              $ref: ../components/schemas/analitica.yaml#/StatisticsDTO
       "400":
-        $ref: "../components/responses.yaml#/BadRequest"
+        $ref: ../components/responses.yaml#/BadRequest
       "401":
-        $ref: "../components/responses.yaml#/Unauthorized"
+        $ref: ../components/responses.yaml#/Unauthorized
       "403":
-        $ref: "../components/responses.yaml#/Forbidden"
-      "404":
-        $ref: "../components/responses.yaml#/NotFound"
-      "409":
-        $ref: "../components/responses.yaml#/Conflict"
+        $ref: ../components/responses.yaml#/Forbidden
+      "406":
+        $ref: ../components/responses.yaml#/NotAcceptable
       "500":
-        $ref: "../components/responses.yaml#/InternalError"
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
+
+/analytics/incidents:
+  get:
+    tags: [Analítica]
+    summary: Listar el ámbito operativo del panel
+    description: |
+      OPERATOR y ADMIN acceden al conjunto municipal. Las pertenencias vigentes de unidades
+      activas habilitan la unión de departamentos coordinados y asignaciones técnicas ejecutables
+      individuales o del equipo actual. Se excluyen absorbidas. Los filtros se combinan con AND.
+      from y to se omiten para todo el histórico o se indican juntos como fechas civiles de alta
+      inclusivas en Europe/Madrid (1 a 90 días). No se filtra por el área visible del mapa.
+      Orden por alta e ID descendentes. La prioridad opcional se antepone con nulos al final.
+    operationId: getOperationalIncidents
+    x-implementation: implemented
+    x-roles: [OPERATOR, ADMIN, DEPARTMENT_COORDINATOR, TECHNICIAN]
+    parameters:
+    - $ref: ../components/parameters.yaml#/OperationalStatus
+    - $ref: ../components/parameters.yaml#/OperationalCategory
+    - $ref: ../components/parameters.yaml#/OperationalPriority
+    - $ref: ../components/parameters.yaml#/OperationalDepartment
+    - $ref: ../components/parameters.yaml#/FromDate
+    - $ref: ../components/parameters.yaml#/ToDate
+    - $ref: ../components/parameters.yaml#/Page
+    - $ref: ../components/parameters.yaml#/PageSize
+    - name: sort
+      in: query
+      description: Orden por prioridad de LOW a CRITICAL o inverso.
+      schema: {type: string, enum: ["priority,asc", "priority,desc"]}
+    responses:
+      "200":
+        description: Listar el ámbito operativo del panel
+        headers:
+          Cache-Control:
+            $ref: ../components/headers.yaml#/PrivateCache
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/incidencias.yaml#/IncidentPageDTO
+      "400":
+        $ref: ../components/responses.yaml#/BadRequest
+      "401":
+        $ref: ../components/responses.yaml#/Unauthorized
+      "403":
+        $ref: ../components/responses.yaml#/Forbidden
+      "406":
+        $ref: ../components/responses.yaml#/NotAcceptable
+      "500":
+        $ref: ../components/responses.yaml#/InternalError
+      "503":
+        $ref: ../components/responses.yaml#/ServiceUnavailable
 
 /zones/{zoneId}/analysis:
   get:

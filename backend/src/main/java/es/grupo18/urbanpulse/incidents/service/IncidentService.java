@@ -26,6 +26,7 @@ import es.grupo18.urbanpulse.incidents.model.Incident;
 import es.grupo18.urbanpulse.incidents.model.IncidentPriority;
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
 import es.grupo18.urbanpulse.incidents.repository.IncidentRepository;
+import es.grupo18.urbanpulse.incidents.repository.OperationalRepository;
 import es.grupo18.urbanpulse.organization.dto.DepartmentSummaryDTO;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.pagination.OffsetPage;
@@ -42,6 +43,29 @@ public class IncidentService {
     private final IncidentRepository incidents;
     private final IncidentAccess access;
     private final JdbcClient sql;
+    private final IncidentVisibility visibility;
+    private final OperationalRepository operational;
+
+    /**
+     * Revalida los permisos y carga los detalles en bloque después de paginar la selección.
+     *
+     * @param actor   sujeto autenticado
+     * @param version versión de seguridad
+     * @param number  página desde uno
+     * @param size    número de filas
+     * @param filters filtros del panel
+     * @param sort    orden opcional
+     * @return expedientes del ámbito operativo combinado
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
+    public OffsetPage<IncidentDTO> dashboard(UUID actor, long version, int number, int size,
+            OperationalFilters filters, String sort) {
+        var scope = visibility.operational(actor, version);
+        filters.validate();
+        PageMetadata.validate(number, size);
+        IncidentDirectory.validateSort(sort);
+        return page(operational.directory(scope, filters, PageRequest.of(number - 1, size), sort), scope.global());
+    }
 
     /**
      * Consulta solo tras revalidar cuenta y visibilidad.
@@ -106,8 +130,7 @@ public class IncidentService {
             IncidentStatus status, IncidentPriority priority, Boolean accepted, String sort) {
         account(actor, version, false);
         PageMetadata.validate(page, size);
-        if (sort != null && !List.of("priority,asc", "priority,desc").contains(sort))
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Orden no admitido.");
+        IncidentDirectory.validateSort(sort);
         return page(incidents.assigned(actor, department, status == null ? null : status.name(),
                 priority == null ? null : priority.name(), accepted, sort == null ? "" : sort,
                 PageRequest.of(page - 1, size)), false);
