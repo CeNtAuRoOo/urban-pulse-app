@@ -454,3 +454,24 @@ test("El DTO de activos coincide con el contrato publicado de contexto", () => {
     assert.deepEqual(fields[name].split(" | ").sort(), types.sort(), name);
   }
 });
+
+test("El panel admite 90 días civiles contiguos y exige las dos fechas del periodo", () => {
+  const { dateRange } = require("../src/services/dates.ts");
+  assert.doesNotThrow(() => dateRange("2026-01-01", "2026-03-31", 90));
+  assert.doesNotThrow(() => dateRange("2026-10-25", "2026-10-25", 90));
+  assert.throws(() => dateRange("2026-01-01", "2026-04-01", 90), /90 días/);
+  assert.throws(() => dateRange("2026-03-29", "", 90), /dos fechas/);
+});
+
+test("El inicio operativo requiere un rol global o una pertenencia vigente", () => {
+  const { permissions } = require("../src/services/permissions.ts");
+  const base = { active: true, emailVerified: true, roles: ["CITIZEN", "AUDITOR"] };
+  const membership = { department: { active: true }, role: "TECHNICIAN" };
+  const access = (m) => permissions({ ...base, memberships: [m] }).dashboard;
+  assert.equal(permissions(base).dashboard, false);
+  assert.equal(permissions({ ...base, roles: [...base.roles, "OPERATOR"] }).dashboard, true);
+  assert.equal(access(membership), true);
+  assert.equal(access({ ...membership, role: "DEPARTMENT_COORDINATOR" }), true);
+  assert.equal(access({ ...membership, leftAt: "2026-03-29T00:00:00Z" }), false);
+  assert.equal(access({ ...membership, department: { active: false } }), false);
+});

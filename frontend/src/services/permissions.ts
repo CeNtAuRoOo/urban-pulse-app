@@ -15,6 +15,7 @@ export function permissions(user?: Identity, report?: Report) {
     authenticated,
     admin,
     staff,
+    dashboard: staff || coordination.length > 0 || technical.length > 0,
     owner,
     coordination,
     technical,

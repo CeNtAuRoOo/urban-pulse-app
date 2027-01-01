@@ -298,7 +298,7 @@ function Inbox({ scope }: { scope: keyof typeof scopes }) {
     </Group>
   );
 }
-function IncidentRows({ items, from }: { items: Incident[]; from: string }) {
+export function IncidentRows({ items, from }: { items: Incident[]; from: string }) {
   const { bodyWidth } = useSize();
   const full = bodyWidth >= 890,
     wide = bodyWidth > 1090,

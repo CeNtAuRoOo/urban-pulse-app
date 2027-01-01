@@ -11,13 +11,14 @@ function check(day: string) {
     throw new Error("Introduce una fecha válida con el formato AAAA-MM-DD.");
   return value.getTime();
 }
-export function dateRange(from: string, to: string, limited = false) {
+export function dateRange(from: string, to: string, limited: boolean | number = false) {
   const start = from ? check(from) : null,
     end = to ? check(to) : null;
   if (start !== null && end !== null) {
     if (end < start) throw new Error("La fecha final debe ser igual o posterior a la inicial.");
-    if (limited && end - start >= 31 * dayMs)
-      throw new Error("Selecciona como máximo 31 días, incluidos el primero y el último.");
+    const max = typeof limited === "number" ? limited : 31;
+    if (limited && end - start >= max * dayMs)
+      throw new Error("Selecciona como máximo " + max + " días, incluidos el primero y el último.");
   } else if (limited) throw new Error("Indica las dos fechas para obtener las estadísticas.");
 }
 function localMidnight(day: string, offsetDays: number) {

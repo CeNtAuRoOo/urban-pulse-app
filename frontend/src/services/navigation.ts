@@ -5,6 +5,7 @@ const listings: Record<string, string> = {
   "/reports": "Mis reportes",
   "/profile": "Mi perfil",
   "/urban-assets": "Activos urbanos",
+  "/dashboard": "Panel municipal",
   "/review": "Revisión de reportes",
   "/incidents": "Incidencias",
   "/departmental": "Mi departamento",

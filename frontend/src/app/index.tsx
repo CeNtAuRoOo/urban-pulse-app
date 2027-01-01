@@ -5,9 +5,7 @@ import { permissions } from "@/services/permissions";
 
 function Inbox() {
   const access = permissions(useActor());
-  if (access.staff) return <Redirect href="/review" />;
-  if (access.coordination.length) return <Redirect href="/departmental" />;
-  if (access.technical.length) return <Redirect href="/assigned" />;
+  if (access.dashboard) return <Redirect href="/dashboard" />;
   if (access.audit) return <Redirect href="/audit" />;
   return <Redirect href="/reports" />;
 }
