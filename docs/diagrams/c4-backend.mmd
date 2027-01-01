@@ -13,6 +13,8 @@ flowchart TB
         internal["API interna · claves por servicio"] --> security
         security --> org["Cuentas, invitaciones y organización"]
         security --> cases["Reportes, incidencias y trabajo"]
+        security --> dashboard["Panel · ámbito operativo<br/>Lista y estadísticas"]
+        dashboard --> cache["Caffeine · estadísticas globales"]
         security --> geo["Mapas y duplicados"]
         security --> photos["Evidencias privadas"]
         org --> tx["Transacción municipal"]
@@ -23,6 +25,7 @@ flowchart TB
     end
     tx -->|Datos de negocio| pg[("PostgreSQL y PostGIS")]
     recorder -->|Misma transacción| pg
+    dashboard -->|Selección y agregación| pg
     geo -->|Consultas espaciales| pg
     store -->|Reserva y confirmación| pg
     worker -->|Evento v2| broker["RabbitMQ"]

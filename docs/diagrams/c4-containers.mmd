@@ -11,7 +11,7 @@ flowchart TB
     persona(["Persona autorizada"])
     subgraph sistema["UrbanPulse"]
         cliente["Cliente · Expo / React Native Web<br/>Usa tres orígenes REST con el token del dominio"]
-        backend["Backend · Java 25 / Spring Boot<br/>Identidad, organización, catálogos, reportes, incidencias,<br/>trabajo, fotografías y mapas<br/>Incluye el publicador de Outbox"]
+        backend["Backend · Java 25 / Spring Boot<br/>Identidad, organización, catálogos, reportes, incidencias,<br/>trabajo, fotografías, mapas y panel municipal<br/>Caché local y publicador de Outbox"]
         datos[("PostgreSQL 18 + PostGIS<br/>Datos municipales y audit_outbox")]
         broker["RabbitMQ 4.2<br/>Colas quorum v1 y v2 y cuarentena"]
         lector["Audit Service · Java 25 / Spring Boot<br/>Consume y deduplica por UUID<br/>Sirve historial, registro y estadísticas"]

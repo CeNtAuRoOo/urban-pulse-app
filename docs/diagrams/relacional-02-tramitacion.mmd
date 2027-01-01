@@ -87,7 +87,7 @@ erDiagram
         uuid assignment_id FK "Opcional"
         varchar(32) from_status
         varchar(32) to_status
-        timestamptz changed_at
+        timestamptz changed_at "Instante de la transición, también al reabrir"
         varchar(2000) reason
         varchar(5000) resolution_notes
     }

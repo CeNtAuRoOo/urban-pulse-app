@@ -41,6 +41,7 @@ Las vistas comparten entidades. Una tabla citada solo por su nombre o su clave s
 | --- | --- |
 | [Outbox · Reserva y reintentos](auditoria-outbox.mmd) | Reservas, confirmaciones, reintentos y vencimiento. |
 | [RabbitMQ · Enrutamiento y cuarentena](auditoria-rabbitmq.mmd) | Colas por versión, enrutamiento y DLQ. |
+| [Panel municipal](sistema-panel.mmd) | Revalidación por lectura, cálculo de estadísticas, omisión de la caché e invalidación tras el commit. |
 | [Observabilidad local](sistema-observabilidad.mmd) | Recogida opcional en el entorno integrado y en el laboratorio de carga. Las redes, claves y series son independientes. [Indicadores y consultas](../observability.md). |
 | [Sondas de salud · Dependencias por operación](sistema-disponibilidad.mmd) | Dependencias que comprueba cada sonda. |
 | [Reporte ciudadano · Revisión y respuesta](sistema-reportes.mmd) | Validación, información adicional y rechazo. |
