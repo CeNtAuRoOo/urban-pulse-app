@@ -311,6 +311,15 @@ export async function withLab(run, {
       loaded = true;
       await ready(true);
     },
+    dashboardCache: async enabled => {
+      assert.ok(!independent && loaded && typeof enabled === "boolean");
+      await ready(true);
+      env.DASHBOARD_CACHE_ENABLED = String(enabled);
+      compose(["up", "--no-build", "--force-recreate", "--no-deps", "-d", "--wait",
+        "--wait-timeout", "180", "backend"], { stdio: "inherit", timeout: 240_000 });
+      await ready(true);
+      assert.ok(services.backend.Config.Env.includes("DASHBOARD_CACHE_ENABLED=" + enabled));
+    },
     identities: () => {
       assert.equal(independent, false);
       assert.equal(sql("select count(*) from users"), "0");

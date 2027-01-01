@@ -1,0 +1,41 @@
+---
+title: Panel municipal · Cada petición revalida el acceso en el dominio
+config:
+  theme: neutral
+  sequence:
+    wrap: true
+    width: 185
+    messageMargin: 38
+---
+sequenceDiagram
+    actor C as Personal municipal
+    participant A as API municipal
+    participant L as Caché local
+    participant D as PostgreSQL
+    C->>A: Indicadores y filtros
+    A->>L: Leer generación
+    A->>D: Identidad y ámbito vigentes
+    break Acceso denegado o indeterminado
+        A-->>C: Error sin indicadores
+    end
+    alt Ámbito global y caché activa
+        A->>L: Generación y selección
+        opt Falta una entrada vigente
+            L->>D: Una carga de la cohorte global filtrada
+            D-->>L: Estadísticas y hora de cálculo
+        end
+        L-->>A: Resultado global
+    else Ámbito dinámico o caché inactiva
+        A->>D: Autorizar filas antes de agrupar
+        D-->>A: Estadísticas y hora de cálculo
+    end
+    A-->>C: Indicadores privados
+    loop Listado o mapa en petición independiente
+        C->>A: Filtros y página o área
+        A->>D: Revalidar y acotar antes de proyectar
+        D-->>A: Página o marcadores
+        A-->>C: Datos de la lectura
+    end
+    opt Escritura municipal confirmada con Outbox
+        A->>L: Avanzar generación tras el commit
+    end

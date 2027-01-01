@@ -11,7 +11,7 @@
 
 ## 1. Fuentes y criterio de interpretación
 
-El modelo relaciona los [requisitos RF01–RF26](pending.md#trazabilidad-de-requisitos), los [ADR](adr/README.md), el [contrato OpenAPI 0.10.0](api/README.md), las entidades JPA y las migraciones SQL.
+El modelo relaciona los [requisitos RF01–RF26](pending.md#trazabilidad-de-requisitos), los [ADR](adr/README.md), el [contrato OpenAPI 0.11.0](api/README.md), las entidades JPA y las migraciones SQL.
 
 Una **entidad de dominio** expresa identidad y reglas de negocio; una **entidad JPA** representa persistencia efectivamente implementada y un **DTO** representa datos intercambiables de la API. No se deben confundir. Una clase puede figurar en el diagrama sin código Java ni tabla; el YAML puede definir rutas de diseño que todavía no responden en la aplicación.
 
@@ -125,3 +125,9 @@ La reasociación modifica la FK del reporte y su fecha de incorporación en una 
 El modelo lógico distingue derivación a un departamento de asignación de trabajo a un equipo o técnico. Las restricciones de aceptación, exclusividad y finalización se trazan en [ADR-010](adr/ADR-010-ciclo-vida-y-asignaciones.md). En la API, un DTO de lectura puede agregar entidades, omitir actores o reservar un campo opcional para una fase posterior. La presencia de un tipo en OpenAPI no crea una tabla ni concede autorización. [Contrato HTTP](api/README.md) · [Registro de pendientes](pending.md).
 
 Un comentario pertenece al expediente y conserva autor, texto, visibilidad e instante. Si se traslada su único reporte, el expediente de origen se archiva para conservar el comentario. Una evidencia técnica pertenece a la asignación histórica y conserva su autor y los datos de baja lógica. Cada asignación admite hasta cinco fotos activas, con un límite independiente del aplicado a cada reporte ciudadano. La resolución puede registrarse aunque no se haya aportado una fotografía.
+
+## Proyección del panel municipal
+
+`Incident` aporta una fila por expediente sin `merged_into_id`, aunque se hayan agrupado varios reportes. La categoría, el departamento, la prioridad y el estado son los actuales. La fecha de creación determina la cohorte. La primera transición válida hacia `RESOLVED` se obtiene del historial municipal incluso tras reabrir. El instante `resolved_at` de la resolución vigente puede estar vacío entonces. Las relaciones de coordinación y la vista `active_work_technicians` solo comprueban existencia, sin multiplicar filas. Un punto visible por titularidad o publicación en el mapa ordinario no basta para incluirlo en esta proyección.
+
+`StatisticsDTO` es una lectura agregada sin tabla ni identidad persistente. El cálculo no escribe eventos. [DD-007](design-docs/DD-007-dashboard-municipal.md#indicadores) define unidades, ausencias y cohorte. [ADR-022](adr/ADR-022-analitica-operativa.md) distingue caché de estado persistente. La pertenencia territorial del expediente sigue pendiente.

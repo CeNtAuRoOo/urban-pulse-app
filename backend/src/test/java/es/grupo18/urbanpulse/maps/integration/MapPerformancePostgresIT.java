@@ -28,12 +28,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
+import es.grupo18.urbanpulse.incidents.service.IncidentVisibility.Access;
 import es.grupo18.urbanpulse.maps.dto.MapFeatureDTO;
 import es.grupo18.urbanpulse.maps.repository.MapExperiment;
 import es.grupo18.urbanpulse.maps.repository.MapIncidentRepository;
 import es.grupo18.urbanpulse.maps.service.MapQuery;
 import es.grupo18.urbanpulse.maps.service.MapQueryService;
-import es.grupo18.urbanpulse.maps.service.MapVisibilityPolicy.Access;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 import es.grupo18.urbanpulse.shared.mail.EmailSender;
 import es.grupo18.urbanpulse.support.PostgisDePruebas;

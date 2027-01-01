@@ -50,7 +50,7 @@
     "lint": "expo lint && eslint \"scripts/*.cjs\"",
     "test": "node scripts/build-map-runtime.cjs --check && node scripts/build-outline.cjs --check && node scripts/build-credits.cjs --check && node --test \"scripts/*.test.cjs\"",
     "test:integration": "node scripts/integration.cjs",
-    "test:browser": "node scripts/browser-accounts.cjs && node scripts/browser.cjs && node scripts/browser-navigation.cjs",
+    "test:browser": "node scripts/browser-accounts.cjs && node scripts/browser.cjs && node scripts/browser-navigation.cjs && node scripts/browser-dashboard.cjs",
     "test:isolated": "node scripts/revision-regression.cjs"
   },
   "private": true

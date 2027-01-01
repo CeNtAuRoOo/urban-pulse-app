@@ -2,7 +2,7 @@
 
 ## Estado y ámbito
 
-Decisiones aceptadas por el propietario e implementadas en los dos servicios. Registro del 20/12/2026, sin fecha de aprobación original consignada. El equipo de backend mantiene esta decisión y los [contratos](../api/README.md). [DD-009](../design-docs/DD-009-auditoría.md) conserva su estado de borrador. La validación docente de ese diseño y la preparación de un entorno externo siguen abiertas.
+Decisiones aceptadas por el propietario e implementadas en los dos servicios. Registro del 20/12/2026, sin fecha de aprobación original consignada. El equipo de backend mantiene esta decisión y los [contratos](../api/README.md). [DD-009](../design-docs/DD-009-auditoría.md) fue aceptado por el equipo según la confirmación del 31/12/2026. La validación docente de ese diseño y la preparación de un entorno externo siguen abiertas.
 
 ## 1. Propiedad de los datos
 

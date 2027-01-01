@@ -1,6 +1,6 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([switch]$Validate, [switch]$Context)
+param([switch]$Validate, [switch]$Context, [switch]$Swagger)
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/lib/common.ps1"
@@ -20,7 +20,8 @@ Invoke-UrbanPulse {
             [IO.File]::WriteAllText((Join-Path $PWD $path), $json)
         }
     }
-    if (-not (Test-Path 'tools/openapi/node_modules/@redocly/cli/bin/cli.js')) {
+    if (!(Test-Path 'tools/openapi/node_modules/@redocly/cli/bin/cli.js') -or
+        !(Test-Path 'tools/openapi/node_modules/swagger-ui-dist/swagger-ui-bundle.js')) {
         Invoke-Tool npm --prefix tools/openapi ci
     }
     if ($Validate) {
@@ -29,5 +30,8 @@ Invoke-UrbanPulse {
         Invoke-Tool node --test tools/openapi/contracts.test.mjs tools/openapi/events.test.mjs
     } else {
         Invoke-Tool npm --prefix tools/openapi run generate
+    }
+    if ($Swagger) {
+        Invoke-Tool node tools/openapi/swagger.mjs
     }
 }

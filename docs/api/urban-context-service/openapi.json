@@ -6,6 +6,10 @@
     "contact": {
       "name": "Equipo UrbanPulse"
     },
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
     "version": "1.0.0"
   },
   "servers": [

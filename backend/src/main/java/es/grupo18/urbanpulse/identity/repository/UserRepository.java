@@ -25,6 +25,19 @@ import es.grupo18.urbanpulse.identity.model.User;
 public interface UserRepository extends JpaRepository<User, UUID> {
 
     /**
+     * Comprueba si la coordinación o una adscripción técnica vigente habilitan el panel.
+     *
+     * @param actor cuenta vigente
+     * @return si participa en una unidad activa, aunque aún no tenga trabajo asignado
+     */
+    @Query(value = """
+            select exists(select from department_memberships m join departments d on d.id=m.department_id
+              where m.user_id=:actor and m.left_at is null and d.active
+                and m.role_code in ('DEPARTMENT_COORDINATOR','TECHNICIAN'))
+            """, nativeQuery = true)
+    boolean hasOperationalMembership(UUID actor);
+
+    /**
      * Proyección mínima para comparar la contraseña fuera de la transacción.
      *
      * @param id           identidad vigente al iniciar la comparación

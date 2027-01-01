@@ -12,6 +12,7 @@ export function plan(mode, selection) {
     return new Set(names);
   }
   if (selection !== undefined) throw new Error("Usa -Suite o -Scenario por separado.");
+  if (mode === "dashboard") return new Set(["cache-off", "cache-on"]);
   if (mode === "smoke") return new Set(smoke);
   if (mode === "acceptance") return new Set([...smoke, ...baseline]);
   if (mode === "explore") return new Set(exploratory);

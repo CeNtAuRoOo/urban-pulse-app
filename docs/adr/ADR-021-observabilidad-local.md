@@ -4,7 +4,7 @@ ADR-021. Observabilidad local de los servicios y del laboratorio k6
 
 ## Estado
 
-Implementado en `feature/observabilidad` para revisión. La [evidencia de pruebas](../testing.md#observabilidad-y-rendimiento) recoge el alcance de la verificación local.
+Aceptado por el equipo según la confirmación del 31/12/2026. Integrado en main desde `feature/observabilidad`. La [evidencia de pruebas](../testing.md#observabilidad-y-rendimiento) recoge el alcance de la verificación local.
 
 ## Fecha
 

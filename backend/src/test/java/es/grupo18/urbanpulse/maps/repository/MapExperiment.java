@@ -16,9 +16,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import es.grupo18.urbanpulse.incidents.service.IncidentVisibility.Access;
 import es.grupo18.urbanpulse.maps.service.MapQuery;
 import es.grupo18.urbanpulse.maps.service.MapQueryService;
-import es.grupo18.urbanpulse.maps.service.MapVisibilityPolicy.Access;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;

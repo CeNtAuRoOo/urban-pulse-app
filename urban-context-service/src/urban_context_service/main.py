@@ -59,6 +59,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     app = FastAPI(
         title="UrbanPulse · Contexto urbano",
         version="1.0.0",
+        license_info={"name": "MIT", "identifier": "MIT"},
         description="Solo lectura para cuentas activas verificadas. Cursor opaco de 15 minutos vinculado al usuario, ruta, tamaño y filtros. Enviar una sola vez cada parámetro.",
         contact={"name": "Equipo UrbanPulse"},
         openapi_tags=[{"name": "Contexto", "description": "Catálogo y observaciones"}],

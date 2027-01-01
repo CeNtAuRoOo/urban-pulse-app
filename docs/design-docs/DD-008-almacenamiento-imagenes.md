@@ -2,16 +2,16 @@
 
 | Metadato                | Valor                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Estado                  | Borrador                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Estado | Aceptado por el equipo. Ambos tipos de evidencia implementados |
 | Autoría                 | Grupo 18 — Mario Polaino Blanco                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Fecha / última revisión | 2026-11-30                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Fecha / última revisión | 2026-11-30 / 2026-12-31 |
 | Iteración               | Iteración 2 — Evolución funcional y arquitectónica de UrbanPulse — fase de diseño                                                                                                                                                                                                                                                                                                                                                    |
-| Revisores               | Miembros de UrbanPulse y el profesor                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Revisión | Aceptación del equipo comunicada el 31/12/2026. Sin constancia de aprobación docente |
 | Enlaces                 | [DD-006](DD-006-duplicados.md), [DD-009](DD-009-auditoría.md), [DD-003](DD-003-evidencias.md), [ADR-004](../adr/ADR-004-neon-object-storage.md), [ADR-015](../adr/ADR-015-almacenamiento-evidencias.md), [ADR-009](../adr/ADR-009-rbac-departamentos-equipos.md), [ADR-010](../adr/ADR-010-ciclo-vida-y-asignaciones.md), [C4](../diagrams/README.md), [OpenAPI](../api/backend/paths/evidencias.yaml), [Pendientes](../pending.md). |
 
 ## 1. Resumen ejecutivo
 
-El backend utiliza el almacén privado de fotografías de los reportes también para la ejecución municipal. Las decisiones de implementación se detallan en las secciones 7.2 a 7.5. La implementación del backend comprende ambos padres. Este documento mantiene el estado formal de borrador. Para los flujos vigentes de autorización y compensación véanse [DD-003](DD-003-evidencias.md) y [ADR-015](../adr/ADR-015-almacenamiento-evidencias.md).
+El backend utiliza el almacén privado de fotografías de los reportes también para la ejecución municipal. Las decisiones de implementación se detallan en las secciones 7.2 a 7.5. La implementación del backend comprende ambos padres. Para los flujos vigentes de autorización y compensación véanse [DD-003](DD-003-evidencias.md) y [ADR-015](../adr/ADR-015-almacenamiento-evidencias.md).
 
 ## 2. Contexto y problema
 
@@ -214,7 +214,7 @@ Los ADR-004 y ADR-015 continúan vigentes. DD-003 documenta las fotografías del
 1. El backend comparte proveedor y saneamiento con los reportes.
 2. La asignación delimita permisos y capacidad.
 3. V1 crea tablas separadas para los metadatos técnicos y los adjuntos ciudadanos.
-4. Queda pendiente integrar los controles de fotografía en el cliente de trabajo técnico y probarlos contra la API.
+4. El cliente integra los controles de trabajo técnico. La regresión aislada usa dobles de almacenamiento. Falta validar la cadena completa con un proveedor autorizado.
 5. Desplegar incrementalmente. Revertir la nueva ruta/interfaz si falla, conservar metadatos y objetos históricos, no destruir el bucket ni borrar datos para revertir. Definir reversión de esquema compatible antes de ejecutar migraciones.
 
 **Dependencias:** F01, ADR-009/010, DD-002, normalización de reportes (DD-006), S03 y publicación de acontecimientos (DD-009). **Impacto en versiones anteriores:** sin cambio del contrato de adjuntos de reportes ni traslado de imágenes existentes. Flyway V1 crea la tabla de evidencias de trabajo y sus índices.
@@ -250,7 +250,7 @@ La incorporación de evidencias técnicas conserva proveedor, formatos y borrado
 
 ## 12. Revisión y resultado
 
-- **Revisión:** Mario Fernández Calderón, pendiente de realizar.
-- **Propuesta:** mantener Neon, los límites y el borrado lógico; admitir fotografías ciudadanas y de ejecución técnica.
-- **Resolución:** pendiente de validación. El [ADR-015](../adr/ADR-015-almacenamiento-evidencias.md) recoge la implementación para ambos tipos de fotografía y el [ADR-019](../adr/ADR-019-auditoria-integrada.md) la entrega de eventos. DD-003 describe el flujo ciudadano.
+- La revisión original se asignó a Mario Fernández Calderón. La aceptación comunicada es colectiva y no acredita una revisión individual.
+- El diseño conserva Neon, los límites y el borrado lógico para fotografías ciudadanas y de ejecución técnica.
+- **Resolución.** Diseño aceptado por el equipo. El [ADR-015](../adr/ADR-015-almacenamiento-evidencias.md) recoge la implementación para ambos tipos de fotografía y el [ADR-019](../adr/ADR-019-auditoria-integrada.md) la entrega de eventos. DD-003 describe el flujo ciudadano.
 - **Decisiones nuevas:** registrar un ADR si la ampliación modifica el modelo o las reglas de autorización técnica de forma relevante.

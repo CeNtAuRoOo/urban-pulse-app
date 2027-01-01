@@ -6,6 +6,7 @@ Usa PowerShell 7 desde la raíz. Para medir la API necesitas Node 24, Git, Docke
 | --- | --- |
 | `./scripts/k6.ps1` | `acceptance` por defecto. Smoke, series de lectura, llegadas y una escritura |
 | `./scripts/k6.ps1 -Suite acceptance -Observability` | Aceptación con Remote Write y paneles locales de la sesión |
+| `./scripts/k6.ps1 -Suite dashboard -Observability` | Estadísticas sin caché y con caché, contraste funcional y contadores |
 | `./scripts/k6.ps1 -Suite smoke` | Contrato y una escritura |
 | `./scripts/k6.ps1 -Scenario citizen,audit,map` | Solo las lecturas seleccionadas |
 | `./scripts/k6.ps1 -Suite explore` | Las cuatro series exploratorias. Se pueden elegir por separado con `load`, `stress`, `spike` o `soak` |
@@ -68,6 +69,22 @@ En `k6/results/<sesión>/`, `index.html` y `index.csv` enlazan o resumen cada ej
 El caudal divide peticiones nominales por tiempo entre el inicio de la primera iteración y el fin de la última. Los percentiles de `http_req_duration` se calculan por operación mediante interpolación lineal. Con menos de 100 duraciones se publica `null`. Aun con 100, p99 depende de muy pocas observaciones. Una sesión breve con datos precargados y servicios locales ofrece una referencia para comparar ensayos equivalentes. No determina capacidad máxima, SLA ni un objetivo de latencia. Un código 99 de k6 indica umbrales incumplidos. Si falla la preparación, resuelve el diagnóstico antes de analizar rendimiento.
 
 El modo exploratorio realiza carga constante de 60 s, estrés escalonado y pico de hasta 10 usuarios y una permanencia de 900 s con 3 usuarios. Es independiente de la aceptación. La [CI](../.github/workflows/ci.yml) comprueba sintaxis, simulación en VM, cálculo de medidas y código de salida del binario con respuestas sintéticas. Para repetir la parte de Node usa `./scripts/k6.ps1 -Suite offline`.
+
+## Caché del panel municipal
+
+Ejecuta `./scripts/k6.ps1 -Suite dashboard -Observability`. Se mantienen los controles de propiedad, puertos dinámicos y destinos de la batería general. No combines el ensayo con otras cargas. El [lanzador](dashboard.mjs) utiliza dos veces la misma imagen municipal y el mismo PostgreSQL sintético con 10.000 reportes, 9.999 incidencias y la entrega conciliada. Recrea solo el backend, primero con `DASHBOARD_CACHE_ENABLED=false` y después con `true`. Cada arranque parte de una caché vacía y de contadores nuevos en Java. La salida sin `-Observability` conserva las pruebas HTTP y prescinde del contraste con Prometheus.
+
+El [escenario](scenarios/dashboard.js) realiza una comprobación de identidad y 324 lecturas nominales por modo, un usuario virtual operador sin pausa y cuatro selecciones cíclicas sobre `GET /api/v1/analytics/statistics`. Alterna todo el municipio, pendientes, prioridad alta y en curso. El rectángulo y la página no forman parte del agregado.
+
+| Operación k6 | Solicitudes | Interpretación |
+| --- | --- | --- |
+| `cold` | 4 | Primera petición de cada selección. El arranque del proceso y el login ocurren antes |
+| `warmup` | 20 | Cinco ciclos para estabilizar las consultas y la JVM |
+| `statistics` | 300 | 75 ciclos. Muestra para p50, p95 y p99 de duración HTTP |
+
+Se exige éxito HTTP, privacidad, coherencia de los cuatro desgloses y estabilidad de la respuesta salvo `calculatedAt`. Se comparan los valores sin depender del orden de las propiedades de los objetos JSON. El orden de los grupos y de los días sí se conserva. Fuera de la ventana se cotejan los agregados entre arranques, el total de la página y, con el técnico del seed, su conjunto reducido y el mapa provincial. En otro conjunto de datos el contorno puede excluir puntos del listado. Se comprueba que la Outbox conserve su tamaño.
+
+En `cache-off.summary.json` y `cache-on.summary.json` busca `operations`, `requestsPerSecond`, `cache` y `observation.server.backend.operations`. El caudal incluye las tres fases. La estimación `cache.size` se toma en Prometheus al finalizar cada ventana y debe quedar acotada por las selecciones del ensayo. En esta secuencia de un usuario, sin concurrencia de lectores para la misma clave, `dashboard_query.success` debe coincidir con las lecturas sin caché o con los fallos de búsqueda en modo activo. Los aciertos evitan el agregado SQL y conservan la revalidación. El [panel técnico](../docs/observability.md#caché-del-panel-municipal) muestra la evolución durante la sesión. La [evidencia local](../docs/testing.md#panel-municipal-y-caché-del-31122026) se distingue de la referencia histórica siguiente.
 
 ## Línea base local
 

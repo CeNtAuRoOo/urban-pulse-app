@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { childEnvironment, withLab } from "../tools/integration/lab.mjs";
 import { drain, seedTwice } from "../tools/integration/reconcile.mjs";
 import { acceptance, corrected, incidentId, ranking, reportId, routed } from "./lib/fixtures.js";
+import { compareDashboard, cacheCounters } from "./dashboard.mjs";
 import { measure } from "./measure.mjs";
 import { plan } from "./plan.mjs";
 import { evidence, remoteWrite, serverSample } from "./observability.mjs";
@@ -125,6 +126,19 @@ await withLab(async lab => {
         metrics.problems.push("Recepción incompleta o incoherente en Prometheus");
       }
     }
+    if (mode === "dashboard" && observability && metrics.observation) {
+      metrics.cache = await cacheCounters(lab.prometheusPort);
+      const loads = metrics.observation.server.backend.operations["dashboard_query.success"];
+      if (name === "cache-off") {
+        assert.equal(loads, metrics.requests);
+        assert.equal(metrics.cache.bypass, metrics.requests);
+        assert.equal(metrics.cache.size, 0);
+      } else {
+        assert.ok(metrics.cache.hit > 0 && metrics.cache.miss >= 4);
+        assert.equal(metrics.cache.hit + metrics.cache.miss, metrics.requests);
+        assert.equal(loads, metrics.cache.miss);
+      }
+    }
     const ok = exit === 0 && !metrics.problems.length;
     const record = { name, script, exit, ok, ...baseline, options, expected, ...metrics,
       ...(options.READ_PROFILE === "acceptance" ? { scenario: acceptance } : {}) };
@@ -135,6 +149,11 @@ await withLab(async lab => {
     assert.ok(ok, "Revisa " + file + ".log y su resumen.");
   }
 
+  if (mode === "dashboard") {
+    await compareDashboard(lab, scenario, () => tokens.OPERATOR);
+    assert.equal(lab.sql("select count(*) from audit_outbox"), fixture);
+    return;
+  }
   const smoke = one("profile memberships categories departments mine detail history review_outcome map");
   await scenario("citizen", "smoke-read", "CITIZEN", smoke);
   await scenario("operator", "smoke-read", "OPERATOR", { ...smoke, ...one("staff_list") });

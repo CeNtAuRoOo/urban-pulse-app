@@ -10,6 +10,12 @@ Spring Boot integra Actuator, Micrometer y `micrometer-registry-prometheus` con 
 
 El [panel Java](http://127.0.0.1:3000/d/up-java) muestra el tráfico por plantilla, los percentiles HTTP por servicio y tiempos internos de mapa, candidatos, correo, saneamiento y almacenamiento. El [panel Outbox](http://127.0.0.1:3000/d/up-events) separa configuración, reservas, fallos de transporte y actualización local tras el ACK. `OUTBOX_METRICS_DELAY_MS` configura la espera entre muestras. La consulta no se ejecuta por cada petición de métricas. Si ves `PHOTO_COMMIT_UNKNOWN` conserva el objeto hasta conciliar la base. [Series y limitaciones](../docs/observability.md#referencia-de-indicadores) · [Seguridad de la exportación](../docs/observability.md#puertos-credenciales-y-retención).
 
+## Consultas municipales
+
+El módulo `incidents` expone `GET /api/v1/analytics/statistics` y `GET /api/v1/analytics/incidents`. Comparte con Mapas el ámbito `operational` y los filtros de [DD-007](../docs/design-docs/DD-007-dashboard-municipal.md). Las pruebas de [procesamiento](src/test/java/es/grupo18/urbanpulse/processing/ProcessingPostgresIT.java) contrastan los conjuntos en PostgreSQL. [ADR-022](../docs/adr/ADR-022-analitica-operativa.md) explica la elección de Caffeine y su invalidación tras commit. La consulta genera un DTO inmutable y acotado, sin migración nueva.
+
+Para explorar las API públicas ejecuta `./scripts/openapi.ps1 -Swagger` desde la raíz. Para medir el cálculo ejecuta `./scripts/k6.ps1 -Suite dashboard -Observability` en un equipo con Docker disponible. El [panel de consultas](../docs/observability.md#caché-del-panel-municipal) separa acceso a caché y carga SQL.
+
 ## Comprobaciones locales desde la raíz
 
 Los pasos siguientes reproducen las comprobaciones de backend de [CI](../.github/workflows/ci.yml) y [Audit Service](../.github/workflows/audit-service.yml). Se ejecutan desde la raíz del repositorio en un entorno limpio, sin exportar las variables de aplicación de otros entornos ni cargar archivos privados. Verificar el resultado de cada comando antes de continuar.
@@ -42,7 +48,7 @@ El primer comando activa `postgres-it` y el segundo `integration`. Ambos ejecuta
 ./scripts/k6.ps1 -Suite binary
 ```
 
-La validación de [OpenAPI](../tools/openapi/README.md) genera el YAML público y lo valida junto con las fuentes. La comprobación de eventos cubre los dos esquemas y las clases compartidas. Las dos baterías de k6 usan respuestas sintéticas. Para tráfico real consulta [k6](../k6/README.md).
+La validación de [OpenAPI](../tools/openapi/README.md) genera los bundles de dominio y auditoría y los valida junto con las cuatro fuentes. La comprobación de eventos cubre los dos esquemas y las clases compartidas. Las dos baterías de k6 usan respuestas sintéticas. Para tráfico real consulta [k6](../k6/README.md).
 
 ### 3. Python y modelo Compose
 

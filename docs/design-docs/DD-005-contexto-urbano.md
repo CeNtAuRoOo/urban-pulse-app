@@ -2,11 +2,11 @@
 
 | Metadato                | Valor                                                                                                                                                                                                                         |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Estado                  | Implementación en revisión. Validación formal pendiente                                                                                                                                                                                                                      |
+| Estado | Aceptado por el equipo. Servicio integrado en main, asociación al expediente pendiente |
 | Autoría                 | Grupo 18 — Mario Fernández Calderón                                                                                                                                                                                           |
-| Fecha / última revisión | 2026-11-30 / 2026-12-29                                                                                                                                                                                                                    |
+| Fecha / última revisión | 2026-11-30 / 2026-12-29 / 2026-12-31 |
 | Iteración               | Iteración 1                                                                                                                                                                                                                   |
-| Revisores               | Miembros de UrbanPulse y el profesor                                                                                                                                                                                          |
+| Revisión | Aceptación del equipo comunicada el 31/12/2026. Sin constancia de aprobación docente |
 | Enlaces                 | [Issue #30](https://github.com/CeNtAuRoOo/urban-pulse-app/issues/30), [ADR-018](../adr/ADR-018-catalogo-espacial.md), [DD-004](DD-004-territorio.md), [DD-006](DD-006-duplicados.md), [DD-007](DD-007-dashboard-municipal.md) |
 
 ## 1. Resumen ejecutivo
@@ -33,7 +33,7 @@ El nuevo catálogo servirá también de fuente para la [asociación de incidenci
 
 **No objetivos**
 
-- N1. No se pretende sustituir el portal de Datos Abiertos del Ayuntamiento de Málaga. La selección concreta de conjuntos de datos y de observaciones meteorológicas de AEMET queda pendiente de validación.
+- N1. No se pretende sustituir el portal de Datos Abiertos del Ayuntamiento de Málaga. Queda pendiente validar con el cliente los conjuntos y observaciones de AEMET que se utilizarán en destino.
 - N2. No se rediseñará la interfaz del frontend en este cambio. La integración conserva la vista y el transporte HTTP compartido.
 - N3. No se desarrollará una interfaz administrativa de edición del catálogo. La normalización será responsabilidad de la ingesta; las correcciones manuales de datos, si son necesarias, quedarán como tarea operativa controlada.
 
@@ -175,4 +175,4 @@ La implementación resuelve Q-2 y Q-8 mediante una imagen y dos procesos, Alembi
 
 ## 12. Revisión y resultado
 
-Implementación lista para contrastar con los criterios de diseño. Pendientes la validación del equipo y del cliente, las fuentes y licencias en destino y las mediciones de rendimiento. La aprobación formal no se deduce de la existencia del código.
+El equipo acepta el diseño REST de [ADR-020](../adr/ADR-020-contexto-urbano-microservicio.md), integrado en main. Quedan por validar con el cliente los conjuntos y licencias en destino, su rendimiento y la asociación contextual a cada incidencia.

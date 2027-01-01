@@ -85,7 +85,7 @@ Si Docker Desktop tiene poca memoria, detén la aplicación con `./scripts/run.p
 
 ## Recorridos del cliente
 
-Abre [UrbanPulse](http://localhost:8888) cuando haya terminado el seed. La cuenta conserva todos sus permisos. Si tiene varios, el inicio prioriza revisión, coordinación, trabajo asignado, auditoría y finalmente reportes propios. La barra lateral o «Menú» permite cambiar de ámbito. «Mi perfil» reúne el nombre, las pertenencias, el canje de invitaciones, la contraseña y la actualización de permisos.
+Abre [UrbanPulse](http://localhost:8888) cuando haya terminado el seed. La cuenta conserva todos sus permisos. El inicio prioriza «Panel municipal» para el personal operativo, después «Auditoría» y finalmente «Mis reportes». La barra lateral o «Menú» permite cambiar de ámbito. «Mi perfil» reúne el nombre, las pertenencias, el canje de invitaciones, la contraseña y la actualización de permisos.
 
 | Cuenta del seed | Recorrido |
 | --- | --- |
@@ -95,6 +95,8 @@ Abre [UrbanPulse](http://localhost:8888) cuando haya terminado el seed. La cuent
 | `demo.technician@urbanpulse.test` | En «Mi trabajo» acepta la asignación, inicia la intervención, añade un comentario interno y registra la resolución. Al terminar el trabajo puedes perder el acceso al expediente. |
 | `demo.admin@urbanpulse.test` | Supervisa la resolución y el cierre. Consulta usuarios, invitaciones, catálogos y pertenencias. Los códigos de verificación e invitación llegan a Mailpit. |
 | `demo.auditor@urbanpulse.test` | Consulta eventos, detalle y estadísticas de auditoría. El historial individual requiere además permiso de lectura sobre el reporte. |
+
+En «Panel municipal», elige «Filtros» y confirma la selección para actualizar indicadores, mapa y expedientes. Las fechas son de alta en Madrid. Cambia la distribución entre estado, categoría, prioridad y departamento o despliega las cifras diarias. El zoom afecta al mapa. Ordena el listado y abre un expediente para continuar la tramitación. El técnico sin trabajo vigente puede encontrar el panel vacío. «Actualizar» vuelve a consultar y conserva la hora de cálculo si el agregado sigue vigente. Véanse las [fórmulas](design-docs/DD-007-dashboard-municipal.md#indicadores), la [configuración de caché](observability.md#caché-del-panel-municipal) y la [consola Swagger](../tools/openapi/README.md#probar-las-tres-api-con-swagger-ui).
 
 En «Mapa de incidencias» acerca las agrupaciones o explora la lista equivalente. Los símbolos distinguen puntos exactos y aproximados. La ficha solo enlaza al expediente si la API lo permite. El callejero es opcional. En «Activos urbanos» puedes buscar por origen o por proximidad. Por defecto el catálogo nuevo está vacío en desarrollo. Para ensayar sin descargas, selecciona `CONTEXT_SOURCES=demo` y `CONTEXT_FIXTURES=true` en un proyecto desechable y deja `CONTEXT_AEMET_KEY` vacía. Con la pila iniciada, `./scripts/run.ps1 -Action ingest` fuerza una pasada sobre la selección configurada. Consulta la [política de fuentes](../urban-context-service/README.md#publicación-municipal) antes de activar fuentes reales.
 
@@ -106,7 +108,7 @@ La [configuración de Expo](../frontend/app.json) usa `es.grupo18.urbanpulse` co
 
 Acceder a Auditoría con `demo.auditor@urbanpulse.test` o `demo.admin@urbanpulse.test`, contraseña local `demo-password`. La API pública de auditoría escucha en 8081, su base en 5433 y RabbitMQ en 5673 con consola en 15673. Los puertos se enlazan a loopback. El aprovisionador crea las colas v1, v2 y de mensajes fallidos. La firma JWT permanece en el backend.
 
-El panel muestra inicialmente las últimas 31 fechas UTC, incluida la actual. Las filas de eventos, el detalle y los agregados diarios de auditoría usan UTC. Las bandejas de reportes e incidencias muestran y filtran por los días de la zona local del dispositivo. Puedes cambiar las fechas y acotar las horas UTC en «Más filtros». El registro admite consultas más amplias. Para las estadísticas se necesitan ambas fechas y un máximo de 31 días inclusivos. «Siguiente» utiliza el cursor que devuelve el servidor.
+El panel de auditoría muestra inicialmente las últimas 31 fechas UTC, incluida la actual. Las filas de eventos, el detalle y los agregados diarios de auditoría usan UTC. Las bandejas de reportes e incidencias muestran y filtran por los días de la zona local del dispositivo. Puedes cambiar las fechas y acotar las horas UTC en «Más filtros». El registro admite consultas más amplias. Para las estadísticas se necesitan ambas fechas y un máximo de 31 días inclusivos. «Siguiente» utiliza el cursor que devuelve el servidor.
 
 Para ensayar con datos sintéticos, consulta los [modos de auditoría e integración](operations.md). Detén el modo anterior para liberar los puertos compartidos.
 

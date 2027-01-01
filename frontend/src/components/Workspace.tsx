@@ -21,6 +21,8 @@ interface Tab {
 type Menu = { title: string; items: Tab[] }[];
 function menuFor(access: ReturnType<typeof permissions>): Menu {
   const operations: Tab[] = [];
+  if (access.dashboard)
+    operations.push({ path: "/dashboard", icon: "chart-column", label: "Panel municipal", short: "Panel" });
   if (access.staff)
     operations.push(
       { path: "/review", icon: "inbox", label: "Revisar reportes", short: "Revisión" },
@@ -182,16 +184,16 @@ export function Workspace() {
   const pathname = usePathname();
   const { from } = useGlobalSearchParams();
   const section =
-    typeof from === "string" && ["/departmental", "/review", "/assigned", "/map"].includes(from)
+    typeof from === "string" && ["/dashboard", "/departmental", "/review", "/assigned", "/map"].includes(from)
       ? from
       : "/" + pathname.split("/")[1];
   const items = groups.flatMap((g) => g.items);
   const shortcuts = access.staff
-    ? ["/review", "/incidents", "/map"]
+    ? ["/dashboard", "/review", "/incidents"]
     : access.coordination.length
-      ? ["/departmental", access.technical.length ? "/assigned" : "/reports", "/map"]
+      ? ["/dashboard", "/departmental", access.technical.length ? "/assigned" : "/reports"]
       : access.technical.length
-        ? ["/assigned", "/reports", "/map"]
+        ? ["/dashboard", "/assigned", "/reports"]
         : access.audit
           ? ["/audit", "/reports", "/map"]
           : ["/reports", "/map", "/urban-assets"];

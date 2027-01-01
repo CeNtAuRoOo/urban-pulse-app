@@ -58,6 +58,7 @@ Con la pila iniciada, `./scripts/run.ps1 -Mode integration -Action ingest` ejecu
 | `./scripts/test.ps1 -Target tools` | Utilidades Node y Python |
 | `./scripts/test.ps1 -Target independent` | Auditoría con el doble de identidad |
 | `./scripts/test.ps1 -Target e2e` | Integración real entre servicios. Admite `-Seed` |
+| `./scripts/k6.ps1 -Suite dashboard -Observability` | [Misma imagen con y sin caché](../k6/README.md#caché-del-panel-municipal) y contadores de servidor |
 | `./scripts/k6.ps1 -Suite smoke` | Lecturas y una escritura en un laboratorio aislado |
 | `./scripts/k6.ps1 -Suite acceptance -Observability` | [Carga monitorizada](../k6/README.md#monitorización-en-directo) en un proyecto propio con puertos dinámicos |
 | `./scripts/k6.ps1 -Scenario citizen,map` | Solo los escenarios seleccionados |
@@ -70,8 +71,9 @@ En las pruebas Java, `-Docker` usa Maven en contenedor. Monta en lectura las fue
 
 | Comando | Resultado |
 | --- | --- |
-| `./scripts/openapi.ps1` | Genera `docs/api/openapi.yaml` y `docs/api/openapi.html` |
-| `./scripts/openapi.ps1 -Validate` | Valida las fuentes, genera y valida el YAML público y comprueba ejemplos y contratos |
+| `./scripts/openapi.ps1 -Swagger` | Genera y sirve [Swagger UI local](../tools/openapi/README.md#probar-las-tres-api-con-swagger-ui) en 127.0.0.1:8890 hasta Ctrl+C |
+| `./scripts/openapi.ps1` | Genera `docs/api/openapi.yaml`, `docs/api/audit-service/bundle.yaml` y `docs/api/openapi.html` |
+| `./scripts/openapi.ps1 -Validate` | Valida las cuatro fuentes, genera y valida los dos bundles y comprueba ejemplos y contratos |
 | `./scripts/openapi.ps1 -Context` | También regenera el JSON de FastAPI con uv y Python 3.13. Con `-Validate` lo compara sin sobrescribirlo |
 | `./scripts/events.ps1 -Generate` | Sincroniza los esquemas v1 y v2 de RabbitMQ y las clases del productor |
 | `./scripts/events.ps1 -Check` | Comprueba la sincronización de eventos sin modificar los contratos |

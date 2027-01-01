@@ -188,6 +188,19 @@ classDiagram
             double longitude
             Double accuracyMeters?
         }
+        class StatisticsDTO {
+            Instant calculatedAt
+            long total
+            long active
+            long urgentActive
+            long resolutionSample
+            BigDecimal meanResolutionHours?
+            List~Bucket~ byStatus
+            List~Bucket~ byPriority
+            List~Bucket~ byCategory
+            List~Bucket~ byDepartment
+            List~Day~ createdDaily
+        }
         class DuplicateCandidateDTO {
             <<DTO>>
             UUID candidateIncidentId
@@ -609,6 +622,8 @@ classDiagram
     DepartmentReferral --> Department
     Assignment ..> Team
     IncidentStatusChange ..> Assignment
+    StatisticsDTO ..> Incident : cohorte
+    StatisticsDTO ..> IncidentStatusChange : primera resolución
     WorkEvidence ..> Assignment
     Comment --> Visibility
     Attachment --> ContentType

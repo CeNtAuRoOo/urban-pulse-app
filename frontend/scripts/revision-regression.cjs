@@ -253,11 +253,34 @@ async function fixture(open, tech = false) {
           body: png,
           headers: { ...headers, "content-type": "image/png" },
         });
+      if (path === "/analytics/statistics") {
+        if (state.dashboardError) return send(state.dashboardError, { code: "UNAVAILABLE" });
+        return send(200, {
+          total: 0,
+          active: 0,
+          urgentActive: 0,
+          resolutionSample: 0,
+          meanResolutionHours: null,
+          calculatedAt: createdAt,
+          byStatus: [],
+          byPriority: [],
+          byCategory: [],
+          byDepartment: [],
+          createdDaily: [],
+        });
+      }
+      if (path === "/analytics/incidents")
+        return send(200, {
+          data: [],
+          pagination: { ...pagination, pageSize: 10, totalItems: 0, totalPages: 0 },
+        });
       if (path === "/map/incidents") {
         state.mapReads++;
         state.mapStatus = url.searchParams.get("status");
         if (state.mapLimited) return send(429, { code: "RATE_LIMITED" }, { "retry-after": "60" });
         if (state.mapLimit) return send(422, { code: "MAP_RESULT_LIMIT" });
+        if (url.searchParams.get("scope") === "operational")
+          return send(200, { items: [], count: 0, totalIncidents: 0 });
         return send(200, {
           items: [
             {
@@ -481,6 +504,41 @@ async function protectTraversal(app) {
   assert.equal(app.state.writes.length, 0);
 }
 
+async function dashboardFailures(open) {
+  const app = await fixture(open);
+  const { state, page } = app;
+  await page.clock.install();
+  state.dashboardError = 503;
+  state.mapLimited = true;
+  await app.visit("/dashboard");
+  await app.see(/El servicio no está disponible/);
+  await app.see("Sin expedientes");
+  await app.see(/Espera \d+ s/);
+  assert.equal(await app.text("Sin resoluciones").count(), 0);
+  assert.ok(await app.button("Actualizar").isDisabled());
+  state.dashboardError = 0;
+  state.mapLimited = false;
+  state.mapLimit = true;
+  await page.clock.fastForward(61000);
+  assert.equal(state.mapReads, 1);
+  await app.click("Actualizar");
+  await app.see("Sin resoluciones");
+  await app.see(/Hay demasiados puntos/);
+  state.mapLimit = false;
+  await app.click("Volver a consultar");
+  await app.see(/0 en la zona/);
+  await page.route("https://tile.openstreetmap.org/**", (r) => r.fulfill({ status: 503, body: "" }));
+  await app.click("Cargar calles de OpenStreetMap");
+  await app.see(/El callejero no está disponible/);
+  await app.see("Sin expedientes");
+  state.dashboardError = 403;
+  await app.click("Actualizar");
+  await app.see("Acceso restringido");
+  assert.equal(await app.text("Sin resoluciones").count(), 0);
+  assert.equal(await page.locator("iframe").count(), 0);
+  await app.finish();
+}
+
 async function mapDelay(open) {
   const map = await fixture(open);
   await map.page.clock.install();
@@ -529,6 +587,8 @@ suite(
   async (open) => {
     await uncertainRegistration(open);
     await mapDelay(open);
+    await dashboardFailures(open);
+    console.log("OK · panel vacío, espera, 503 parcial, límite del mapa, teselas y revocación");
     console.log("OK · registro incierto y espera del mapa al cambiar filtros");
     const c = await fixture(open);
     c.state.historyUnavailable = true;

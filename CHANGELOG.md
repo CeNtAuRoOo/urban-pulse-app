@@ -4,6 +4,13 @@ Registro de cambios relevantes de UrbanPulse, inspirado en [Keep a Changelog](ht
 
 ## Sin publicar
 
+### Panel municipal, caché y herramientas de entrega
+
+- [DD-007](docs/design-docs/DD-007-dashboard-municipal.md) reúne indicadores, distribución, altas, mapa y listado en el inicio del personal operativo. La API 0.11.0 añade estadísticas y expedientes del panel y el ámbito opcional del mapa. El visor ciudadano conserva su política.
+- [ADR-022](docs/adr/ADR-022-analitica-operativa.md) incorpora caché global de estadísticas con reautorización, caducidad e invalidación tras commit. Se añaden contadores, visualización en Grafana y [comparación k6](k6/README.md#caché-del-panel-municipal).
+- [Swagger UI](tools/openapi/README.md) permite probar las tres API públicas en loopback. Los cuatro contratos declaran MIT sobre los artefactos propios y conservan los derechos de terceros. Se actualiza Redocly, se declaran los validadores de pruebas y se genera ReDoc con los recursos de visualización integrados.
+- Se documentan [los doce factores](docs/architecture.md#evaluación-twelve-factor), el cierre ordenado de Java y la aceptación del equipo de los diseños pendientes. La asociación contextual al expediente y el despliegue en AWS siguen pendientes.
+
 ### Observabilidad y licencia
 
 - [ADR-021](docs/adr/ADR-021-observabilidad-local.md) incorpora registros JSON en INFO y DEBUG, correlación y métricas de los dos servicios Java, la API de contexto y el programador. La [referencia de indicadores](docs/observability.md) explica los límites de cada señal.

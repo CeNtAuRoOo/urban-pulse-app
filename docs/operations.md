@@ -34,6 +34,13 @@ Con `./scripts/run.ps1 -Mode integration -Build -Seed -Observability` se añaden
 
 Para ampliar el detalle en integración usa `./scripts/run.ps1 -Mode integration -Observability -LogLevel DEBUG` y vuelve a `-LogLevel INFO` al terminar. Mantén el nombre del proyecto y las opciones de servicios que deban seguir activos. En desarrollo cada arranque renueva los tres almacenes de demostración.
 
+## Diagnóstico del panel municipal
+
+1. Confirma la sesión y el ámbito en «Mi perfil». Revisa el filtro de alta en calendario de Madrid. Un técnico puede tener acceso al panel y cero trabajos. El mapa añade contorno provincial y rectángulo visible.
+2. En un 422 del mapa reduce el área o cambia el zoom. En un 429 respeta `Retry-After`. Un 503 de estadísticas exige revisar base y tiempos de consulta. La caché no sirve si falla la comprobación de identidad.
+3. Distingue la hora de cálculo de la de actualización de pantalla. Las lecturas son independientes. Observa [aciertos, cargas e invalidación](observability.md#caché-del-panel-municipal) y reproduce con el [ensayo aislado](../k6/README.md#caché-del-panel-municipal) antes de ajustar capacidad o TTL.
+4. Si necesitas aislar la caché, arranca el proceso municipal con `DASHBOARD_CACHE_ENABLED=false`. No reinicies desarrollo para diagnosticar datos que quieras conservar. El arranque de desarrollo renueva sus volúmenes. Comprueba el estado de las publicaciones pendientes tras cada parada.
+
 ## Configuración y diagnóstico
 
 Arranca `./scripts/run.ps1 -Mode integration -Build -Seed`. Las [reglas de envío](architecture.md#entrega-de-eventos) y los [estados de la Outbox](diagrams/auditoria-outbox.mmd) permiten distinguir pendientes del productor, entregas en vuelo y hechos persistidos.

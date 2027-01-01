@@ -13,6 +13,11 @@
       posición aproximada si existe algún reporte validado. Cada expediente aparece una vez.
       Las incidencias absorbidas quedan excluidas.
 
+      Con scope=operational solo se incluye el ámbito municipal del panel, sin titularidad
+      ni publicación. Exige permiso global, coordinación o pertenencia técnica vigente en unidad activa.
+      Solo en este modo se admiten priority, departmentId, from y to. Ambas fechas civiles de alta
+      en Europe/Madrid son inclusivas y se indican juntas (máximo 90 días) o se omiten para todo el histórico.
+
       El ámbito es toda la provincia según contorno oficial IGN incorporado al backend,
       incluidas costa y fronteras, sin llamadas externas por petición. La ubicación pública
       ajena usa una cuadrícula métrica fija de unos 100 m; se filtra el viewport y se agrupa
@@ -61,15 +66,16 @@
       required: true
       description: Nivel entero 0..22; agrupación hasta 17, individuales desde 18.
       schema: {type: integer, minimum: 0, maximum: 22}
-    - name: status
+    - name: scope
       in: query
-      description: Estado operativo de Incident. La publicación aproximada exige un reporte actualmente VALIDATED asociado al expediente.
-      schema:
-        $ref: '../components/schemas/incidencias.yaml#/IncidentStatus'
-    - name: categoryId
-      in: query
-      description: Categoría opcional, incluidas inactivas. UUID inexistente devuelve colección vacía.
-      schema: {type: string, format: uuid}
+      description: Omitir para el visor habitual.
+      schema: {type: string, enum: [operational]}
+    - $ref: ../components/parameters.yaml#/OperationalStatus
+    - $ref: ../components/parameters.yaml#/OperationalCategory
+    - $ref: ../components/parameters.yaml#/OperationalPriority
+    - $ref: ../components/parameters.yaml#/OperationalDepartment
+    - $ref: ../components/parameters.yaml#/FromDate
+    - $ref: ../components/parameters.yaml#/ToDate
     responses:
       '200':
         description: Colección completa de elementos autorizados dentro del viewport y ámbito provincial.

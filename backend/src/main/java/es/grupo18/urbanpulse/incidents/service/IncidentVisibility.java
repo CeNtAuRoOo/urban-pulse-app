@@ -1,4 +1,4 @@
-package es.grupo18.urbanpulse.maps.service;
+package es.grupo18.urbanpulse.incidents.service;
 
 import java.util.UUID;
 
@@ -12,11 +12,11 @@ import es.grupo18.urbanpulse.identity.repository.UserRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
 
 /**
- * Revalida la cuenta y sus roles globales en la instantánea de lectura del mapa.
+ * Revalida la cuenta y sus roles globales en la instantánea de lectura de incidencias.
  */
 @Component
 @RequiredArgsConstructor
-public class MapVisibilityPolicy {
+public class IncidentVisibility {
 
     private final UserRepository users;
 
@@ -39,6 +39,21 @@ public class MapVisibilityPolicy {
         }
         return new Access(actor,
                 rows.stream().anyMatch(r -> r.getRoleCode() == RoleCode.OPERATOR || r.getRoleCode() == RoleCode.ADMIN));
+    }
+
+    /**
+     * Comprueba el derecho a entrar en el panel. La selección SQL limita cada expediente por separado.
+     *
+     * @param actor sujeto autenticado
+     * @param version versión de seguridad presentada
+     * @return identidad revalidada en la transacción
+     */
+    public Access operational(UUID actor, long version) {
+        var access = authorize(actor, version);
+        if (!access.global() && !users.hasOperationalMembership(actor)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Se requiere acceso municipal vigente.");
+        }
+        return access;
     }
 
     /**

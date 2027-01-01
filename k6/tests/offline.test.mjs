@@ -1011,3 +1011,33 @@ test("Auditoría solo marca completado tras comprobar las respuestas, el 404 y l
     assert.equal(run.samples.filter(s => s.name === "audit_completed" && s.value === 1).length, fault ? 0 : 1);
   }
 });
+
+test("El panel separa las fases, conserva los filtros y detecta cambios de contenido", async () => {
+  let total = 9999;
+  const run = await offline("scenarios/dashboard.js", staffEnv, call => {
+    if (call.params.tags.operation === "profile") return response(controlUser);
+    const cold = call.params.tags.operation === "cold";
+    const group = [cold ? { key: null, name: null, other: false, count: total }
+      : { count: total, name: null, key: null, other: false }];
+    const dimensions = { byStatus: group, byPriority: group, byDepartment: group, byCategory: group };
+    return response(cold ? { calculatedAt: date, total, ...dimensions }
+      : { ...dimensions, total, calculatedAt: "2026-11-11T19:10:40Z" });
+  });
+  run.api.setup();
+  for (let i = 0; i < 324; i++) {
+    run.context.__ITER = i;
+    run.api.default();
+  }
+  assert.equal(run.samples.length, 324);
+  assert.ok(run.samples.every(sample => !sample.value));
+  for (const [phase, count] of [["cold", 4], ["warmup", 20], ["statistics", 300]]) {
+    const calls = run.calls.filter(call => call.params.tags.operation === phase);
+    assert.equal(calls.length, count);
+    assert.equal(new Set(calls.map(call => call.url)).size, 4);
+    assert.ok(calls.every(call => call.params.tags.name === "GET /api/v1/analytics/statistics"));
+  }
+  total--;
+  run.context.__ITER = 25;
+  run.api.default();
+  assert.ok(run.samples.at(-1).value);
+});

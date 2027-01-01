@@ -24,6 +24,7 @@ function run(executable, args) {
 
 const source = 'docs/api/backend/base-openapi.yaml';
 const yaml = 'docs/api/openapi.yaml';
+const auditBundle = 'docs/api/audit-service/bundle.yaml';
 const html = 'docs/api/openapi.html';
 const redocly = (...args) => run(process.execPath, [
   resolve(toolsDirectory, 'node_modules/@redocly/cli/bin/cli.js'), ...args,
@@ -38,8 +39,9 @@ if (command === 'validate') {
     'docs/api/urban-context-service/openapi.json');
 }
 redocly('bundle', source, '-o', yaml);
+redocly('bundle', 'docs/api/audit-service/openapi.yaml', '-o', auditBundle);
 if (command === 'validate') {
-  redocly('lint', yaml);
+  redocly('lint', yaml, auditBundle);
 } else {
-  redocly('build-docs', yaml, '-o', html, '--template', 'docs/api/redoc-template.hbs');
+  redocly('build-docs', yaml, '-o', html, '--inlineBundle', '--template', 'docs/api/redoc-template.hbs');
 }

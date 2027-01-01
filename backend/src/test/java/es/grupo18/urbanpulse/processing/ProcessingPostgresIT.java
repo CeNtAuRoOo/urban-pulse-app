@@ -1917,6 +1917,175 @@ class ProcessingPostgresIT {
                 bearer(operator))).andExpect(status().isBadRequest());
     }
 
+    private static final String DASHBOARD = "/api/v1/analytics/statistics";
+    private static final String DIRECTORY = "/api/v1/analytics/incidents";
+    private static final String PANEL_MAP = "/api/v1/map/incidents?scope=operational&minLat=36&minLon=-6"
+            + "&maxLat=38&maxLon=-3&zoom=8";
+
+    private ReportDTO createInProvince() {
+        return reports.create(owner.user().id(), 0, new CreateReportRequest("Bache grande", "Pavimento deteriorado",
+                new CoordinatesDTO(36.7213, -4.4214, null), null));
+    }
+
+    private void locateInitialIncident() {
+        // El fixture general usa un punto fuera del contorno IGN. El viewport no sustituye al contorno.
+        jdbc.update("update incidents set latitude=36.7213, longitude=-4.4214 where id=?", current().incidentId());
+    }
+
+    private String dashboard(TokenDTO reader, int expected) throws Exception {
+        return mvc.perform(get(DASHBOARD).header("Authorization", bearer(reader)))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.total").value(expected)).andReturn().getResponse().getContentAsString();
+    }
+
+    private void panel(TokenDTO reader, int expected) throws Exception {
+        dashboard(reader, expected);
+        mvc.perform(get(DIRECTORY).header("Authorization", bearer(reader)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.totalItems").value(expected));
+        mvc.perform(get(PANEL_MAP).header("Authorization", bearer(reader)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalIncidents").value(expected));
+    }
+
+    @Test
+    void dashboardRechecksEvenWarmEntriesAndInvalidatesOnlyAfterCommit() throws Exception {
+        locateInitialIncident();
+        var admin = account("ADMIN");
+        var warm = dashboard(operator, 1);
+        assertThat(dashboard(admin, 1)).isEqualTo(warm);
+        assertThat(json.readTree(warm).get("meanResolutionHours").isNull()).isTrue();
+        assertThat(json.readTree(warm).at("/byPriority/0/key").isNull()).isTrue();
+        assertThat(json.readTree(warm).at("/byCategory/0/key").isNull()).isTrue();
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            createInProvince();
+            tx.setRollbackOnly();
+        });
+        assertThat(dashboard(operator, 1)).isEqualTo(warm);
+        var extra = createInProvince();
+        panel(operator, 2);
+        duplicates.associate(operator.user().id(), 0, extra.reportId(), move(extra, current().incidentId(), 0));
+        panel(admin, 1);
+        jdbc.update("delete from user_roles where user_id=? and role_code='OPERATOR'", operator.user().id());
+        for (String url : List.of(DASHBOARD, DIRECTORY, PANEL_MAP)) {
+            mvc.perform(get(url)).andExpect(status().isUnauthorized());
+            for (var reader : List.of(owner, account("AUDITOR"), operator)) {
+                mvc.perform(get(url).header("Authorization", bearer(reader))).andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.total").doesNotExist()).andExpect(jsonPath("$.items").doesNotExist());
+            }
+        }
+        jdbc.update("update users set email_verified=false where id=?", admin.user().id());
+        mvc.perform(get(DASHBOARD).header("Authorization", bearer(admin))).andExpect(status().isForbidden());
+        jdbc.update("update users set active=false where id=?", admin.user().id());
+        mvc.perform(get(DASHBOARD).header("Authorization", bearer(admin))).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void dashboardUnionsCurrentMembershipsWithoutPublicOrUnassignedRows() throws Exception {
+        locateInitialIncident();
+        var admin = account("ADMIN");
+        var mixed = account(null);
+        var tech = account(null);
+        var other = account(null);
+        UUID first = department(), second = department();
+        coordinate(mixed, first);
+        technician(mixed, second);
+        technician(other, second);
+        UUID parent = route(current(), first);
+        UUID another = route(createInProvince(), second);
+        createInProvince();
+        panel(operator, 3);
+        panel(mixed, 1);
+        panel(other, 0);
+        var manager = as(admin, another);
+        var job = work.assign(manager, direct(mixed, 3, null));
+        panel(mixed, 2);
+        panel(other, 0);
+        var replacement = work.assign(manager, direct(other, 4, job.id()));
+        panel(mixed, 1);
+        panel(other, 1);
+        mvc.perform(get(DIRECTORY).param("departmentId", second.toString()).header("Authorization", bearer(mixed)))
+                .andExpect(jsonPath("$.pagination.totalItems").value(0));
+        work.accept(as(other, another), replacement.id(), action(5, null, null));
+        work.change(as(other, another), action(6, replacement.id(), IncidentStatus.IN_PROGRESS));
+        work.change(as(other, another), action(7, replacement.id(), IncidentStatus.RESOLVED));
+        panel(other, 0);
+        var org = new Scope(admin.user().id(), 0, first);
+        UUID team = memberships.create(org, new CreateDepartmentRequest("Brigada", "BR", null, null)).id();
+        var member = memberships.join(org, team, technician(tech, first));
+        memberships.join(org, team, technician(other, first));
+        work.assign(as(admin, parent), new WorkRequest(3, null, null, team, null, "Revisión"));
+        panel(tech, 1);
+        memberships.leave(org, team, member.id());
+        panel(tech, 0);
+        panel(other, 1);
+        jdbc.update("update department_memberships set left_at=now() where user_id=? and department_id=?",
+                mixed.user().id(), first);
+        panel(mixed, 0);
+    }
+
+    @Test
+    void dashboardCivilBoundariesFiltersSortingAndErrors() throws Exception {
+        locateInitialIncident();
+        UUID unit = department(), parent = route(current(), unit);
+        var added = createInProvince();
+        jdbc.update("update incidents set created_at='2026-03-28T23:00:00Z' where id=?", parent);
+        jdbc.update("update incidents set created_at='2026-03-29T22:00:00Z' where id=?", added.incidentId());
+        var authHeader = bearer(operator);
+        for (String url : List.of(DASHBOARD, DIRECTORY, PANEL_MAP)) {
+            String total = url.equals(DASHBOARD) ? "$.total" : url.equals(DIRECTORY)
+                    ? "$.pagination.totalItems" : "$.totalIncidents";
+            mvc.perform(get(url).header("Authorization", authHeader).param("from", "2026-03-29")
+                    .param("to", "2026-03-29")).andExpect(status().isOk()).andExpect(jsonPath(total).value(1));
+            mvc.perform(get(url).header("Authorization", authHeader).param("from", "2026-03-28")
+                    .param("to", "2026-03-30").param("categoryId", category.toString()).param("priority", "HIGH")
+                    .param("status", "ASSIGNED_TO_DEPARTMENT").param("departmentId", unit.toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath(total).value(1));
+            for (String query : List.of("from=2026-01-01", "from=2026-01-01&to=2026-04-01", "to=2026-10-25",
+                    "from=2026-02-29&to=2026-03-01", "districtId=0", "priority=HIGH&priority=LOW",
+                    "from=2026-03-02&to=2026-03-01")) {
+                mvc.perform(get(url + (url.contains("?") ? "&" : "?") + query).header("Authorization", authHeader))
+                        .andExpect(status().isBadRequest());
+            }
+        }
+        mvc.perform(get(DASHBOARD + "?from=2026-03-28&to=2026-03-30").header("Authorization", authHeader))
+                .andExpect(jsonPath("$.active").value(2)).andExpect(jsonPath("$.urgentActive").value(1))
+                .andExpect(jsonPath("$.createdDaily[0].count").value(0))
+                .andExpect(jsonPath("$.createdDaily[1].count").value(1))
+                .andExpect(jsonPath("$.createdDaily[2].count").value(1));
+        jdbc.update("update incidents set created_at='2026-10-25T22:59:59.999999Z' where id=?", parent);
+        mvc.perform(get(DASHBOARD + "?from=2026-10-25&to=2026-10-25").header("Authorization", authHeader))
+                .andExpect(jsonPath("$.total").value(1));
+        mvc.perform(get(DIRECTORY + "?pageSize=1&sort=priority,desc&page=2").header("Authorization", authHeader))
+                .andExpect(jsonPath("$.data[0].incidentId").value(added.incidentId().toString()))
+                .andExpect(jsonPath("$.pagination.totalPages").value(2));
+        for (String suffix : List.of("pageSize=101", "page=0", "sort=unknown")) {
+            mvc.perform(get(DIRECTORY + "?" + suffix).header("Authorization", authHeader))
+                    .andExpect(status().isBadRequest());
+        }
+        for (String suffix : List.of("priority=LOW", "scope=invalid")) {
+            mvc.perform(get(PANEL_MAP.replace("scope=operational", suffix)).header("Authorization", authHeader))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void dashboardKeepsFirstResolutionAfterReopening() throws Exception {
+        var admin = account("ADMIN");
+        var tech = account(null);
+        UUID unit = department(), parent = route(current(), unit);
+        technician(tech, unit);
+        var job = work.assign(as(admin, parent), direct(tech, 3, null));
+        work.accept(as(tech, parent), job.id(), action(4, null, null));
+        work.change(as(tech, parent), action(5, job.id(), IncidentStatus.IN_PROGRESS));
+        fixClock(Instant.now().plusSeconds(7200));
+        work.change(as(tech, parent), action(6, job.id(), IncidentStatus.RESOLVED));
+        work.change(as(admin, parent), action(7, null, IncidentStatus.ASSIGNED_TO_DEPARTMENT));
+        fixClock(Instant.now());
+        var result = json.readTree(dashboard(operator, 1));
+        assertThat(result.get("active").asInt()).isOne();
+        assertThat(result.get("resolutionSample").asInt()).isOne();
+        assertThat(result.get("meanResolutionHours").asDouble()).isBetween(1.99, 2.01);
+    }
+
     /** Ciclo individual completo, con pérdida de ámbito y expediente cerrado terminal. */
     @Test
     void workHttpCycleAndStrictVariants() throws Exception {

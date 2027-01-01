@@ -28,8 +28,8 @@ Guardar los activos en cartografia.contexto_urbano, con ID numérico, geometría
 
 ## Consecuencias
 
-PostGIS pasa a ser requisito de instalación del monolito. Un cambio de ID o representación requiere coordinar consumidores. El catálogo empieza vacío. [Diseño territorial](../design-docs/DD-004-territorio.md) · [Evolución](ADR-020-contexto-urbano-microservicio.md).
+En la decisión original PostGIS pasó a ser requisito de instalación del monolito. Un cambio de ID o representación requiere coordinar consumidores. El catálogo empieza vacío. [Diseño territorial](../design-docs/DD-004-territorio.md) · [Evolución](ADR-020-contexto-urbano-microservicio.md).
 
-## Evolución en la rama de extracción
+## Evolución integrada con ADR-020
 
 [ADR-020](ADR-020-contexto-urbano-microservicio.md) traslada el catálogo a `urban_context.features` en la base de contexto, con REST en un origen propio y autorización delegada. Mantiene geometría completa, identificadores numéricos, orden, cursor y límite de proximidad. La [V1 municipal consolidada](ADR-006-flyway.md) deja de crear el catálogo antes del primer despliegue. Los identificadores y cursores anteriores no se reutilizan en la [instalación nueva](../../urban-context-service/README.md#transición-del-catálogo).

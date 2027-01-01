@@ -12,11 +12,12 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
+import es.grupo18.urbanpulse.incidents.service.OperationalFilters;
 import es.grupo18.urbanpulse.maps.dto.MapIncidentsDTO;
 import es.grupo18.urbanpulse.maps.service.MapQuery;
 import es.grupo18.urbanpulse.maps.service.MapQueryService;
@@ -46,16 +47,18 @@ public class MapController {
      * @param maxLat     latitud norte
      * @param maxLon     longitud este
      * @param zoom       nivel de agrupación
-     * @param status     estado operativo opcional
-     * @param categoryId filtro opcional de categoría
+     * @param scope      ámbito operativo explícito o visor ordinario si se omite
+     * @param filters    selección de incidencias
      * @return mapa autorizado o error de cuota con el tiempo para reintentar
      */
     @GetMapping(produces = "application/json;charset=UTF-8")
     public ResponseEntity<?> get(@AuthenticationPrincipal Jwt jwt, @RequestParam double minLat,
             @RequestParam double minLon, @RequestParam double maxLat, @RequestParam double maxLon,
-            @RequestParam int zoom, @RequestParam(required = false) IncidentStatus status,
-            @RequestParam(required = false) UUID categoryId) {
-        var query = new MapQuery(minLat, minLon, maxLat, maxLon, zoom, status, categoryId);
+            @RequestParam int zoom, @RequestParam(required = false) String scope,
+            @ModelAttribute OperationalFilters filters) {
+        if (scope != null && !"operational".equals(scope))
+            throw MapQuery.invalid("Ámbito no admitido.");
+        var query = new MapQuery(minLat, minLon, maxLat, maxLon, zoom, filters, scope != null);
         UUID actor = DatabaseJwtAuthenticationConverter.subject(jwt);
         var decision = limiter.acquire("maps:user:" + actor, RATE);
         if (!decision.allowed()) {

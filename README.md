@@ -14,6 +14,12 @@ El [Compose habitual](compose.yaml) arranca Expo en http://localhost:8888, backe
 
 Detén el entorno con `./scripts/run.ps1 -Action stop`. **Cada arranque de desarrollo crea volúmenes nuevos** para el dominio, auditoría y RabbitMQ. El catálogo y las observaciones de contexto se conservan en su propio volumen. Consulta los [modos de ejecución, pruebas y generación de documentación](scripts/README.md).
 
+## Panel municipal y API
+
+Para un laboratorio sintético separado usa `./scripts/run.ps1 -Mode integration -Build -Seed -Web` con los puertos libres. Tras el seed, abre [UrbanPulse](http://localhost:8888) con `demo.operator@urbanpulse.test` para consultar todo el municipio o con la [cuenta técnica](docs/development.md#recorridos-del-cliente) para ver el trabajo autorizado. El [panel](docs/design-docs/DD-007-dashboard-municipal.md) reúne indicadores, mapa y expedientes. La comparación de caché se ejecuta aparte con `./scripts/k6.ps1 -Suite dashboard -Observability`.
+
+Desde otra consola, `./scripts/openapi.ps1 -Swagger` sirve [Swagger UI](http://127.0.0.1:8890/) con los tres contratos públicos hasta Ctrl+C. Consulta [cómo probar las operaciones](tools/openapi/README.md#probar-las-tres-api-con-swagger-ui) y la [matriz Twelve-Factor](docs/architecture.md#evaluación-twelve-factor).
+
 ## Observabilidad local
 
 Los cuatro procesos emiten registros JSON a consola en INFO. Para ver tráfico, errores, JVM, Outbox, consumo de auditoría y estado del catálogo con datos sintéticos, deja libres los puertos de [integración](docs/development.md) y ejecuta

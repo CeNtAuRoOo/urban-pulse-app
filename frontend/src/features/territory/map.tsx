@@ -47,7 +47,7 @@ function Precision({ point }: { point: MapPoint }) {
     </Badge>
   );
 }
-function PointDetails({ point }: { point: MapPoint }) {
+export function PointDetails({ point, from = "/map" }: { point: MapPoint; from?: string }) {
   return (
     <>
       <View style={{ alignSelf: "flex-start" }}>
@@ -66,7 +66,7 @@ function PointDetails({ point }: { point: MapPoint }) {
           label="Abrir incidencia"
           kind="primary"
           end="arrow-right"
-          href={incidentHref(point.incidentId, "/map")}
+          href={incidentHref(point.incidentId, from)}
         />
       ) : (
         <Caption>La consulta en el mapa no concede acceso al expediente privado.</Caption>

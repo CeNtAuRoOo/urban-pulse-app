@@ -9,9 +9,9 @@ Las [instrucciones de ejecución](../scripts/README.md) y los [requisitos del en
 | Contratos | `openapi.ps1 -Context -Validate` y `events.ps1 -Check` | Tres API públicas, contrato interno, ejemplos, dos versiones AMQP y sincronización de clases |
 | Utilidades | `test.ps1 -Target tools` | Selección de laboratorio, conciliación, cuarentena, destinos de recogida, paneles y copias de la licencia |
 | Cliente | `npm test` desde `frontend/` | Cliente HTTP, permisos y formularios con datos simulados |
-| Rendimiento | [Baterías k6](../k6/README.md) | Checks, muestras y latencias por operación en un proyecto aislado |
+| Rendimiento | [Baterías k6](../k6/README.md) | Checks, muestras y latencias por operación en un proyecto aislado. [Caché del panel](../k6/README.md#caché-del-panel-municipal) con la misma imagen municipal |
 
-La [comparación de rendimiento](#observabilidad-y-rendimiento) separa las mediciones del cliente de la actividad de los servicios. Las [pruebas del cliente](#cliente-expo) distinguen los dobles aislados de los recorridos que escriben en el laboratorio integrado.
+La [evaluación del panel](#panel-municipal-y-caché-del-31122026) compara los mismos indicadores con y sin caché. La [comparación de rendimiento anterior](#observabilidad-y-rendimiento) separa las mediciones del cliente de la actividad de los servicios. Las [pruebas del cliente](#cliente-expo) distinguen los dobles aislados de los recorridos que escriben en el laboratorio integrado.
 
 En local puedes añadir `-Docker` a cualquiera de los dos comandos de pruebas Java para ejecutar Maven y el JDK en Docker. Los informes quedan en `target/surefire-reports` y `target/failsafe-reports` del módulo correspondiente. Para reproducir la secuencia completa sigue la [guía del backend](../backend/README.md).
 
@@ -40,7 +40,7 @@ npm audit --omit=dev
 Pop-Location
 ```
 
-`npm test` comprueba la copia local de Leaflet, el contorno provincial y los avisos de licencia, y ejecuta las pruebas de Node de los servicios, permisos, formularios y recorridos con datos simulados. Para comprobar los paquetes nativos, ejecuta desde `frontend/` el mismo comando de exportación con `--platform android --output-dir "$env:TEMP/urbanpulse-android-test"` y `--platform ios --output-dir "$env:TEMP/urbanpulse-ios-test"`. Usa directorios distintos de la exportación destinada a Nginx. La exportación comprueba Metro y el código de cada plataforma. Las pruebas de permisos, almacenamiento, navegación, ficheros, ubicación y WebView en equipos reales requieren una compilación nativa.
+`npm test` comprueba la copia local de Leaflet, el contorno provincial y los avisos de licencia, y ejecuta las pruebas de Node de los servicios, permisos, formularios y recorridos con datos simulados. El panel añade pruebas de acceso acumulado, pertenencia vigente y periodos civiles de hasta 90 días. Para comprobar los paquetes nativos, ejecuta desde `frontend/` el mismo comando de exportación con `--platform android --output-dir "$env:TEMP/urbanpulse-android-test"` y `--platform ios --output-dir "$env:TEMP/urbanpulse-ios-test"`. Usa directorios distintos de la exportación destinada a Nginx. La exportación comprueba Metro y el código de cada plataforma. Las pruebas de permisos, almacenamiento, navegación, ficheros, ubicación y WebView en equipos reales requieren una compilación nativa.
 
 ### Laboratorio en navegador
 
@@ -48,9 +48,9 @@ Comprueba en Docker Desktop el proyecto, los puertos libres y los volúmenes seg
 
 | Desde `frontend/` | Alcance |
 | --- | --- |
-| `npm run test:integration` | Usa el cliente HTTP contra los tres servidores y Mailpit. Comprueba CORS, identidad, permisos, las nueve operaciones de contexto, ausencia del catálogo en el dominio, invitaciones, ETag, eventos y estadísticas. |
-| `npm run test:browser` | Abre la aplicación en Chrome. Recorre las cuentas, la revisión, el trabajo individual y colectivo, los conflictos, la privacidad, el mapa, los activos y la auditoría. Comprueba peticiones, teclado, tamaños y accesibilidad con axe. La ubicación del navegador se controla en la prueba. |
-| `npm run test:isolated` | Intercepta las tres API en el navegador y bloquea los demás destinos externos. Prueba respuestas de error, pérdida de acceso, conflictos, caducidad, fotografías y límites del mapa con dobles. Comprueba los borradores al usar Atrás y Adelante y al recuperar la conexión. Solo necesita la web local con los orígenes sintéticos. |
+| `npm run test:integration` | Usa el cliente HTTP contra los tres servidores y Mailpit. Comprueba CORS, identidad, permisos, las nueve operaciones de contexto, ausencia del catálogo en el dominio, invitaciones, ETag, eventos y estadísticas. Contrasta agregados, página y mapa del panel con el ámbito del operador y el del técnico. |
+| `npm run test:browser` | Abre la aplicación en Chrome. Recorre las cuentas, la revisión, el trabajo individual y colectivo, los conflictos, la privacidad, el mapa, los activos y la auditoría. [El recorrido del panel](../frontend/scripts/browser-dashboard.cjs) verifica el inicio por perfil, el rechazo por URL, los filtros, el zoom, el detalle y el cambio de cuenta. Comprueba peticiones, teclado, tamaños y accesibilidad con axe. La ubicación del navegador se controla en la prueba. |
+| `npm run test:isolated` | Intercepta las tres API en el navegador y bloquea los demás destinos externos. Prueba respuestas de error, pérdida de acceso, conflictos, caducidad, fotografías y límites del mapa con dobles. Simula errores parciales del panel y el fallo del callejero. Comprueba los borradores al usar Atrás y Adelante y al recuperar la conexión. Solo necesita la web local con los orígenes sintéticos. |
 
 Las dos primeras baterías **escriben datos**. [El control de entorno](../frontend/scripts/test-lab.cjs) verifica el proyecto integrado, los servicios y el seed antes de comenzar. El límite de accesos por IP o cuenta se comparte entre baterías y recorridos a mano. Si llega un 429, respeta `Retry-After` antes de repetir la prueba. El almacén de objetos permanece deshabilitado. Las pruebas de fotografías con dobles y el tratamiento del fallo real del almacén no acreditan una subida a un proveedor. Para repetir los recorridos a mano, consulta [Desarrollo](development.md#recorridos-del-cliente). Al terminar, detén el laboratorio con `./scripts/run.ps1 -Mode integration -Seed -Web -Action stop` desde la raíz.
 
@@ -64,6 +64,87 @@ El [lanzador](../tools/integration/lab.mjs) usa el perfil `lab` de [Compose](../
 El [E2E](../tools/integration/integration-e2e.mjs) carga identidades mínimas en una base vacía. Con `-Seed` sustituye esa preparación por dos ejecuciones del seed completo y comprueba su idempotencia. Interrumpe el broker, reinicia el dominio, detiene el consumidor y prueba ingesta sin autorización disponible. Simula una reentrega cambiando el estado de publicación de hechos sintéticos ya confirmados. Comprueba la respuesta de las sondas ante la pérdida y recuperación del PostgreSQL municipal. Estas operaciones mutativas se limitan al proyecto efímero.
 
 La [conciliación](../tools/integration/reconcile.mjs) compara la cantidad y el SHA-256 de los cuerpos ordenados por UUID. Normaliza instantes y nulos opcionales y excluye metadatos de transporte y recepción. El ensayo contrasta también cada pareja de hechos de alta, reentrega sin segunda inserción, permisos, CORS, contexto y correlación HTTP. Al salir, el lanzador comprueba la pertenencia de recursos antes de retirarlos. Una interrupción externa puede dejar recursos que requieren identificación y revisión antes de su retirada.
+
+## Panel municipal y caché del 31/12/2026
+
+Pruebas locales sobre `aaaadb2e4ee4757b54c2aa1fc2d9395019188ab5` con los cambios de la rama del panel sin confirmar. Se utilizaron Windows, PowerShell 7, Node 24.22.3, npm 11.19.1 y Docker Desktop con motor Linux. Los nombres de scripts se refieren a [scripts/](../scripts/README.md) desde la raíz. Los comandos del cliente se ejecutaron en `frontend/`.
+
+### Servidores y pruebas con bases desechables
+
+`./scripts/test.ps1 -Docker` terminó correctamente. Se contrastaron los resúmenes de Maven con los XML generados en esta ejecución. Se excluyeron cinco informes antiguos del catálogo que ya se había trasladado a Python.
+
+| Servicio | Surefire | Failsafe | Fallos / errores / omitidas |
+| --- | ---: | ---: | ---: |
+| Dominio, perfil `postgres-it` | 218 en 45 informes | 316 en 20 informes | 0 / 0 / 0 |
+| Auditoría, perfil `integration` | 36 en 5 informes | 44 en 1 informe | 0 / 0 / 0 |
+
+El dominio incluyó las cuatro pruebas de `StatisticsCacheTest` y cuatro recorridos del panel entre las 90 pruebas de `ProcessingPostgresIT`. Cubren la caché tras un cambio confirmado y tras rollback, bajas de equipo, nueva autorización, sustitución y fin de asignación, pérdida de rol con la caché caliente, absorción, primera resolución tras reapertura, los dos cambios de hora y filtros combinados. También pasaron los 22 casos de `MapPostgresIT` y los cinco de `MapPerformancePostgresIT`. Se corrigieron un constructor de prueba desactualizado y coordenadas de prueba fuera del contorno provincial antes de la ejecución completa.
+
+Javadoc terminó con `-Ddoclint=all` en ambos servicios. Tras completar once descripciones se repitió `mvn -o -B -ntp clean javadoc:javadoc -Ddoclint=all` en el contenedor Maven del dominio. Quedaron avisos por constructores implícitos (51 en dominio y 8 en auditoría), incluidos los de clases con constructor generado por Lombok. La nueva imagen de dominio repitió las 218 pruebas de Surefire.
+
+Contexto pasó 113 pruebas de pytest con PostGIS, lint y formato de 29 ficheros. La construcción de su imagen de pruebas incluye el control del paquete fuente y del wheel con `check_distribution.py`.
+
+### Contratos, cliente y entrega eventual
+
+| Comprobación local | Resultado |
+| --- | --- |
+| `openapi.ps1 -Context -Validate`, `openapi.ps1` y `events.ps1 -Check` | FastAPI y JSON versionado coincidentes. Redocly validó las cuatro fuentes y los dos bundles. Pasaron 10 pruebas de contratos y eventos. Una copia sin derivados ni dependencias instaladas produjo los mismos YAML. Se abrió ReDoc sin recursos remotos |
+| `openapi.ps1 -Swagger` y Chrome | En 127.0.0.1:8890, `Try it out` en estadísticas dio 401 sin token y 200 autorizado en 8080. También 200 en `/audit-events` de 8081 y `/api/v1/datasets` de 8083. Cambio de contrato sin heredar autorización, almacenamiento web vacío, rutas fuera de la lista permitida con 404 y puerto cerrado al terminar |
+| `run.ps1 -Action config` | Ocho configuraciones en una copia con los entornos sintéticos de CI. Modos `dev`, `backend`, `audit` e `integration`, sin visores y con `-Observability -LogLevel DEBUG`. Integración con `-Seed -Web` |
+| `test.ps1 -Target independent` | Autorización delegada, reinicio, recepción sin identidad y recuperación con doble HTTP |
+| `test.ps1 -Target e2e` | Repetición con las imágenes finales y las identidades mínimas de CI. Alta sin broker, reentrega, parada y recuperación del consumidor, del dominio y de PostgreSQL. Se conciliaron 2 y 4 eventos sin duplicados |
+| `test.ps1 -Target e2e -Seed` | Dos cargas idempotentes, historial delegado con 1.000 destinos, interrupciones y reentrega. Ejecución anterior al ajuste de cierre ordenado. Conciliación de cantidad y SHA-256 con 11.572, 11.574 y 11.576 eventos |
+| `test.ps1 -Target tools` y `diagrams.ps1` | 33 pruebas de Node y 6 de Python. Se generaron 25 SVG y se inspeccionaron visualmente las ocho vistas modificadas, incluida la secuencia del panel |
+| `k6.ps1 -Suite offline` y `k6.ps1 -Suite binary` | 95 pruebas sin carga y 3 con el binario de CI y respuestas sintéticas. Incluyen variación del orden de propiedades y cambios semánticos |
+| `npm ci`, `npm test`, `npx tsc --noEmit`, `npm run lint` y `npx expo install --check` | 48 pruebas de Node sin omisiones, tipos, reglas del cliente y compatibilidad del SDK correctos. Los [avisos de npm](../SECURITY.md) se revisaron aparte |
+| `npx expo export --platform all --max-workers 2` y [Dockerfile](../frontend/Dockerfile) | Bundles web, Android e iOS. Imagen final construida con tres orígenes HTTPS de prueba. En un contenedor sin red externa, `nginx -t` correcto y `GET /dashboard` devolvió el mismo HTML que `index.html`. Sin `.env` ni consola Swagger |
+| `npm run test:integration` | 16 grupos contra las tres API y Mailpit. En un contraste adicional con los esquemas del bundle se validaron 24 respuestas de los tres recursos, con y sin filtros. Se comprobaron 12 denegaciones 403 sin resultados para ciudadanía y auditoría |
+| `npm run test:browser` | 17 grupos en Chrome con API reales. Seis perfiles, ámbitos, zoom, detalle y vuelta, paginación, fechas, cambio de cuenta, teclado y axe. Inspección a 360, 390, 768 y 1.440 px. Después de los recorridos y la integración se conciliaron 11.724 eventos |
+| `npm run test:isolated` | 12 grupos con dobles. Incluyen falta de permiso, datos no disponibles, 422, 429, 503 y fallo de teselas. Sin tráfico al callejero |
+
+La exportación de JavaScript no acredita la compilación ni la ejecución en dispositivos. Sin emulador Android, simulador de iOS ni dispositivos disponibles en esta sesión de Windows. Tampoco se verificaron proveedores de correo, almacenamiento, callejero o datos externos, despliegue en AWS ni los jobs remotos de CI.
+
+En esta máquina la web llegó a agotar la memoria al solapar laboratorios. También hubo un 429 tras repetir inicios de sesión y una lectura de historial antes de terminar la publicación del seed. Se aisló la ejecución, se dejó conciliar la cola y se repitieron los recorridos completos sin cambiar las cuotas ni rebajar las aserciones. Al reproducir, deja que termine la entrega inicial antes de ensayar la auditoría. Los datos no están disponibles en ambos servicios de forma simultánea.
+
+### Regresión k6
+
+Se ejecutó `./scripts/k6.ps1 -Suite` con los argumentos de la tabla. Los tres laboratorios partieron de 11.572 eventos conciliados. En cada uno se verificaron los tres efectos adicionales de las escrituras. Se conservan las [referencias históricas](#observabilidad-y-rendimiento) por separado.
+
+| Argumentos | Peticiones | Comprobaciones | Fallidas |
+| --- | ---: | ---: | ---: |
+| `smoke` | 52 | 197 | 0 |
+| `acceptance` | 6.173 | 26.381 | 0 |
+| `acceptance -Observability` | 6.172 | 26.377 | 0 |
+
+El smoke valida el funcionamiento. Cada aceptación incluye tres series de 2.000 lecturas, la llegada programada (121 y 120 peticiones respectivamente), las lecturas de comprobación y cinco peticiones del recorrido de escritura (un alta, una corrección y tres lecturas). El primer arranque sin visores se interrumpió al esperar a RabbitMQ antes de emitir carga. Se repitió en un proyecto nuevo.
+
+### Comparación del agregado municipal
+
+**Hipótesis.** En consultas globales repetidas, evitar la agrupación en PostgreSQL debería reducir la latencia manteniendo la comprobación de permisos. Se ejecutó `./scripts/k6.ps1 -Suite dashboard -Observability` con el [procedimiento reproducible](../k6/README.md#caché-del-panel-municipal). k6 2.4.0 en Windows amd64, motor Docker 29.10.1 Linux con 16 CPU visibles y 3.961.159.680 bytes de memoria. Una instancia municipal, capacidad 128 entradas, caducidad 30 s.
+
+La sesión `2026-12-31T17-27-20.613Z` de `k6/results/` utilizó la misma imagen (`sha256:fad0d5308746…`), PostgreSQL y datos en ambos modos. Tras dos cargas idempotentes se conciliaron 11.572 eventos. Un operador virtual alternó sin pausa cuatro selecciones sobre 9.999 incidencias de 10.000 reportes. Se recreó solo el proceso municipal, primero sin caché y luego con ella. La base siguió caliente. Los resúmenes locales `cache-off.summary.json` y `cache-on.summary.json` conservan la identidad completa de la imagen, las muestras y los contadores. Los artefactos se excluyen de Git.
+
+| Medida | Desactivada | Activada |
+| --- | ---: | ---: |
+| Primer recorrido, media de 4 lecturas en ms | 46,892 | 40,555 |
+| Calentamiento, media de 20 lecturas en ms | 25,866 | 11,225 |
+| 300 lecturas posteriores, p50 en ms | 20,080 | 7,973 |
+| p95 en ms | 33,806 | 12,504 |
+| p99 en ms | 44,187 | 13,623 |
+| Caudal de las 324 peticiones en peticiones/s | 45,433 | 100,110 |
+| Aciertos / fallos de búsqueda / omisiones | 0 / 0 / 324 | 320 / 4 / 0 |
+| Cálculos correctos del agregado / entradas al final | 324 / 0 | 4 / 4 |
+| Comprobaciones superadas / fallidas | 1.296 / 0 | 1.296 / 0 |
+
+Las medias iniciales se obtuvieron de `http_req_duration` con tráfico nominal y las etiquetas `cold` y `warmup`. Los percentiles corresponden solo a `statistics`. Hubo cero fallos HTTP, semánticos o iteraciones descartadas. Prometheus midió 325 peticiones públicas por ventana contando también la comprobación del perfil. El contraste posterior excluyó la hora de cálculo, conservó el orden de las series y verificó los agregados, totales paginados, ámbito técnico y mapa. La Outbox conservó su tamaño.
+
+**Resultado.** En esta secuencia se evitaron 320 de 324 cálculos (98,77 %) y el p95 bajó un 63,0 %. `dashboard_query.success` cuenta cargas de la consulta agregada. Las consultas de autorización siguen ejecutándose en los aciertos. La reducción de cargas se verificó con Micrometer y con las pruebas del repositorio simulado. Las cuatro expresiones de la vista `up-dashboard` provisionada en Grafana devolvieron series en Prometheus en ambas fases. La inspección de la muestra de registros de dominio y auditoría no detectó tokens ni datos personales.
+
+En otra comprobación, `EXPLAIN (ANALYZE, BUFFERS)` de la [consulta global](../backend/src/main/java/es/grupo18/urbanpulse/incidents/repository/StatisticsRepository.java) sin filtros recorrió `incidents` una vez (9.999 filas, 155 aciertos de búfer compartido en ese nodo). Planificación de 6,969 ms y ejecución de 27,080 ms. La cohorte completa requiere leer todas las filas elegibles. Ese plan no justifica un índice nuevo.
+
+**Límites.** Una serie por modo, orden fijo, sin escrituras concurrentes, sin saturación, con solo cuatro claves y una ventana inferior al TTL. El arranque, la compilación de la JVM y el estado de PostgreSQL pueden influir. La muestra fría es demasiado pequeña para atribuir diferencias a la caché. Los valores no estiman capacidad en producción ni cubren múltiples réplicas. Las [pruebas de caché](../backend/src/test/java/es/grupo18/urbanpulse/incidents/service/StatisticsCacheTest.java) cubren caducidad, evicción, fallos y concurrencia por separado.
+
+Se descartaron ejecuciones interrumpidas durante la preparación y un primer ensayo en el que el comparador dependía del orden de las propiedades JSON. Se corrigió esa comparación y se probó con el binario que una variación de valores continúa provocando el fallo. La tabla recoge solo la ejecución completa posterior.
 
 ## Observabilidad y rendimiento
 

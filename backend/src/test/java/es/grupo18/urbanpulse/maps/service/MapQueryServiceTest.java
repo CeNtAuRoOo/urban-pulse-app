@@ -10,6 +10,7 @@ import org.springframework.dao.QueryTimeoutException;
 import org.junit.jupiter.api.Test;
 
 import es.grupo18.urbanpulse.incidents.model.IncidentStatus;
+import es.grupo18.urbanpulse.incidents.service.IncidentVisibility;
 import es.grupo18.urbanpulse.maps.dto.MapFeatureDTO;
 import es.grupo18.urbanpulse.maps.repository.MapIncidentRepository;
 import es.grupo18.urbanpulse.shared.error.ApiException;
@@ -26,12 +27,12 @@ import static org.mockito.Mockito.when;
 class MapQueryServiceTest {
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final OperationMetrics metrics = new OperationMetrics(registry);
-    private final MapVisibilityPolicy visibility = mock(MapVisibilityPolicy.class);
+    private final IncidentVisibility visibility = mock(IncidentVisibility.class);
     private final MapIncidentRepository repository = mock(MapIncidentRepository.class);
     private final MapQueryService service = new MapQueryService(metrics, visibility, repository, new MapTitlePolicy());
     private final UUID actor = UUID.randomUUID();
     private final MapQuery query = new MapQuery(36, -6, 38, -3, 8, null, null);
-    private final MapVisibilityPolicy.Access access = new MapVisibilityPolicy.Access(actor, false);
+    private final IncidentVisibility.Access access = new IncidentVisibility.Access(actor, false);
 
     @Test
     void distinguishesTotalsAndProjectsOnlyPermittedFields() {

@@ -12,10 +12,10 @@
     "generate": "node run.mjs generate"
   },
   "devDependencies": {
-    "@redocly/cli": "2.16.0",
+    "@redocly/ajv": "8.18.3",
+    "@redocly/cli": "2.99.0",
+    "ajv-formats": "3.0.1",
+    "swagger-ui-dist": "5.36.0",
     "yaml": "1.10.3"
-  },
-  "overrides": {
-    "styled-components": "6.6.0"
   }
 }

@@ -1,53 +1,79 @@
 StatisticsDTO:
   type: object
-  description: Diseño de agregados por incidencia operativa. Cada expediente se cuenta una vez y se excluyen los absorbidos.
+  description: Cada expediente autorizado cuenta una vez. Los grupos ausentes tienen recuento cero.
+  additionalProperties: false
+  required: [calculatedAt, total, active, urgentActive, resolutionSample, meanResolutionHours, byStatus, byPriority, byCategory, byDepartment, createdDaily]
   properties:
-    from:
-      type: string
-      format: date
-    to:
-      type: string
-      format: date
-    totalIncidents:
+    calculatedAt: {type: string, format: date-time}
+    total: {type: integer, format: int64, minimum: 0}
+    active:
       type: integer
+      format: int64
       minimum: 0
+      description: Todos salvo RESOLVED y CLOSED.
+    urgentActive:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Activos HIGH o CRITICAL. Se excluyen las prioridades ausentes.
+    resolutionSample: {type: integer, format: int64, minimum: 0}
+    meanResolutionHours:
+      type: number
+      nullable: true
+      minimum: 0
+      description: Horas reales desde el alta hasta la primera transición válida a RESOLVED, incluso tras reapertura. Null sin muestra.
     byStatus:
       type: array
+      maxItems: 6
       items:
-        $ref: "./analitica.yaml#/CountBucketDTO"
+        $ref: "#/CountBucketDTO"
+    byPriority:
+      type: array
+      maxItems: 5
+      items:
+        $ref: "#/CountBucketDTO"
     byCategory:
       type: array
+      maxItems: 14
       items:
-        $ref: "./analitica.yaml#/CountBucketDTO"
-    byDistrict:
+        $ref: "#/CountBucketDTO"
+    byDepartment:
       type: array
+      maxItems: 14
       items:
-        $ref: "./analitica.yaml#/CountBucketDTO"
-    averageResolutionHours:
-      type: number
-      minimum: 0
-  required:
-    - from
-    - to
-    - totalIncidents
-    - byStatus
-    - byCategory
-    - byDistrict
+        $ref: "#/CountBucketDTO"
+    createdDaily:
+      type: array
+      maxItems: 90
+      description: Altas de cada día del periodo o 30 días hasta la última alta filtrada cuando se omiten fechas. Sin fechas ni altas devuelve una serie vacía.
+      items:
+        type: object
+        required: [date, count]
+        properties:
+          date: {type: string, format: date}
+          count: {type: integer, format: int64, minimum: 0}
+  example:
+    calculatedAt: "2026-10-25T18:00:00Z"
+    total: 1
+    active: 1
+    urgentActive: 0
+    resolutionSample: 0
+    meanResolutionHours: null
+    byStatus: [{key: PENDING, name: null, other: false, count: 1}]
+    byPriority: [{key: null, name: null, other: false, count: 1}]
+    byCategory: [{key: null, name: null, other: false, count: 1}]
+    byDepartment: [{key: null, name: null, other: false, count: 1}]
+    createdDaily: [{date: "2026-10-25", count: 1}]
 
 CountBucketDTO:
   type: object
+  description: Código de estado o prioridad, o UUID y nombre de catálogo. Los 12 valores de catálogo más frecuentes se desglosan. El resto lleva other=true. Sin clasificar lleva key y name nulos y other=false.
+  required: [key, name, other, count]
   properties:
-    key:
-      type: string
-    label:
-      type: string
-    count:
-      type: integer
-      minimum: 0
-  required:
-    - key
-    - label
-    - count
+    key: {type: string, nullable: true}
+    name: {type: string, nullable: true}
+    other: {type: boolean}
+    count: {type: integer, format: int64, minimum: 1}
 
 ZoneAnalysisDTO:
   type: object

@@ -12,6 +12,7 @@ import java.util.UUID;
 
 import lombok.extern.slf4j.Slf4j;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -39,15 +40,22 @@ public class OutboxRecorder implements AuditRecorder {
             """;
     private final JdbcTemplate jdbc;
     private final EventContract contract;
+    private final ApplicationEventPublisher events;
     private final JsonMapper mapper = JsonMapper.builder().build();
+
+    /** Señal local sin datos del evento. Los lectores esperan al commit de la transacción municipal. */
+    public record DomainChange() {
+    }
 
     /**
      * Prepara la inserción de hechos validados en la transacción de dominio.
      *
      * @param jdbc     conexión transaccional del dominio
      * @param contract misma validación que aplica el consumidor
+     * @param events señales internas de la aplicación
      */
-    public OutboxRecorder(JdbcTemplate jdbc, EventContract contract) {
+    public OutboxRecorder(JdbcTemplate jdbc, EventContract contract, ApplicationEventPublisher events) {
+        this.events = events;
         this.jdbc = jdbc;
         this.contract = contract;
     }
@@ -95,7 +103,7 @@ public class OutboxRecorder implements AuditRecorder {
         return new Object[] { id, new String(body, StandardCharsets.UTF_8), Timestamp.from(at) };
     }
 
-    private static String correlation() {
+    private String correlation() {
         var existing = (String) TransactionSynchronizationManager.getResource(CORRELATION);
         if (existing != null)
             return existing;
@@ -117,6 +125,7 @@ public class OutboxRecorder implements AuditRecorder {
                 TransactionSynchronizationManager.unbindResourceIfPossible(CORRELATION);
             }
         });
+        events.publishEvent(new DomainChange());
         return value;
     }
 }

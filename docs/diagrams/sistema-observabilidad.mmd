@@ -10,7 +10,7 @@ flowchart TB
     subgraph habitual["Proyecto de desarrollo o integración"]
         direction TB
         lector["Grafana · 3000<br/>Usuario local y SQLite"] -->|PromQL| ts["Prometheus · 9090<br/>Series en volumen del proyecto"]
-        ts -.->|GET protegido| j["Backend y Audit Service<br/>Micrometer · /actuator/prometheus"]
+        ts -.->|GET protegido| j["Backend y Audit Service<br/>Micrometer · /actuator/prometheus<br/>Caché solo en el dominio"]
         ts -.->|GET protegido| u["API de contexto<br/>FastAPI · /metrics"]
         ts -.->|GET protegido| c["Programador · 9091 interno<br/>Python · /metrics"]
         c -->|Último turno| db[("PostGIS de contexto")]
@@ -21,7 +21,7 @@ flowchart TB
         direction TB
         client["k6 y lanzador Node.js<br/>en el host"] -->|HTTP| servicios["Backend y Audit Service<br/>Imágenes del laboratorio"]
         client -.->|Remote Write y PromQL| pl["Prometheus de la sesión"]
-        gl["Grafana de la sesión"] -->|PromQL| pl
+        gl["Grafana de la sesión<br/>Incluye caché y consultas"] -->|PromQL| pl
         pl -.->|GET con clave distinta| servicios
         client -->|Muestras, checks y resumen| data[("Informes locales de k6")]
         servicios -->|JSON a consola| dl["Docker · registros del ensayo"]

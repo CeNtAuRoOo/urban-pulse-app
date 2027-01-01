@@ -1,6 +1,6 @@
 # DD-004 — Privacidad del mapa provincial y consulta de activos
 
-La consulta provincial lee cuenta, ámbito y posiciones en REPEATABLE READ. El personal global ve la posición operativa exacta. También la ven la coordinación vigente de su departamento activo, el técnico elegible de la asignación actual y el informante de al menos un reporte validado del expediente. Para los demás, la presencia de algún reporte validado habilita la posición aproximada. Los expedientes absorbidos se excluyen antes del agrupamiento. Los predicados EXISTS conservan una sola posición por expediente y la precisión de ese punto no confiere acceso al detalle. El indicador canAccessPrivateDetail se activa por permiso global, coordinación vigente o trabajo elegible. El predicado de trabajo se aplica también al excluir las posiciones exactas del conjunto aproximado antes de agrupar.
+El visor ordinario, sin parámetro `scope`, lee cuenta, ámbito y posiciones en REPEATABLE READ. El personal global ve la posición operativa exacta. También la ven la coordinación vigente de su departamento activo, el técnico elegible de la asignación actual y el informante de al menos un reporte validado del expediente. Para los demás, la presencia de algún reporte validado habilita la posición aproximada. Los expedientes absorbidos se excluyen antes del agrupamiento. Los predicados EXISTS conservan una sola posición por expediente y la precisión de ese punto no confiere acceso al detalle. El indicador canAccessPrivateDetail se activa por permiso global, coordinación vigente o trabajo elegible. El predicado de trabajo se aplica también al excluir las posiciones exactas del conjunto aproximado antes de agrupar.
 
 ## Procedencia del contorno provincial
 
@@ -91,8 +91,12 @@ al viewport/filtros/usuario actual, por lo que pueden cambiar al desplazar el ma
 La posición es la del miembro con menor UUID lexicográfico; permanece dentro de
 provincia y viewport y nunca promedia posiciones ocultas.
 
-SQL aplica visibilidad, filtro espacial, estado y categoría antes de agrupar. Devuelve
-como máximo 1001 filas de proyección (1000 + centinela); nunca entidades JPA completas.
+SQL aplica visibilidad, filtro espacial, estado y categoría antes de agrupar. Con
+`scope=operational`, el [panel municipal](DD-007-dashboard-municipal.md) limita los
+candidatos a incidencias con acceso privado vigente. Ser informante o poder ver una
+posición pública no basta. En este ámbito puede restringir también por prioridad,
+departamento y periodo de alta. Ambos modos comparten el límite de 1.001 filas de
+proyección (1.000 resultados y un centinela).
 La fila centinela produce 422 MAP_RESULT_LIMIT y no una respuesta truncada. `count`
 es el número de gráficos y `totalIncidents` la suma de sus incidencias. El trabajo
 interno de PostgreSQL sí depende del volumen visible: tiene timeout 5 s y puede usar
