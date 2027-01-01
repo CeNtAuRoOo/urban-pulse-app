@@ -58,6 +58,12 @@ Configurar emisor JWT, secretos Base64 independientes para JWT y los dos HMAC, u
 
 CI utiliza dobles S3 y PostgreSQL efímero. La preparación productiva incluye comprobar imagen web, migraciones, permisos efectivos, entrega SMTP, controles de acceso al bucket y restauración. El estado de CD, observabilidad y pruebas externas figura en el [registro operativo](pending.md#operación).
 
+## Límites de la configuración local
+
+La [matriz Twelve-Factor](architecture.md#evaluación-twelve-factor) identifica qué se ha comprobado localmente y qué depende del destino. La imagen de Expo fija los tres orígenes públicos durante la exportación. No se inyectan secretos de los servicios ni se publica Swagger UI en Nginx. Excluye del CORS de destino la consola de loopback y las direcciones de desarrollo.
+
+La [caché de estadísticas](adr/ADR-022-analitica-operativa.md) es por proceso. Antes de usar varias réplicas decide si se tolera la antigüedad hasta el TTL y cómo se coordinan cuotas e invalidación. Puede desactivarse. Las APIs Java reservan hasta 20 s por fase de cierre y el Compose municipal permite 30 s de parada. Mide el ciclo completo, especialmente con entregas en curso, antes de fijar la gracia en destino. AWS sigue pendiente.
+
 ## Observabilidad en un entorno de destino
 
 [Prometheus y Grafana](observability.md) se han preparado para uso local. No traslades el fichero opcional de Compose, las credenciales de demostración ni el receptor de k6 a un despliegue. Conserva los flujos JSON de consola en INFO y acuerda acceso, rotación, retención y borrado con el operador. Los UUID de diagnóstico pueden permitir vincular actividad.
