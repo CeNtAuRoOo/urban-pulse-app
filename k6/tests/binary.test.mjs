@@ -71,3 +71,35 @@ test("Arrival sin VU disponibles pierde iteraciones aunque las respuestas son co
   assert.match(result.log, /100\.00%/);
   assert.ok(replies > 1 && replies < 50);
 });
+
+test("El binario compara valores del panel sin depender del orden de las propiedades JSON", async t => {
+  const profile = me("operator");
+  let reads = 0;
+  let change = false;
+  const BASE_URL = await local(t, (request, res) => {
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    if (request.url === "/api/v1/users/me") return res.end(JSON.stringify(profile));
+    assert.match(request.url, /^\/api\/v1\/analytics\/statistics/);
+    const total = 9999;
+    const groups = [{ key: "PENDING", name: null, other: false, count: total }];
+    const absent = [{ key: null, name: null, other: false, count: total }];
+    const result = {
+      calculatedAt: new Date().toISOString(), total, active: total, urgentActive: 0,
+      byStatus: groups, byCategory: absent, byDepartment: absent, byPriority: absent,
+      resolutionSample: 0, meanResolutionHours: null, createdDaily: [],
+    };
+    if (++reads > 4) {
+      if (change) result.active--;
+      return res.end(JSON.stringify(Object.fromEntries(Object.entries(result).reverse())));
+    }
+    res.end(JSON.stringify(result));
+  });
+  const settings = { BASE_URL, AUDIT_BASE_URL: await local(t, () => assert.fail()),
+    OPERATOR_TOKEN: syntheticToken(profile.id) };
+  for (change of [false, true]) {
+    reads = 0;
+    const result = await run("dashboard", settings);
+    assert.equal(result.code, change ? 99 : 0, result.log);
+    assert.equal(reads, 324);
+  }
+});

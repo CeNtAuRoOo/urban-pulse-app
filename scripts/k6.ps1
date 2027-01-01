@@ -2,7 +2,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Suite')]
 param(
     [Parameter(ParameterSetName = 'Suite')]
-    [ValidateSet('offline', 'binary', 'smoke', 'acceptance', 'load', 'stress', 'spike', 'soak', 'explore')]
+    [ValidateSet('offline', 'binary', 'smoke', 'acceptance', 'dashboard', 'load', 'stress', 'spike', 'soak', 'explore')]
     [string]$Suite = 'acceptance',
 
     [Parameter(Mandatory, ParameterSetName = 'Scenario')]

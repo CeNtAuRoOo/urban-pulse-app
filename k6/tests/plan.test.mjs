@@ -14,6 +14,7 @@ test("la selección parcial solo habilita los escenarios solicitados", () => {
 });
 
 test("el smoke y la aceptación incluyen la escritura y separan la exploración", () => {
+  assert.deepEqual([...plan("dashboard")], ["cache-off", "cache-on"]);
   const smoke = plan("smoke");
   assert.equal(smoke.size, 7);
   assert.ok(smoke.has("write"));

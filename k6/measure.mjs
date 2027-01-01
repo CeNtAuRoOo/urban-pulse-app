@@ -55,7 +55,7 @@ export function measure(points, expected, audit = false) {
     latency.sort((a, b) => a - b);
     return { name, requests, httpErrors, invalid: audit ? null : invalid,
       httpErrorRate: requests ? httpErrors / requests : null, semanticErrorRate: validations ? invalid / validations : null,
-      p95ms: percentile(latency, .95), p99ms: percentile(latency, .99) };
+      p50ms: percentile(latency, .50), p95ms: percentile(latency, .95), p99ms: percentile(latency, .99) };
   });
   const requests = operations.reduce((n, row) => n + row.requests, 0);
   return { requests, iterations, dropped, checks, failedChecks, elapsedSeconds: +elapsed.toFixed(3),

@@ -27,6 +27,7 @@ test("El informe señala fallos concentrados y descartes aunque el global sea pe
   const report = measure(raw, plan);
   assert.deepEqual(report.problems, []);
   assert.equal(report.requestsPerSecond, 200);
+  assert.equal(report.operations[0].p50ms, 50.5);
   assert.equal(report.operations[0].p95ms, 95.05);
   assert.equal(report.operations[0].p99ms, 99.01);
   raw.find(p => p.metric === "http_req_failed" && p.data.tags.operation === "detail").data.value = 1;
