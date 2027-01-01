@@ -1,8 +1,8 @@
 # Documentos de diseño
 
-Los diseños DD-001 a DD-004 describen la implementación de referencia. Los DD-005 a DD-009 conservan su estado de borrador. Sus notas distinguen la implementación comprobable de la validación del diseño y las ampliaciones pendientes.
+DD-001 a DD-004 describen la implementación de referencia. El 31/12/2026 se registró la aceptación por el equipo de DD-005 a DD-009. El estado de diseño no acredita una prueba, la aprobación del profesor ni el despliegue.
 
-Los ADR conservan los motivos de elección. Para proponer un cambio se utiliza la [plantilla del curso](design-docs-template.md), identificando la hipótesis, alternativas y validación. La incorporación de estas descripciones no registra una aprobación nueva.
+Los ADR conservan los motivos de elección. Para proponer un cambio se utiliza la [plantilla del curso](design-docs-template.md), identificando la hipótesis, alternativas y validación.
 
 | Diseño                                                                 | Límite                                                                                                                      |
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -10,9 +10,9 @@ Los ADR conservan los motivos de elección. Para proponer un cambio se utiliza l
 | [DD-002 Expediente](DD-002-expediente.md)                              | Reporte y expediente, versiones, reasociación y derivación                                                                  |
 | [DD-003 Evidencias](DD-003-evidencias.md)                              | Fotografías del reporte, autorización y compensación SQL/S3                                                                 |
 | [DD-004 Territorio](DD-004-territorio.md)                              | Publicación del expediente, precisión por ámbito y consultas espaciales                                                     |
-| [DD-005 Contexto urbano](DD-005-contexto-urbano.md)                    | Python y REST, catálogo, CKAN y AEMET. Implementación en revisión                                                      |
-| [DD-006 Duplicados y activos](DD-006-duplicados.md)                    | Asociación de incidencias con activos urbanos y trazabilidad                                                                |
-| [DD-007 Dashboard municipal](DD-007-dashboard-municipal.md)            | Mapa, indicadores y filtros con autorización técnica vigente en el backend                                                                        |
+| [DD-005 Contexto urbano](DD-005-contexto-urbano.md)                    | Python y REST, catálogo, CKAN y AEMET. Servicio integrado                                                      |
+| [DD-006 Duplicados y activos](DD-006-duplicados.md)                    | Reasociación de reportes disponible. Vínculo a activos pendiente                                                                |
+| [DD-007 Dashboard municipal](DD-007-dashboard-municipal.md)            | Panel, consultas y caché global de [ADR-022](../adr/ADR-022-analitica-operativa.md)                                                                        |
 | [DD-008 Almacenamiento de imágenes](DD-008-almacenamiento-imagenes.md) | Almacenamiento privado y evidencias técnicas por asignación implementados                                                       |
 | [DD-009 Auditoría](DD-009-auditoría.md)                                | Integración con Outbox, consulta delegada e historial. [ADR-019](../adr/ADR-019-auditoria-integrada.md) |
 

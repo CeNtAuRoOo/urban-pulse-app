@@ -1,6 +1,6 @@
 # Contrato de acontecimientos v1 y v2
 
-El dominio escribe acontecimientos v2. Auditoría admite [v1](event-v1.schema.yaml) y [v2](event-v2.schema.yaml), incluidas reentregas de mensajes históricos y pruebas independientes. La [matriz de emisores](producers.md) distingue acciones disponibles y reservadas. [ADR-019](../adr/ADR-019-auditoria-integrada.md) recoge las decisiones. DD-009 conserva el estado de borrador.
+El dominio escribe acontecimientos v2. Auditoría admite [v1](event-v1.schema.yaml) y [v2](event-v2.schema.yaml), incluidas reentregas de mensajes históricos y pruebas independientes. La [matriz de emisores](producers.md) distingue acciones disponibles y reservadas. [ADR-019](../adr/ADR-019-auditoria-integrada.md) recoge las decisiones. El equipo ha aceptado [DD-009](../design-docs/DD-009-auditoría.md). La señal de invalidación de [ADR-022](../adr/ADR-022-analitica-operativa.md) vive solo en el proceso municipal y se aplica tras el commit. No añade un hecho ni modifica las versiones del contrato de RabbitMQ.
 
 Cada mensaje es JSON UTF-8 de hasta 32.768 bytes. `EventContract` y Bean Validation comprueban también invariantes entre campos. Se rechazan propiedades desconocidas, claves repetidas, tokens adicionales y conversiones implícitas. No se admiten serialización Java ni cabeceras que seleccionen clases. Los límites de texto se miden en puntos de código. Se rechazan NUL y sustitutos Unicode sin pareja. El esquema expresa las restricciones estructurales. La comprobación de bytes, duplicados y relaciones semánticas corresponde al lector.
 

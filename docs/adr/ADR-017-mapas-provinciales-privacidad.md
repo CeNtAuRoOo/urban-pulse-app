@@ -4,7 +4,7 @@ ADR-017: Mapas provinciales, publicación y privacidad
 
 ## Estado
 
-Implementado.
+Aceptado e implementado. El panel restringe el conjunto mediante el ámbito operativo de [ADR-022](ADR-022-analitica-operativa.md).
 
 ## Fecha
 

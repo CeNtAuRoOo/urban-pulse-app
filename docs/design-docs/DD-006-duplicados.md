@@ -2,20 +2,20 @@
 
 | Metadato                | Valor                                                                                                                                                                                                                 |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Estado                  | Borrador, pendiente de validación                                                                                                                                                                                     |
+| Estado | Aceptado por el equipo. Reasociación implementada, vínculo a activos pendiente |
 | Autoría                 | Grupo 18 — Nicolai Pirela                                                                                                                                                                                             |
-| Fecha / última revisión | 2026-11-30                                                                                                                                                                                                            |
+| Fecha / última revisión | 2026-11-30 / 2026-12-31 |
 | Iteración               | Iteración 2 — Asociación de incidencias con activos urbanos                                                                                                                                                           |
-| Revisores               | Miembros de UrbanPulse y el profesor                                                                                                                                                                                  |
+| Revisión | Aceptación del equipo comunicada el 31/12/2026. Sin constancia de aprobación docente |
 | Enlaces                 | RF16, [DD-002](DD-002-expediente.md), [DD-004](DD-004-territorio.md), [ADR-018](../adr/ADR-018-catalogo-espacial.md), [PR #34](https://github.com/CeNtAuRoOo/urban-pulse-app/pull/34), [OpenAPI](../api/backend/base-openapi.yaml) |
 
 ## 1. Resumen ejecutivo
 
-Proponemos ampliar la gestión de incidencias para identificar el activo urbano afectado por un problema. El operador podrá seleccionarlo en el mapa o consultar sugerencias basadas en la ubicación y la categoría de la incidencia. Esta asociación será independiente de la agrupación de reportes ciudadanos en una incidencia normalizada, ya implementada en el backend. Reutilizaremos el catálogo espacial y tendremos en cuenta su traslado al microservicio de contexto urbano. El principal reto es conservar una referencia estable al activo, incluso si cambia o desaparece del catálogo.
+Proponemos ampliar la gestión de incidencias para identificar el activo urbano afectado por un problema. El operador podrá seleccionarlo en el mapa o consultar sugerencias basadas en la ubicación y la categoría de la incidencia. Esta asociación será independiente de la agrupación de reportes ciudadanos en una incidencia normalizada, ya implementada en el backend. El catálogo ya pertenece a urban-context-service. El vínculo futuro se resolverá por REST según [ADR-020](../adr/ADR-020-contexto-urbano-microservicio.md). El principal reto es conservar una referencia estable al activo, incluso si cambia o desaparece del catálogo.
 
 ## 2. Contexto y problema
 
-La versión de referencia es `main`, commit [`f0079cc`](https://github.com/CeNtAuRoOo/urban-pulse-app/commit/f0079cc2822819b6ff6bba23f6741a498309c0a9), que incorpora la segunda fase de tramitación y el rediseño de reportes e incidencias mediante la PR #34.
+El diseño original tomó como referencia `main`, commit [`f0079cc`](https://github.com/CeNtAuRoOo/urban-pulse-app/commit/f0079cc2822819b6ff6bba23f6741a498309c0a9), que incorpora la segunda fase de tramitación y el rediseño de reportes e incidencias mediante la PR #34.
 
 ### Modelo actual de reportes e incidencias
 
@@ -242,4 +242,4 @@ Las pruebas locales permiten comprobar la lógica y los contratos. La estabilida
 
 ## 12. Revisión y resultado
 
-La propuesta mantiene la agrupación de reportes introducida en la PR #34 y añade una relación independiente con el activo físico. Quedan pendientes la validación del cliente, la identidad definitiva de los activos y las reglas de cardinalidad. ADR-018 describe el catálogo vigente; las decisiones nuevas se registrarán tras su aprobación.
+El diseño aceptado mantiene la agrupación de reportes introducida en la PR #34. La relación independiente con el activo físico sigue sin implementarse. Quedan pendientes la validación del cliente, la identidad definitiva de los activos y las reglas de cardinalidad. ADR-018 describe el catálogo original y ADR-020 su extracción. La asociación permanece fuera del contrato público.

@@ -4,7 +4,7 @@ ADR-020. Servicio REST de contexto urbano con ingesta independiente
 
 ## Estado
 
-Implementado en la rama de la [PR #44](https://github.com/CeNtAuRoOo/urban-pulse-app/pull/44), en revisión. La redacción inicial figuraba como aceptada. El cambio de tecnología y protocolo se documenta aquí sin atribuirle una aprobación previa del equipo.
+Aceptado por el equipo el 31/12/2026 según la confirmación recibida. La revisión de tecnología y protocolo de la [PR #44](https://github.com/CeNtAuRoOo/urban-pulse-app/pull/44) ya está integrada en main. Se conserva la fecha de la decisión original.
 
 ## Fecha
 
