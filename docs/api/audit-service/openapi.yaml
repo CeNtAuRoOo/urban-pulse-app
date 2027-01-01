@@ -1,5 +1,8 @@
 openapi: 3.0.3
 info:
+  license:
+    name: MIT
+    url: https://github.com/CeNtAuRoOo/urban-pulse-app/blob/main/LICENSE
   title: UrbanPulse Audit Service
   version: 1.0.0
   description: |-

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>UrbanPulse · Swagger UI local</title>
+    <link rel="stylesheet" href="/swagger-ui.css">
+    <style>
+      body { margin: 0; background: #fafafa }
+      header { background: #103750; color: white; font: 1rem system-ui; padding: 1rem 4%; }
+      select { font: inherit; margin: .4rem; padding: .5rem; border-radius: .3rem; }
+    </style>
+    <script defer src="/swagger-ui-bundle.js"></script>
+    <script defer src="/selector.js"></script>
+  </head>
+  <body>
+    <header>
+      <label>UrbanPulse · API local
+        <select id="api">
+          <option value="/domain.yaml">Dominio municipal</option>
+          <option value="/audit.yaml">Auditoría</option>
+          <option value="/context.json">Contexto urbano</option>
+        </select>
+      </label>
+      Usa Authorize con un Bearer sintético. Al cambiar de API se descarta la autorización.
+    </header>
+    <main></main>
+  </body>
+</html>

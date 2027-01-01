@@ -69,3 +69,6 @@ repomix-output.xml
 /docs/api/openapi.html
 **/.ruff_cache/
 **/.pytest_cache/
+
+# Bundle de auditoría con las referencias compartidas resueltas para Swagger UI
+/docs/api/audit-service/bundle.yaml

@@ -179,3 +179,30 @@ test('la lectura de observaciones distingue filtros temporales, sincronización 
   }
   assert.equal(item.properties.stale.type, 'boolean');
 });
+
+test('MIT, Swagger público y selección compartida del panel', () => {
+  for (const api of contracts) assert.equal(api.info.license.name, 'MIT');
+  const bundledAudit = YAML.parse(file('docs/api/audit-service/bundle.yaml'));
+  assert.deepEqual(Object.keys(bundledAudit.paths), Object.keys(audit.paths));
+  assert.doesNotMatch(JSON.stringify(bundledAudit), /"\$ref":"(?!#)/);
+  for (const api of [domain, bundledAudit, context]) {
+    for (const op of operations(api)) {
+      assert.notEqual(op['x-implementation'], 'future');
+      assert.doesNotMatch(op.path, /internal|health|actuator|metrics|ingest|zones|hotspots/);
+    }
+  }
+  for (const path of ['/analytics/statistics', '/analytics/incidents', '/map/incidents']) {
+    const op = domain.paths[path].get;
+    const names = op.parameters.map(p => resolve(domain, p).name);
+    for (const key of ['status', 'categoryId', 'departmentId', 'priority', 'from', 'to']) {
+      assert.equal(names.filter(n => n === key).length, 1, path + ' ' + key);
+    }
+    assert.ok(!names.includes('districtId'));
+    assert.equal(names.includes('scope'), path.startsWith('/map'));
+  }
+  const ajv = new Ajv({strict: false});
+  addFormats(ajv);
+  const schema = domain.components.schemas.StatisticsDTO;
+  const validate = ajv.compile({components: domain.components, ...schema});
+  assert.ok(validate(schema.example), JSON.stringify(validate.errors));
+});

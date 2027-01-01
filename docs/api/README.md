@@ -139,6 +139,18 @@ El reporte en REPORTED admite corrección de contenido. `If-Match` contiene la E
 
 El detalle permite `If-None-Match` y puede responder 304 sin cuerpo. `PUT /reports/{reportId}/incident` recibe el UUID del origen observado y las versiones de reporte, origen y destino. Devuelve 200 y `ReportDTO` sin ETag. Antes de corregir, obtén el validador fuerte mediante `GET /reports/{reportId}`. Si el origen queda sin reportes se elimina cuando solo conserva el alta. Un comentario interno obliga a archivarlo. La orden conserva trazabilidad sin consultar el servicio de auditoría. [Duplicados y derivación](../design-docs/DD-006-duplicados.md).
 
+### Panel municipal
+
+Los tres recursos usan la misma autorización operativa. `ADMIN` y `OPERATOR` ven el conjunto global. El resto del personal ve la unión de departamentos coordinados y trabajo elegible vigente individual o colectivo. La titularidad de un reporte y el rol `AUDITOR` por sí solos no conceden este acceso.
+
+```http
+GET /api/v1/analytics/statistics?priority=HIGH&from=2026-03-29&to=2026-03-29
+GET /api/v1/analytics/incidents?priority=HIGH&from=2026-03-29&to=2026-03-29&pageSize=10
+GET /api/v1/map/incidents?scope=operational&minLat=36&minLon=-6&maxLat=38&maxLon=-3&zoom=8&priority=HIGH&from=2026-03-29&to=2026-03-29
+```
+
+Añade el Bearer en cada petición. `status`, `priority`, `categoryId` y `departmentId` describen el expediente actual. `from` y `to` delimitan el alta con fechas civiles inclusivas de Madrid. Omite las dos o emplea un periodo de 1 a 90 días. La página acepta `sort=priority,asc` o `sort=priority,desc`. Solo el mapa aplica el contorno y el área visible. Sin `scope` rige el visor ordinario. Las tres consultas son independientes y privadas. El indicador `calculatedAt` identifica el cálculo que se reutilizó. Véanse las [fórmulas](../design-docs/DD-007-dashboard-municipal.md#indicadores) y las [operaciones reales y futuras](backend/paths/analitica.yaml).
+
 ### Trabajo municipal
 
 La bandeja `GET /incidents/assigned-to-me` solo incluye asignaciones activas ejecutables. La versión de cada expediente sirve como `expectedIncidentVersion`. En una sustitución se incluye además `expectedAssignmentId`. La aceptación efectiva cambia la versión aunque mantenga el estado. Las acciones posteriores requieren releer el expediente. Un conflicto de versión devuelve 409.
@@ -211,11 +223,11 @@ Las exportaciones operativas `GET /actuator/prometheus` en Java y `GET /metrics`
 
 ## Validar y regenerar
 
-Desde la raíz, ejecuta `./scripts/openapi.ps1 -Validate` para validar las fuentes, generar y validar `docs/api/openapi.yaml` y comprobar ejemplos y esquemas. Para generar también `docs/api/openapi.html` usa `./scripts/openapi.ps1`. Ambos archivos quedan fuera de Git. Consulta los [requisitos](../../tools/openapi/README.md) y las [pruebas HTTP con k6](../../k6/README.md).
+Desde la raíz, ejecuta `./scripts/openapi.ps1 -Validate` para validar las fuentes, generar y validar `docs/api/openapi.yaml` y `docs/api/audit-service/bundle.yaml` y comprobar ejemplos y esquemas. Para generar también `docs/api/openapi.html` usa `./scripts/openapi.ps1`. Los tres derivados quedan fuera de Git. `./scripts/openapi.ps1 -Swagger` habilita [Swagger UI local](../../tools/openapi/README.md#probar-las-tres-api-con-swagger-ui) para las tres superficies públicas. La licencia MIT de los cuatro contratos cubre los artefactos propios y respeta las licencias independientes de los datos. Consulta los [requisitos](../../tools/openapi/README.md) y las [pruebas HTTP con k6](../../k6/README.md).
 
 ## Contexto urbano
 
-El [esquema OpenAPI 3.1](urban-context-service/openapi.json) se publica también en `/openapi.json`. Después de editar rutas y esquemas Python, `./scripts/openapi.ps1 -Context` actualiza el JSON versionado y regenera el dominio. `-Context -Validate` compara el JSON sin escribirlo. La CI coteja el objeto FastAPI mediante pytest y valida las cuatro superficies con Redocly.
+El [esquema OpenAPI 3.1](urban-context-service/openapi.json) se publica también en `/openapi.json`. Después de editar rutas y esquemas Python, `./scripts/openapi.ps1 -Context` actualiza el JSON versionado y regenera los dos bundles y la referencia HTML. `-Context -Validate` compara el JSON sin escribirlo. La CI coteja el objeto FastAPI mediante pytest y valida las cuatro superficies con Redocly.
 
 - `GET /datasets` ordena por clave y `GET /datasets/{datasetId}` devuelve fechas, licencia, proveedor, tipo y versión. El conjunto aparece tras la primera publicación.
 - [Activos urbanos](#activos-urbanos) mantiene ID numérico y WKT completo. `GET /urban-assets/{assetId}` devuelve la ficha vigente o 404. `address`, `phone`, `email` y `url` siempre son nulos.
