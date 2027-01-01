@@ -47,6 +47,40 @@ async function checkContextSources(reader) {
   ok("Conjunto publicado, áreas sin coincidencia, estaciones e histórico sin proveedor");
 }
 
+async function checkDashboard(operator, admin, technician, citizen) {
+  const overview = "/analytics/statistics";
+  const list = "/analytics/incidents";
+  const area = { scope: "operational", zoom: 8, minLat: 36, maxLat: 38, minLon: -6, maxLon: -3 };
+  await fails(request(overview), 401);
+  for (const path of [overview, list, "/map/incidents"]) {
+    await fails(citizen(path, { query: path === "/map/incidents" ? area : {} }), 403);
+  }
+  const global = (await operator(overview)).data;
+  assert.ok(global.total > 9000);
+  assert.equal((await admin(overview)).data.total, global.total);
+  for (const reader of [operator, technician]) {
+    for (const query of [{}, { status: "IN_PROGRESS", priority: "HIGH" }]) {
+      const { data: stats } = await reader(overview, { query });
+      const { data: page } = await reader(list, { query: { ...query, pageSize: 5 } });
+      const { data: map } = await reader("/map/incidents", { query: { ...area, ...query } });
+      assert.equal(stats.total, page.pagination.totalItems);
+      assert.equal(page.data.length, Math.min(5, stats.total));
+      assert.ok(map.totalIncidents <= stats.total);
+      assert.ok(map.items.every((m) => m.type === "CLUSTER" || m.canAccessPrivateDetail));
+      assert.ok(Number.isFinite(Date.parse(stats.calculatedAt)));
+      if (reader === technician) assert.ok(stats.total < global.total);
+      for (const dim of [stats.byStatus, stats.byPriority, stats.byCategory, stats.byDepartment]) {
+        assert.equal(
+          dim.reduce((sum, item) => sum + item.count, 0),
+          stats.total
+        );
+      }
+    }
+  }
+  await fails(operator(overview, { query: { from: "2026-03-01" } }), 400);
+  ok("Ámbitos, distribuciones, filtros y límites del panel municipal");
+}
+
 async function main() {
   checkLab();
   const citizen = await login("demo.citizen@urbanpulse.test");
@@ -68,6 +102,7 @@ async function main() {
   await fails(t("/reports"), 403);
   assert.equal((await o("/reports")).status, 200);
   ok("Login y permisos globales frente a adscripciones departamentales");
+  await checkDashboard(o, a, t, c);
   const context = { service: "context" };
   const assets = "/urban-assets";
   await fails(request(assets, context), 401);
